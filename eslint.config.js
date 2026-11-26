@@ -65,6 +65,20 @@ module.exports = defineConfig([
   },
   { files: ['src/services/clock.ts'], rules: { 'no-restricted-syntax': 'off' } },
 
+  // Lib: pure helpers every layer may use (money, periods). Imports only types.
+  {
+    files: ['src/lib/**'],
+    rules: banGroups([
+      [['@/app', '@/app/*', '@/screens', '@/screens/*', '@/components', '@/components/*', '@/hooks', '@/hooks/*', '@/services', '@/services/*', '@/repositories', '@/repositories/*', '@/providers', '@/providers/*', 'react', 'react-native', 'expo', 'expo-*', 'drizzle-orm', 'drizzle-orm/*'], 'Lib is pure TypeScript. It may import only @/types.'],
+    ]),
+  },
+
+  // Testing helpers: only test files import them.
+  {
+    files: ['src/app/**', 'src/screens/**', 'src/components/**', 'src/hooks/**', 'src/providers/**'],
+    rules: { 'no-restricted-syntax': ['error', { selector: "ImportDeclaration[source.value=/^@\\/testing/]", message: 'Test helpers are for *.test.ts files only.' }] },
+  },
+
   // Repositories: database queries and third-party or device calls. No UI, no business rules.
   {
     files: ['src/repositories/**'],

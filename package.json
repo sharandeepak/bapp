@@ -58,8 +58,8 @@
     "web": "expo start --web",
     "lint": "expo lint --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
-    "test:watch": "jest --watch",
+    "test": "TZ=Asia/Kolkata jest",
+    "test:watch": "TZ=Asia/Kolkata jest --watch",
     "db:generate": "drizzle-kit generate",
     "e2e": "playwright test",
     "verify": "npm run lint && npm run typecheck && npm test"

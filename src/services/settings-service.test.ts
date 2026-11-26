@@ -40,3 +40,26 @@ describe('SettingsService.isOnboarded', () => {
     await expect(service.isOnboarded()).resolves.toBe(expected);
   });
 });
+
+describe('SettingsService.get copies', () => {
+  it('changing a returned list does not change the stored setting', async () => {
+    const service = await serviceWith({ upiApps: ['gpay'] });
+    (await service.get('upiApps')).push('bhim');
+    await expect(service.get('upiApps')).resolves.toEqual(['gpay']);
+  });
+});
+
+describe('SettingsService.subscribe', () => {
+  it.each<{ case: string; unsubscribeFirst: boolean; expected: string[] }>([
+    { case: 'listener hears each saved key', unsubscribeFirst: false, expected: ['theme', 'haptics'] },
+    { case: 'unsubscribed listener hears nothing', unsubscribeFirst: true, expected: [] },
+  ])('$case', async ({ unsubscribeFirst, expected }) => {
+    const service = await serviceWith({});
+    const heard: string[] = [];
+    const unsubscribe = service.subscribe((key) => heard.push(key));
+    if (unsubscribeFirst) unsubscribe();
+    await service.set('theme', 'dark');
+    await service.set('haptics', false);
+    expect(heard).toEqual(expected);
+  });
+});

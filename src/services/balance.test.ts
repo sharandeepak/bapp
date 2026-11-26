@@ -1,0 +1,41 @@
+import type { EntryKind, EntryStatus, EntryTotal } from '@/types/ledger';
+
+import { balancesByWallet, walletBalance } from './balance';
+
+const t = (kind: EntryKind, status: EntryStatus, amount: number, periodKey = '2026-12', walletId = 'food'): EntryTotal => ({
+  walletId, kind, status, periodKey, amount, count: 1,
+});
+
+// SPEC.md section 2: balance rules.
+describe('walletBalance', () => {
+  it.each<{ case: string; totals: EntryTotal[]; expected: { available: number; spentInPeriod: number; pending: number } }>([
+    { case: 'no entries is zero', totals: [], expected: { available: 0, spentInPeriod: 0, pending: 0 } },
+    { case: 'credit adds', totals: [t('credit', 'confirmed', 100000)], expected: { available: 100000, spentInPeriod: 0, pending: 0 } },
+    { case: 'confirmed debit subtracts and counts as spent', totals: [t('credit', 'confirmed', 100000), t('debit', 'confirmed', 20000)], expected: { available: 80000, spentInPeriod: 20000, pending: 0 } },
+    { case: 'pending debit already reduces available', totals: [t('credit', 'confirmed', 100000), t('debit', 'pending', 20000)], expected: { available: 80000, spentInPeriod: 20000, pending: 20000 } },
+    { case: 'cancelled debit does not count', totals: [t('credit', 'confirmed', 100000), t('debit', 'cancelled', 20000)], expected: { available: 100000, spentInPeriod: 0, pending: 0 } },
+    { case: 'expire subtracts', totals: [t('credit', 'confirmed', 100000, '2026-11'), t('expire', 'confirmed', 30000, '2026-12')], expected: { available: 70000, spentInPeriod: 0, pending: 0 } },
+    { case: 'signed adjust adds or subtracts', totals: [t('adjust', 'confirmed', 5000), t('adjust', 'confirmed', -2000)], expected: { available: 3000, spentInPeriod: 0, pending: 0 } },
+    { case: 'last month debit is not spent this month', totals: [t('credit', 'confirmed', 100000, '2026-11'), t('debit', 'confirmed', 40000, '2026-11')], expected: { available: 60000, spentInPeriod: 0, pending: 0 } },
+    { case: 'overspend goes negative', totals: [t('credit', 'confirmed', 80000), t('debit', 'confirmed', 86000)], expected: { available: -6000, spentInPeriod: 86000, pending: 0 } },
+    { case: 'spent adds pending and confirmed debits', totals: [t('credit', 'confirmed', 100000), t('debit', 'confirmed', 20000), t('debit', 'pending', 16000)], expected: { available: 64000, spentInPeriod: 36000, pending: 16000 } },
+    { case: 'last month pending debit reduces available but is not spent this month', totals: [t('credit', 'confirmed', 100000, '2026-11'), t('debit', 'pending', 20000, '2026-11')], expected: { available: 80000, spentInPeriod: 0, pending: 20000 } },
+    { case: 'negative balance carries: no credit this month yet', totals: [t('credit', 'confirmed', 80000, '2026-11'), t('debit', 'confirmed', 86000, '2026-11'), t('credit', 'confirmed', 100000)], expected: { available: 94000, spentInPeriod: 0, pending: 0 } },
+    { case: 'other wallets are ignored', totals: [t('credit', 'confirmed', 100000, '2026-12', 'fun')], expected: { available: 0, spentInPeriod: 0, pending: 0 } },
+  ])('$case', ({ totals, expected }) => {
+    expect(walletBalance(totals, 'food', '2026-12')).toEqual(expected);
+  });
+});
+
+describe('balancesByWallet', () => {
+  it('keeps one balance per wallet', () => {
+    const result = balancesByWallet(
+      [t('credit', 'confirmed', 100000, '2026-12', 'food'), t('credit', 'confirmed', 50000, '2026-12', 'fun'), t('debit', 'pending', 1000, '2026-12', 'fun')],
+      '2026-12',
+    );
+    expect(Object.fromEntries(result)).toEqual({
+      food: { available: 100000, spentInPeriod: 0, pending: 0 },
+      fun: { available: 49000, spentInPeriod: 1000, pending: 1000 },
+    });
+  });
+});

@@ -5,6 +5,7 @@ import type { Clock } from './clock';
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  tileStyle: 'soft',
   haptics: true,
   upiApps: [],
   preferredUpiApp: null,
@@ -14,7 +15,11 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSmsScanAt: null,
 };
 
+type Listener = (key: SettingKey) => void;
+
 export class SettingsService {
+  private readonly listeners = new Set<Listener>();
+
   constructor(
     private readonly repo: SettingsRepository,
     private readonly clock: Clock,
@@ -28,6 +33,15 @@ export class SettingsService {
 
   async set<K extends SettingKey>(key: K, value: Settings[K]): Promise<void> {
     await this.repo.set(key, value, this.clock.now());
+    for (const listener of this.listeners) listener(key);
+  }
+
+  /** Calls `listener` with the key after every successful `set`. Returns the unsubscribe function. */
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   async isOnboarded(): Promise<boolean> {

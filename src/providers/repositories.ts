@@ -1,0 +1,41 @@
+// Picks the concrete repository for each interface. Each folder's `create.ts` decides
+// (SQLite, device, web fake or memory), so the PR that owns a repository swaps it in
+// without editing this file.
+import { LocalAuthRepository } from '@/repositories/auth/local';
+import { createBankSmsRepository } from '@/repositories/bank-sms/create';
+import { createCameraRepository } from '@/repositories/camera/create';
+import { createClipboardRepository } from '@/repositories/clipboard/create';
+import type { AppDb } from '@/repositories/db/client';
+import { createEntriesRepository } from '@/repositories/entries/create';
+import { createFilesRepository } from '@/repositories/files/create';
+import { createHapticsRepository } from '@/repositories/haptics/create';
+import { createMaintenanceRepository } from '@/repositories/maintenance/create';
+import { createMerchantsRepository } from '@/repositories/merchants/create';
+import { createQrImageRepository } from '@/repositories/qr-image/create';
+import { createSettingsRepository } from '@/repositories/settings/create';
+import { createSharerRepository } from '@/repositories/sharer/create';
+import { createSmsInboxRepository } from '@/repositories/sms-inbox/create';
+import { createUpiAppsRepository } from '@/repositories/upi-apps/create';
+import { createWalletsRepository } from '@/repositories/wallets/create';
+import type { Repositories } from '@/services';
+
+export function createRepositories(db: AppDb): Repositories {
+  const entries = createEntriesRepository(db);
+  return {
+    auth: new LocalAuthRepository(),
+    settings: createSettingsRepository(db),
+    wallets: createWalletsRepository(db),
+    entries,
+    merchants: createMerchantsRepository(db),
+    bankSms: createBankSmsRepository(db, entries),
+    maintenance: createMaintenanceRepository(db),
+    smsInbox: createSmsInboxRepository(),
+    upiApps: createUpiAppsRepository(),
+    sharer: createSharerRepository(),
+    qrImage: createQrImageRepository(),
+    camera: createCameraRepository(),
+    clipboard: createClipboardRepository(),
+    files: createFilesRepository(),
+    haptics: createHapticsRepository(),
+  };
+}

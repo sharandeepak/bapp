@@ -9,7 +9,7 @@ type SettingState<K extends SettingKey> =
   | { status: 'ready'; value: Settings[K] }
   | { status: 'error'; error: Error };
 
-/** Reads one setting through SettingsService. Screens call this, never the service. */
+/** Reads one setting through SettingsService and follows later changes. Screens call this, never the service. */
 export function useSetting<K extends SettingKey>(key: K) {
   const { settings } = useServices();
   const [attempt, setAttempt] = useState(0);
@@ -17,12 +17,17 @@ export function useSetting<K extends SettingKey>(key: K) {
 
   useEffect(() => {
     let active = true;
-    settings
-      .get(key)
-      .then((value) => active && setState({ status: 'ready', value }))
-      .catch((error: Error) => active && setState({ status: 'error', error }));
+    const load = () =>
+      settings
+        .get(key)
+        .then((value) => active && setState({ status: 'ready', value }))
+        .catch((error: Error) => active && setState({ status: 'error', error }));
+    load();
+    // Re-read when any screen saves this key, so theme and haptics changes apply at once.
+    const unsubscribe = settings.subscribe((changed) => changed === key && load());
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [settings, key, attempt]);
 

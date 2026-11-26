@@ -48,3 +48,14 @@ export const MessageIcon = (p: IconProps) => (
     <Path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   </Line>
 );
+
+/** Switch between the back and front camera: a camera body split by two turn arrows. */
+export const SwitchCameraIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
+    <Path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
+    <Circle cx={12} cy={12} r={3} />
+    <Path d="m18 22-3-3 3-3" />
+    <Path d="m6 2 3 3-3 3" />
+  </Line>
+);

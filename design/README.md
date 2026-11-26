@@ -115,10 +115,10 @@ Balances use Medium, never Bold. SemiBold is only for the greeting and onboardin
 
 ## Motion and haptics
 
-Motion tokens match SPEC.md section 9 (micro 120, standard 240, emphasis 360 ms, `cubic-bezier(0.2, 0, 0, 1)`, soft spring 18/180, snappy 22/320). Additions in the design:
+Motion tokens match SPEC.md section 9 (micro 120, standard 240, emphasis 360 ms, `cubic-bezier(0.2, 0, 0, 1)`, soft spring 27/180, snappy 36/320, both without overshoot). Additions in the design:
 
 - Screen push: the previous screen shifts back 20% and dims.
-- Circle buttons press to 94%. Cards, tiles and pills press to 97%.
+- Circle buttons press to 96%. Cards, tiles and pills press to 98.5%. Both ease over 120 ms with no bounce. (The design file says 94% and 97% on a spring; the owner asked for subtler motion.)
 - Scan corners breathe from scale 1 to 0.93 over 1.8 s.
 - Reduce motion turns every animation into a 160 ms crossfade, and counts jump to the final value.
 - The pending spinner turns once per 900 ms.
@@ -139,7 +139,7 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `home` | Home | Greeting header, summary card (segmented ring, legend, cut-out "Scan & pay" pill), wallet tiles grid, Recent card with entry rows and "View all", floating nav |
 | `home-pending` | Home, waiting for SMS | Home plus pending banner (spinner, text, Cancel pill) and a pending entry row |
 | `confirmed` | Confirmed by SMS | Home with updated balances, verified entry row, success toast "₹200 paid from Food. ₹440 left." |
-| `scan` | Scan, searching | Dark camera view, close and torch circle buttons, breathing viewfinder corners, hint "Point at the shop's UPI QR", bottom card with "Pick from gallery" and "Paste UPI link" pills |
+| `scan` | Scan, searching | Dark camera view, close and torch circle buttons (torch on the back camera only), a switch-camera circle at the bottom right above the bottom card, breathing viewfinder corners, hint "Point at the shop's UPI QR", bottom card with "Pick from gallery" and "Paste UPI link" pills |
 | `scan-detected` | Scan, detected | Corners locked on the QR |
 | `scan-invalid` | Not a UPI QR | Error toast "This isn't a UPI QR" |
 | `scan-denied` | Camera off | Card "Camera is off" with "Allow camera" pill, gallery and paste pills still shown |
@@ -148,7 +148,7 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `pay-notenough` | Not enough balance | Bottom sheet with warning icon circle, title, shortfall line, "Pay anyway" pill, "Cancel" link |
 | `pay-apps` | Switch UPI app | Bottom sheet "Pay with" with UPI app picker circles, selected one ringed |
 | `pay-opening` | Opening GPay | Full overlay, app logo in a white circle, "You'll finish the payment in this app." |
-| `detail` | Wallet detail | Back and edit circles, hero card (accent, peeking layer, progress, "Resets 1 Dec", cut-out "Add expense" pill), pending banner, segmented All / Money in / Money out, date filter chip, in and out summary, entries card grouped by day |
+| `detail` | Wallet detail | Back and edit circles, hero card (accent, peeking layer, progress, "Resets 1 Dec", cut-out "Add expense" pill), pending banner, segmented All / Credit / Debit, date filter chip, in and out summary, entries card grouped by day |
 | `detail-filter` | Date filter | Bottom sheet "Show entries from" with This month, Last month, Last 3 months, Custom rows |
 | `detail-range` | Custom range | Bottom sheet with a month calendar, range in ink pills, Apply pill |
 | `detail-empty` | Empty range | Empty state "No entries in this range", "Try a different month." |
@@ -156,8 +156,8 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `entry-confirmed` | Entry, confirmed | Entry sheet with "Verified by bank SMS" or "Not verified", UPI ref, "Move to another wallet", "Mark as refunded" |
 | `add` | Add expense | Bottom sheet: amount input, wallet chips, note pill, date row "Today", "Add expense" pill |
 | `edit` | Edit wallet, also New wallet | Form card: emoji circle, name, accent swatches, monthly amount, category chips, segmented Unused money, note "New amount applies from 1 Dec", "Save wallet" pill, "Archive wallet" danger link |
-| `activity` | Activity tab | Segmented All / Money in / Money out, date filter chip, wallet chips row, entries grouped by day across all wallets |
-| `activity-wallet` | Activity filtered | Food chip selected, Money out |
+| `activity` | Activity tab | Segmented All / Credit / Debit, date filter chip, wallet chips row, entries grouped by day across all wallets |
+| `activity-wallet` | Activity filtered | Food chip selected, Debit |
 | `activity-filter` | Activity date filter | Same date filter sheet as wallet detail |
 | `review` | Review tab | Intro line, cards per unmatched debit (amount, payee, time, "Assign to wallet" and "Ignore" pills), badge on nav |
 | `review-assign` | Assign to wallet | Bottom sheet with wallet tiles to pick, toast on pick |
@@ -170,11 +170,11 @@ The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump l
 
 | Component | Variants and states |
 |-----------|---------------------|
-| Primary pill | Default, pressed (97%, brightness .92), disabled (35% opacity); optional leading icon circle or app logo and trailing chevron |
+| Primary pill | Default, pressed (98.5%, brightness .92), disabled (35% opacity); optional leading icon circle or app logo and trailing chevron |
 | Secondary pill | On canvas uses card, on cards uses cardAlt; default, pressed, disabled (50%) |
 | Text link | Ink, or danger ink for destructive |
-| Circle icon button | 48, card on canvas, cardAlt on cards; pressed 94% |
-| Segmented control | 2 and 3 options; ink pill slides on the snappy spring |
+| Circle icon button | 48, card on canvas, cardAlt on cards; pressed 96% |
+| Segmented control | 2 and 3 options; ink pill glides in 200 ms with no bounce |
 | Wallet chip | Emoji, name, accent dot; selected is ink with filled dot, idle is card with ring dot |
 | Filter chip | Label with chevron down |
 | Count chip | Micro text on cardAlt, for "9 spends" |

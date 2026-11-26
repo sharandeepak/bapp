@@ -1,6 +1,9 @@
 // Text pill input from the design system: a 52 cardAlt pill with 15 Regular text, an optional
 // prefix (the "₹" on Monthly amount) and an optional trailing icon button (the note smile).
-import type { ReactNode } from 'react';
+// Focus shows as a 1.5 border on the whole pill. The browser's own focus ring is off: it drew
+// a square box around the inner text field, inset from the rounded pill. A solid 0 width
+// outline replaces the browser's `outline-style: auto`, which Chrome draws at any width.
+import { type ReactNode, useState } from 'react';
 import { StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
 
 import type { IconProps } from '@/components/icons';
@@ -48,6 +51,7 @@ export function TextPillInput({
   testID,
 }: Props) {
   const { colors, type, radii, size } = useTheme();
+  const [focused, setFocused] = useState(false);
   const textStyle = [type.body, { fontFamily: emphasis || prefix ? fontFamily.medium : fontFamily.regular, color: colors.text }];
 
   return (
@@ -59,7 +63,7 @@ export function TextPillInput({
             borderRadius: radii.pill,
             backgroundColor: colors.cardAlt,
             paddingRight: Trailing ? 8 : 20,
-            borderColor: error ? colors.danger : 'transparent',
+            borderColor: error ? colors.danger : focused ? colors.text : 'transparent',
             opacity: editable ? 1 : 0.5,
           },
         ]}
@@ -77,6 +81,8 @@ export function TextPillInput({
           editable={editable}
           testID={testID}
           selectionColor={colors.ink}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           style={[textStyle, styles.input]}
         />
         {Trailing ? (
@@ -100,8 +106,8 @@ export function TextPillInput({
 
 const styles = StyleSheet.create({
   wrap: { gap: 6 },
-  pill: { height: HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, gap: 2, borderWidth: 1 },
-  input: { flex: 1, minWidth: 0, height: HEIGHT, paddingVertical: 0, outlineWidth: 0 },
+  pill: { height: HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, gap: 2, borderWidth: 1.5 },
+  input: { flex: 1, minWidth: 0, height: HEIGHT - 3, paddingVertical: 0, outlineStyle: 'solid', outlineWidth: 0 },
   trailing: { width: TRAILING, height: TRAILING, borderRadius: TRAILING / 2, alignItems: 'center', justifyContent: 'center' },
   error: { paddingLeft: 20 },
 });

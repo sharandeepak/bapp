@@ -31,6 +31,8 @@ export type ThemeColors = {
   navIdleIcon: string;
   /** Text on the danger badge in the nav. White in both schemes. */
   onDanger: string;
+  /** Behind a white brand mark (CRED's logo circle), as on its app icon. Black in both schemes. */
+  logoDark: string;
   sheet: string;
   scrim: string;
   wallet: Record<WalletAccent, string>;
@@ -76,6 +78,7 @@ export const lightColors: ThemeColors = {
   navOnText: '#1B1B1D',
   navIdleIcon: '#D4D4D8',
   onDanger: '#FFFFFF',
+  logoDark: '#000000',
   sheet: '#FFFFFF',
   scrim: 'rgba(20,20,24,0.28)',
   wallet: {
@@ -118,6 +121,7 @@ export const darkColors: ThemeColors = {
   navOnText: '#F2F2F3',
   navIdleIcon: '#2A2A30',
   onDanger: '#FFFFFF',
+  logoDark: '#000000',
   sheet: '#1F1F24',
   scrim: 'rgba(0,0,0,0.55)',
   wallet: {

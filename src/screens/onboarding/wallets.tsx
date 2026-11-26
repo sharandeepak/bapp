@@ -96,7 +96,7 @@ function DraftTile({ tile, notch, onPress }: { tile: WalletDraftTile; notch: boo
       onPress={onPress}
       testID={`wallet-tile-${tile.name}`}
       containerStyle={styles.cell}
-      style={[styles.tile, { backgroundColor: colors.card }]}
+      style={[styles.tile, styles.fill, { backgroundColor: colors.card }]}
     >
       {notch ? <Notch /> : null}
       <View style={styles.top}>
@@ -121,20 +121,24 @@ function DraftTile({ tile, notch, onPress }: { tile: WalletDraftTile; notch: boo
 function OtherTile({ notch }: { notch: boolean }) {
   const { colors, type } = useTheme();
   return (
-    <View style={[styles.cell, styles.tile, { backgroundColor: colors.card }]} accessible accessibilityLabel={`${OTHER_WALLET_NAME}, no limit, always on. Catches anything unassigned`} testID="other-tile">
-      {notch ? <Notch /> : null}
-      <View style={styles.top}>
-        <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-          <Text style={styles.emoji}>🧾</Text>
+    // The padded tile sits inside the cell, as in DraftTile. Padding on the flex cell itself
+    // made this tile 32 wider than the Add tile beside it.
+    <View style={styles.cell}>
+      <View style={[styles.tile, styles.fill, { backgroundColor: colors.card }]} accessible accessibilityLabel={`${OTHER_WALLET_NAME}, no limit, always on. Catches anything unassigned`} testID="other-tile">
+        {notch ? <Notch /> : null}
+        <View style={styles.top}>
+          <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
+            <Text style={styles.emoji}>🧾</Text>
+          </View>
+          <View style={[styles.lock, { backgroundColor: colors.cardAlt }]}>
+            <LockIcon color={colors.textMuted} size={12} />
+            <Text style={[type.micro, { color: colors.textMuted }]}>Always on</Text>
+          </View>
         </View>
-        <View style={[styles.lock, { backgroundColor: colors.cardAlt }]}>
-          <LockIcon color={colors.textMuted} size={12} />
-          <Text style={[type.micro, { color: colors.textMuted }]}>Always on</Text>
-        </View>
+        <Text style={[type.label, styles.name, { color: colors.textMuted }]}>{OTHER_WALLET_NAME}</Text>
+        <Text style={[type.amount, { color: colors.text }]}>No limit</Text>
+        <Text style={[type.micro, styles.otherNote, { color: colors.textMuted }]}>Catches anything unassigned</Text>
       </View>
-      <Text style={[type.label, styles.name, { color: colors.textMuted }]}>{OTHER_WALLET_NAME}</Text>
-      <Text style={[type.amount, { color: colors.text }]}>No limit</Text>
-      <Text style={[type.micro, styles.otherNote, { color: colors.textMuted }]}>Catches anything unassigned</Text>
     </View>
   );
 }
@@ -144,6 +148,7 @@ const styles = StyleSheet.create({
   gridRow: { flexDirection: 'row', gap: 12 },
   cell: { flex: 1, flexBasis: 0, minWidth: 0 },
   tile: { borderRadius: 20, padding: 16, position: 'relative' },
+  fill: { flex: 1 },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 20, lineHeight: 24 },
@@ -152,6 +157,7 @@ const styles = StyleSheet.create({
   name: { marginTop: 18 },
   bar: { height: 8, borderRadius: 999, marginTop: 12 },
   otherNote: { marginTop: 8 },
-  add: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 20, alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 148, padding: 16 },
+  // flex: 1 stretches the tile to its row, so it matches the wallet tile beside it.
+  add: { flex: 1, borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 20, alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 148, padding: 16 },
   note: { textAlign: 'center' },
 });

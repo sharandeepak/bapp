@@ -113,5 +113,5 @@ const styles = StyleSheet.create({
   lock: { width: LOCK_CIRCLE, height: LOCK_CIRCLE, borderRadius: LOCK_CIRCLE / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 10 },
   caret: { width: 2, height: 36, borderRadius: 2, marginLeft: 4 },
   // Transparent text and no outline: the display digits above are what the person sees.
-  input: { opacity: 0, outlineWidth: 0 },
+  input: { opacity: 0, outlineStyle: 'solid', outlineWidth: 0 },
 });

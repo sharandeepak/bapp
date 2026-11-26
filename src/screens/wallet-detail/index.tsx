@@ -1,6 +1,6 @@
 // Wallet detail (SPEC.md F4, design `detail`, `detail-filter`, `detail-range`, `detail-empty`):
 // back and edit circles, the hero card with "Add expense" and the next wallet peeking above it,
-// the pending banner, All / Money in / Money out, the date filter and in-out summary, and the
+// the pending banner, All / Credit / Debit, the date filter and in-out summary, and the
 // entries card grouped by day, paged on scroll.
 import { router } from 'expo-router';
 import { useState } from 'react';

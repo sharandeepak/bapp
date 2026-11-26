@@ -8,6 +8,9 @@ export const UPI_APP_IDS: readonly UpiAppId[] = ['gpay', 'phonepe', 'paytm', 'cr
 /** design/README.md: Settings "Wallet cards" style. */
 export type TileStyle = 'soft' | 'vivid' | 'plain';
 
+/** Which camera Scan opens with. Front helps when the back camera is covered. Device only. */
+export type ScanCamera = 'back' | 'front';
+
 export type Settings = {
   theme: ThemePreference;
   tileStyle: TileStyle;
@@ -18,6 +21,7 @@ export type Settings = {
   lastCycleKey: string | null;
   smsEnabled: boolean;
   lastSmsScanAt: string | null;
+  scanCamera: ScanCamera;
 };
 
 export type SettingKey = keyof Settings;

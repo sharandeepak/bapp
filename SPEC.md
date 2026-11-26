@@ -196,7 +196,7 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`.
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only).
 
 ### Wallet entries query
 
@@ -223,7 +223,7 @@ Scan again is primary because it always works and needs no app choice in a share
 ### Steps
 
 1. Home: tap Scan.
-2. Scan: the camera reads the QR. Also "Pick from gallery" and "Paste UPI link" (paste always shown on web).
+2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and "Paste UPI link" (paste always shown on web).
 3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
 4. Tap "Pay ₹200 with GPay". The app:
    1. creates a pending debit,
@@ -339,7 +339,7 @@ As in section 4. The not-enough sheet appears between tapping Pay and opening th
 - Pending banner if any payment from this wallet is pending.
 - Buttons: Add expense, Edit.
 - Filter bar:
-  - Direction: All, Money in, Money out.
+  - Direction: All, Credit, Debit.
   - Date range: This month (default), Last month, Last 3 months, Custom (date range picker).
 - Summary for the filtered range: total in, total out.
 - Entries grouped by day, newest first. Each row: merchant or note, time, signed amount, tags for Pending, Not verified, Cancelled, Overspend.
@@ -418,17 +418,18 @@ All motion uses `react-native-reanimated`. Values live in `ui/theme/motion.ts`.
 
 | Token | Value | Use |
 |-------|-------|-----|
-| `duration.micro` | 120 ms | Press, chip, toggle |
+| `duration.micro` | 120 ms | Press, chip, toggle, checkmark |
 | `duration.standard` | 240 ms | Fades, colour, number count-up |
-| `duration.emphasis` | 360 ms | Checkmark, progress fill |
-| `spring.soft` | damping 18, stiffness 180 | Sheets, cards entering |
-| `spring.snappy` | damping 22, stiffness 320 | Press scale, chips |
+| `duration.emphasis` | 360 ms | Progress fill |
+| `select` | 200 ms, `easing.standard` | Segmented pill moving to a new option |
+| `spring.soft` | damping 27, stiffness 180 (no overshoot) | Sheets, cards entering |
+| `spring.snappy` | damping 36, stiffness 320 (no overshoot) | Drag settle, scan corners |
 | `easing.standard` | cubic-bezier(0.2, 0, 0, 1) | Timed animations |
 
 - Screen push: iOS-style slide from the right (`animation: 'ios_from_right'`), back swipe on.
 - Scan and Add expense: slide up as sheets, swipe down to close.
 - Bottom sheets: spring up over a fading, blurred scrim. Drag to dismiss.
-- Press feedback: tappable cards and buttons scale to 0.97 with `spring.snappy`.
+- Press feedback: cards and pills scale to 0.985, circle buttons to 0.96, over `duration.micro`. No bounce anywhere: option changes stay calm.
 - Balances count to the new value. Progress bars fill smoothly.
 - Lists: rows fade and rise 8 px, staggered 30 ms, at most 8 rows. New entries slide in at the top.
 - Filter change: list crossfades.

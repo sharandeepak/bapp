@@ -18,16 +18,24 @@ export const duration = {
   toast: 2500,
 } as const;
 
+// Both springs are critically damped (damping = 2 * sqrt(stiffness)), so they settle without
+// overshoot. Bouncy springs made option changes feel shaky.
 export const spring = {
   /** Sheets, cards entering. */
-  soft: { damping: 18, stiffness: 180 },
-  /** Press scale, chips, segmented pill. */
-  snappy: { damping: 22, stiffness: 320 },
+  soft: { damping: 27, stiffness: 180 },
+  /** Drag settle, scan corners snapping to a QR. */
+  snappy: { damping: 36, stiffness: 320 },
 } as const;
 
 export const easing = {
   standard: Easing.bezier(0.2, 0, 0, 1),
 } as const;
+
+/** Press feedback: a short ease to the pressed scale and back. */
+export const press = { duration: duration.micro, easing: easing.standard } as const;
+
+/** A selection moving between options: the segmented pill slide. */
+export const select = { duration: 200, easing: easing.standard } as const;
 
 /**
  * Timing for the crossfades that replace motion when Reduce Motion is on. Reanimated skips
@@ -40,10 +48,10 @@ export const reducedFade = {
   reduceMotion: ReduceMotion.Never,
 } as const;
 
-/** Cards, tiles and pills press to 97%. */
-export const pressScale = 0.97;
-/** Circle buttons (nav tabs, Scan, icon buttons) press to 94%. */
-export const circlePressScale = 0.94;
+/** Cards, tiles and pills press to 98.5%. */
+export const pressScale = 0.985;
+/** Circle buttons (nav tabs, Scan, icon buttons) press to 96%. */
+export const circlePressScale = 0.96;
 /** Scan corners breathe down to this scale. */
 export const scanBreatheScale = 0.93;
 

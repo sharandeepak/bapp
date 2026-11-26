@@ -3,9 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { QR_ERROR_MESSAGES, type ScanResult } from '@/services/payment-service';
 import type { PermissionState } from '@/types/device';
 import type { ParsedQr, QrParseError } from '@/types/payments';
+import type { ScanCamera } from '@/types/settings';
 
 import { useHaptics } from './use-haptics';
 import { useServices } from './use-services';
+import { useSetting } from './use-setting';
+import { useSettingWriter } from './use-settings';
 
 export type ScanError = QrParseError | 'no_qr' | 'clipboard_empty' | 'failed';
 
@@ -114,4 +117,21 @@ export function useScan() {
   };
 
   return { state, permission, requestPermission, paste, pickFromGallery, onScanned, reset };
+}
+
+/**
+ * The camera Scan opens with, remembered across visits (setting `scanCamera`). `facing` is null
+ * until the setting loads, so the camera starts once on the saved side instead of flipping.
+ * A failed read falls back to the back camera. `toggle` saves the other side with a selection haptic;
+ * a failed save stays in `writeState` for the screen to show.
+ */
+export function useScanCamera() {
+  const { state } = useSetting('scanCamera');
+  const writer = useSettingWriter();
+  const facing: ScanCamera | null = state.status === 'ready' ? state.value : state.status === 'error' ? 'back' : null;
+  const toggle = () => {
+    if (facing === null || writer.state.status === 'running') return;
+    void writer.run('scanCamera', facing === 'back' ? 'front' : 'back');
+  };
+  return { facing, toggle, writeState: writer.state };
 }

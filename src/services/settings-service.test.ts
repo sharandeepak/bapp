@@ -20,6 +20,8 @@ describe('SettingsService.get', () => {
     { case: 'default theme when never saved', stored: {}, key: 'theme', expected: 'system' },
     { case: 'default haptics on when never saved', stored: {}, key: 'haptics', expected: true },
     { case: 'default SMS off when never saved', stored: {}, key: 'smsEnabled', expected: false },
+    { case: 'default scan camera is the back one when never saved', stored: {}, key: 'scanCamera', expected: 'back' },
+    { case: 'saved front scan camera is kept', stored: { scanCamera: 'front' }, key: 'scanCamera', expected: 'front' },
     { case: 'saved value beats the default', stored: { theme: 'dark' }, key: 'theme', expected: 'dark' },
     { case: 'saved false is kept, not replaced by the default', stored: { haptics: false }, key: 'haptics', expected: false },
     { case: 'saved list round-trips', stored: { upiApps: ['gpay', 'bhim'] }, key: 'upiApps', expected: ['gpay', 'bhim'] },

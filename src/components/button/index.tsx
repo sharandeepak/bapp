@@ -1,0 +1,257 @@
+// Buttons from design/Wallets Design System.dc.html ("Buttons"): primary pill (56, ink),
+// secondary pill (44, card on canvas or cardAlt on cards), text link (ink or danger ink)
+// and the 48 circle icon button. Built from Pressable and Reanimated: @expo/ui Button
+// cannot hold the leading logo circle, trailing chevron or the press scale this design needs.
+import type { ReactNode } from 'react';
+import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+import { ChevronDownIcon, type IconProps } from '@/components/icons';
+import { CirclePressable, PressScale, usePressScale } from '@/components/press-scale';
+import { tint, useTheme } from '@/theme';
+
+/** Where the control sits. Secondary pills and icon buttons step up one surface. */
+export type Surface = 'canvas' | 'card';
+
+type Icon = (props: IconProps) => ReactNode;
+
+const DISABLED_PRIMARY = 0.35;
+const DISABLED_SECONDARY = 0.5;
+const LEADING_CIRCLE = 40;
+const ACTION_CIRCLE = 36;
+/** The trailing circle on a primary pill is onInk at 16% over the ink. */
+const TRAILING_TINT = 0.16;
+
+type PrimaryPillProps = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  /** A leading circle: an icon (Add expense) or a node such as a UPI app logo (Pay with GPay). */
+  leading?: { icon: Icon } | { node: ReactNode };
+  /** A trailing circle button, such as the UPI app switch chevron. */
+  trailing?: { accessibilityLabel: string; onPress: () => void };
+  /** Override the visible label for screen readers, for example "Pay 200 rupees with GPay". */
+  accessibilityLabel?: string;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+};
+
+export function PrimaryPill({ label, onPress, disabled, leading, trailing, accessibilityLabel, testID, style }: PrimaryPillProps) {
+  const { colors, type, size, radii } = useTheme();
+  const { pressed, animatedStyle } = usePressScale();
+  const hasSides = leading !== undefined || trailing !== undefined;
+  const spacer = <View style={{ width: LEADING_CIRCLE }} />;
+
+  // The pill scales as one piece; the main area and the trailing button are sibling
+  // pressables, so neither button sits inside the other.
+  return (
+    <Animated.View
+      style={[
+        styles.pillRow,
+        style,
+        {
+          height: size.primaryPill,
+          borderRadius: radii.pill,
+          backgroundColor: colors.ink,
+          paddingHorizontal: hasSides ? 8 : 0,
+          opacity: disabled ? DISABLED_PRIMARY : 1,
+        },
+        animatedStyle,
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        aria-disabled={!!disabled}
+        disabled={disabled}
+        onPress={onPress}
+        onPressIn={() => pressed.set(1)}
+        onPressOut={() => pressed.set(0)}
+        testID={testID}
+        style={[styles.pillRow, styles.grow, styles.fullHeight, { paddingHorizontal: hasSides ? 0 : 24 }]}
+      >
+        {leading ? (
+          <View style={[styles.circle, { width: LEADING_CIRCLE, height: LEADING_CIRCLE, backgroundColor: colors.onInk }]}>
+            {'icon' in leading ? <leading.icon color={colors.ink} size={20} /> : leading.node}
+          </View>
+        ) : hasSides ? (
+          spacer
+        ) : null}
+        <Text style={[type.primaryPill, styles.grow, styles.centre, { color: colors.onInk }]} numberOfLines={1}>
+          {label}
+        </Text>
+        {hasSides && !trailing ? spacer : null}
+      </Pressable>
+      {trailing ? (
+        <CirclePressable
+          accessibilityRole="button"
+          accessibilityLabel={trailing.accessibilityLabel}
+          aria-disabled={!!disabled}
+          onPress={trailing.onPress}
+          disabled={disabled}
+          hitSlop={4}
+          style={[styles.circle, { width: LEADING_CIRCLE, height: LEADING_CIRCLE, backgroundColor: tint(colors.onInk, TRAILING_TINT) }]}
+        >
+          <ChevronDownIcon color={colors.onInk} size={18} />
+        </CirclePressable>
+      ) : null}
+    </Animated.View>
+  );
+}
+
+type ActionPillProps = {
+  label: string;
+  icon: Icon;
+  onPress: () => void;
+  /** `summary` sits on the ink summary card (Scan & pay); `ink` on a wallet hero (Add expense). */
+  tone: 'summary' | 'ink';
+  testID?: string;
+};
+
+/** The 52 pill with a leading 36 circle that sits in a card's cut-out corner. */
+export function ActionPill({ label, icon: IconComponent, onPress, tone, testID }: ActionPillProps) {
+  const { colors, type, radii } = useTheme();
+  const bg = tone === 'summary' ? colors.summaryPill : colors.ink;
+  const fg = tone === 'summary' ? colors.summaryPillText : colors.onInk;
+  const circleBg = tone === 'summary' ? colors.summary : colors.onInk;
+  const circleFg = tone === 'summary' ? colors.summaryText : colors.ink;
+
+  return (
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      testID={testID}
+      style={[styles.pillRow, styles.action, { borderRadius: radii.pill, backgroundColor: bg }]}
+    >
+      <View style={[styles.circle, { width: ACTION_CIRCLE, height: ACTION_CIRCLE, backgroundColor: circleBg }]}>
+        <IconComponent color={circleFg} size={20} />
+      </View>
+      <Text style={[type.primaryPill, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </PressScale>
+  );
+}
+
+type SecondaryPillProps = {
+  label: string;
+  onPress: () => void;
+  surface?: Surface;
+  disabled?: boolean;
+  icon?: Icon;
+  accessibilityLabel?: string;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+};
+
+export function SecondaryPill({ label, onPress, surface = 'canvas', disabled, icon: IconComponent, accessibilityLabel, testID, style }: SecondaryPillProps) {
+  const { colors, type, size, radii } = useTheme();
+  const fg = disabled ? colors.textMuted : colors.text;
+
+  return (
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      aria-disabled={!!disabled}
+      disabled={disabled}
+      onPress={onPress}
+      testID={testID}
+      // The Pressable would stretch across a column parent; keep the touch area to the pill.
+      containerStyle={[styles.selfStart, style]}
+      style={[
+        styles.pillRow,
+        styles.secondary,
+        {
+          height: size.secondaryPill,
+          borderRadius: radii.pill,
+          backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,
+          opacity: disabled ? DISABLED_SECONDARY : 1,
+        },
+      ]}
+    >
+      {IconComponent ? <IconComponent color={fg} size={18} /> : null}
+      <Text style={[type.secondaryPill, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </PressScale>
+  );
+}
+
+type TextLinkProps = {
+  label: string;
+  onPress: () => void;
+  /** Danger ink for destructive links such as "Archive wallet". */
+  destructive?: boolean;
+  disabled?: boolean;
+  testID?: string;
+};
+
+export function TextLink({ label, onPress, destructive, disabled, testID }: TextLinkProps) {
+  const { colors, type, size } = useTheme();
+  return (
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      aria-disabled={!!disabled}
+      disabled={disabled}
+      onPress={onPress}
+      testID={testID}
+      style={[styles.link, { minHeight: size.minTouch, opacity: disabled ? DISABLED_SECONDARY : 1 }]}
+    >
+      <Text style={[type.secondaryPill, { lineHeight: 22, color: destructive ? colors.dangerInk : colors.ink }]}>{label}</Text>
+    </PressScale>
+  );
+}
+
+type IconButtonProps = {
+  icon: Icon;
+  accessibilityLabel: string;
+  onPress: () => void;
+  surface?: Surface;
+  disabled?: boolean;
+  /** 48 by default; 40 inside settings rows and sheets (still a 44 touch target). */
+  compact?: boolean;
+  testID?: string;
+};
+
+export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, surface = 'canvas', disabled, compact, testID }: IconButtonProps) {
+  const { colors, size } = useTheme();
+  const diameter = compact ? size.iconButtonInRow : size.iconButton;
+  const slop = Math.max(0, (size.minTouch - diameter) / 2);
+
+  return (
+    <CirclePressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      aria-disabled={!!disabled}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={slop}
+      testID={testID}
+      style={[
+        styles.circle,
+        {
+          width: diameter,
+          height: diameter,
+          backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,
+          opacity: disabled ? DISABLED_SECONDARY : 1,
+        },
+      ]}
+    >
+      <IconComponent color={colors.text} size={compact ? 20 : size.icon} />
+    </CirclePressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  pillRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  grow: { flex: 1 },
+  centre: { textAlign: 'center' },
+  fullHeight: { alignSelf: 'stretch' },
+  circle: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  action: { height: 52, paddingLeft: 8, paddingRight: 22 },
+  secondary: { paddingHorizontal: 18, gap: 8 },
+  selfStart: { alignSelf: 'flex-start' },
+  link: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
+});

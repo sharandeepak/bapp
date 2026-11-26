@@ -1,18 +1,78 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
 
+import { StartupError } from '@/components/startup-error';
+import { useSetting } from '@/hooks/use-setting';
 import { AppProvider } from '@/providers/app-provider';
+import { motion, radii, ThemeProvider, useTheme, useThemeFonts } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const fontsReady = useThemeFonts();
+  // The splash stays up until fonts load. AppProvider hides it once migrations finish.
+  if (!fontsReady) return null;
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AppProvider>
-        <Stack screenOptions={{ headerShown: false, animation: 'ios_from_right' }} />
-      </AppProvider>
-    </ThemeProvider>
+    <AppProvider>
+      <ThemeProvider>
+        <RootStack />
+      </ThemeProvider>
+    </AppProvider>
+  );
+}
+
+function RootStack() {
+  const { state } = useSetting('onboardedAt');
+  const { reduceMotion } = useTheme();
+
+  if (state.status === 'loading') return null;
+  if (state.status === 'error') return <StartupError message={state.error.message} />;
+
+  // Until onboarding sets `onboardedAt`, only the onboarding routes exist, so every
+  // other URL lands on /onboarding/welcome.
+  const onboarded = state.value !== null;
+  const sheet = {
+    presentation: 'formSheet' as const,
+    sheetAllowedDetents: [0.6, 1],
+    sheetGrabberVisible: true,
+    sheetCornerRadius: radii.sheet,
+  };
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        animation: reduceMotion ? 'fade' : 'ios_from_right',
+        // iOS only: the fade runs as the 160 ms Reduce Motion crossfade.
+        animationDuration: motion.duration.reducedFade,
+        // Edge back swipe. No full-screen swipe: on iOS 18 and below it swaps the native
+        // push (previous screen shifts back and dims) for `simple_push`.
+        gestureEnabled: true,
+      }}
+    >
+      <Stack.Protected guard={!onboarded}>
+        <Stack.Screen name="onboarding" />
+      </Stack.Protected>
+      <Stack.Protected guard={onboarded}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="scan"
+          // A full-screen push that slides up and swipes down to close (SPEC.md section 9).
+          // `fullScreenModal` would ignore the vertical swipe: iOS full-screen modals have no
+          // interactive dismiss.
+          options={{
+            animation: reduceMotion ? 'fade' : 'slide_from_bottom',
+            animationDuration: reduceMotion ? motion.duration.reducedFade : motion.duration.emphasis,
+            gestureDirection: 'vertical',
+          }}
+        />
+        <Stack.Screen name="pay" />
+        <Stack.Screen name="wallet/[id]/index" />
+        <Stack.Screen name="wallet/[id]/edit" />
+        <Stack.Screen name="wallet/new" />
+        <Stack.Screen name="entry/[id]" options={sheet} />
+        <Stack.Screen name="expense/new" options={sheet} />
+      </Stack.Protected>
+    </Stack>
   );
 }

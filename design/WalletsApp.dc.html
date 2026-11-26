@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Poppins,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font-family:inherit}
+input::placeholder{color:var(--muted)}
+a{color:var(--ink);text-decoration:none}a:hover{opacity:.7}
+::-webkit-scrollbar{display:none}
+[data-wscroll]>*{flex-shrink:0}
+[data-wt=light]{--page:#E4E4E7;--canvas:#F0F0F0;--card:#FFFFFF;--alt:#F4F4F5;--ink:#1B1B1D;--onink:#FFFFFF;--text:#1B1B1D;--muted:#8C8C92;--line:#E6E6E8;--dash:#C9C9CE;--ok:#3BAA8B;--warn:#F2A93B;--bad:#E5604D;--okink:#23806A;--warnink:#9A5B0C;--badink:#C4412D;--sum:#1B1B1D;--sumline:#1B1B1D;--sumtext:#FFFFFF;--summuted:#9A9AA2;--sumpill:#FFFFFF;--sumpilltext:#1B1B1D;--nav:#1B1B1D;--navon:#FFFFFF;--navontext:#1B1B1D;--navidle:#2E2E33;--navidleicon:#D4D4D8;--sheet:#FFFFFF;--scrim:rgba(20,20,24,.28);--shadow:0 12px 32px rgba(0,0,0,.12);--lav:#8B7CF6;--apr:#FFC97A;--teal:#3BAA8B;--lime:#D7EE7A;--coral:#FF8F7A;--sky:#7CC4F6;--rose:#F59AC0;--sand:#CDBA9A;color-scheme:light}
+[data-wt=dark]{--page:#060607;--canvas:#0F0F11;--card:#1A1A1E;--alt:#25252B;--ink:#F2F2F3;--onink:#111113;--text:#F2F2F3;--muted:#8A8A92;--line:#2C2C33;--dash:#3A3A42;--ok:#4CC29F;--warn:#F6B95A;--bad:#EE7562;--okink:#4CC29F;--warnink:#F6B95A;--badink:#F08070;--sum:#1F1F24;--sumline:#2C2C33;--sumtext:#F2F2F3;--summuted:#8A8A92;--sumpill:#F2F2F3;--sumpilltext:#111113;--nav:#F2F2F3;--navon:#111113;--navontext:#F2F2F3;--navidle:#DCDCE0;--navidleicon:#2A2A30;--sheet:#1F1F24;--scrim:rgba(0,0,0,.55);--shadow:none;--lav:#9D90FF;--apr:#FFD394;--teal:#4CC29F;--lime:#DDF28E;--coral:#FFA08D;--sky:#8FCFFA;--rose:#F8ACCB;--sand:#D6C6AA;color-scheme:dark}
+[data-bare="1"]{--page:transparent;--rootpad:0;--rootmh:0;--bezel:none}
+[data-bare="0"]{--rootpad:40px 24px 60px;--rootmh:100vh;--bezel:0 0 0 10px #161618,0 0 0 11px #2C2C30,0 40px 80px rgba(0,0,0,.22)}
+@keyframes wPush{from{transform:translateX(100%)}to{transform:none}}
+@keyframes wPop{from{transform:translateX(-20%);opacity:.5}to{transform:none;opacity:1}}
+@keyframes wUp{from{transform:translateY(100%)}to{transform:none}}
+@keyframes wFade{from{opacity:0}to{opacity:1}}
+@keyframes wFadeA{from{opacity:0}to{opacity:1}}
+@keyframes wFadeB{from{opacity:0}to{opacity:1}}
+@keyframes wFadeOut{from{opacity:1}to{opacity:0}}
+@keyframes wSheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes wSheetOut{from{transform:none}to{transform:translateY(100%)}}
+@keyframes wRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes wToast{from{transform:translate(-50%,-160%)}to{transform:translate(-50%,0)}}
+@keyframes wToastOut{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-160%);opacity:0}}
+@keyframes wBreathe{0%,100%{transform:scale(1)}50%{transform:scale(.93)}}
+@keyframes wBlink{0%,50%{opacity:1}51%,100%{opacity:0}}
+@keyframes wSpin{to{transform:rotate(360deg)}}
+@keyframes wPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+</style>
+</helmet>
+<div data-wt="{{ theme }}" data-bare="{{ bareFlag }}" style="font-family:Poppins,system-ui,sans-serif;color:var(--text);background:var(--page);min-height:var(--rootmh);padding:var(--rootpad);display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:56px">
+
+<sc-if value="{{ showRails }}" hint-placeholder-val="{{ false }}">
+<div style="width:250px;display:flex;flex-direction:column;gap:22px;padding-top:4px">
+  <div>
+    <div style="font:600 22px/28px Poppins;letter-spacing:-.4px">Wallets</div>
+    <div style="font:400 13px/18px Poppins;color:var(--muted)">Clickable prototype · 390 × 844</div>
+    <div style="display:flex;gap:14px;margin-top:8px;font:500 13px/18px Poppins;white-space:nowrap"><a href="Wallets Screens.dc.html">All screens</a><a href="Wallets Design System.dc.html">Design system</a></div>
+  </div>
+  <div style="position:relative;height:44px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:1fr 1fr">
+    <span style="position:absolute;top:4px;bottom:4px;left:{{ rail.themeSeg.left }};width:{{ rail.themeSeg.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+    <sc-for list="{{ rail.themeSeg.opts }}" as="o" hint-placeholder-count="2"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 13px/18px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+  </div>
+  <div onClick="{{ rail.reduceT.toggle }}" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer">
+    <span style="font:400 13px/18px Poppins;white-space:nowrap">Reduce motion</span>
+    <span style="flex:none;width:44px;height:26px;border-radius:999px;background:{{ rail.reduceT.bg }};padding:3px;transition:background 240ms"><span style="display:block;width:20px;height:20px;border-radius:999px;background:{{ rail.reduceT.knob }};transform:translateX({{ rail.reduceT.x }});transition:transform 280ms cubic-bezier(.3,1.25,.5,1)"></span></span>
+  </div>
+  <sc-if value="{{ rail.canSms }}">
+    <button onClick="{{ act.confirmSms }}" style="height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 13px/18px Poppins;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-msg"></use></svg>Simulate bank SMS now</button>
+  </sc-if>
+  <sc-for list="{{ rail.jump }}" as="g" hint-placeholder-count="4">
+    <div style="display:flex;flex-direction:column;gap:2px">
+      <div style="font:500 11px/14px Poppins;letter-spacing:.2px;color:var(--muted);padding:0 12px 6px">{{ g.label }}</div>
+      <sc-for list="{{ g.items }}" as="it"><button onClick="{{ it.go }}" style="text-align:left;height:32px;border:0;border-radius:999px;padding:0 12px;background:{{ it.bg }};color:var(--text);font:400 13px/18px Poppins;cursor:pointer" style-hover="background:var(--card)">{{ it.label }}</button></sc-for>
+    </div>
+  </sc-for>
+</div>
+</sc-if>
+
+<div style="position:relative;width:390px;height:844px;flex:none;border-radius:44px;overflow:hidden;background:var(--canvas);box-shadow:var(--bezel);color:var(--text);isolation:isolate">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="wi-back" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></g></symbol>
+<symbol id="wi-chevr" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m9 18 6-6-6-6"></path></g></symbol>
+<symbol id="wi-chevd" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m6 9 6 6 6-6"></path></g></symbol>
+<symbol id="wi-kebab" viewBox="0 0 24 24"><g style="fill:currentColor;stroke:currentColor;stroke-width:1"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></g></symbol>
+<symbol id="wi-gear" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></g></symbol>
+<symbol id="wi-scan" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"></path></g></symbol>
+<symbol id="wi-home" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></g></symbol>
+<symbol id="wi-inbox" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M22 12h-6l-2 3h-4l-2-3H2"></path><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></g></symbol>
+<symbol id="wi-x" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M18 6 6 18M6 6l12 12"></path></g></symbol>
+<symbol id="wi-torch" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z"></path><path d="M6 6h12M12 12v.01"></path></g></symbol>
+<symbol id="wi-image" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></g></symbol>
+<symbol id="wi-link" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></g></symbol>
+<symbol id="wi-lock" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></g></symbol>
+<symbol id="wi-plus" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M5 12h14M12 5v14"></path></g></symbol>
+<symbol id="wi-check" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></g></symbol>
+<symbol id="wi-alert" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4M12 17h.01"></path></g></symbol>
+<symbol id="wi-smile" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"></path></g></symbol>
+<symbol id="wi-pencil" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></g></symbol>
+<symbol id="wi-calendar" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></g></symbol>
+<symbol id="wi-grip" viewBox="0 0 24 24"><g style="fill:currentColor;stroke:currentColor;stroke-width:1"><circle cx="9" cy="6" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="18" r="1"></circle><circle cx="15" cy="6" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="18" r="1"></circle></g></symbol>
+<symbol id="wi-camera" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></g></symbol>
+<symbol id="wi-msg" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></g></symbol>
+<symbol id="wi-archive" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="2" y="3" width="20" height="5" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"></path></g></symbol>
+<symbol id="wi-download" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></g></symbol>
+<symbol id="wi-reset" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></g></symbol>
+<symbol id="wi-contrast" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="10"></circle><path d="M12 18a6 6 0 0 0 0-12v12z"></path></g></symbol>
+<symbol id="wi-vibrate" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m2 8 2 2-2 2 2 2-2 2M22 8l-2 2 2 2-2 2 2 2"></path><rect x="8" y="5" width="8" height="14" rx="1"></rect></g></symbol>
+<symbol id="wi-wallet" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></g></symbol>
+<symbol id="wi-clock" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></g></symbol>
+<symbol id="wi-info" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4M12 8h.01"></path></g></symbol>
+<symbol id="wi-phone" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M12 18h.01"></path></g></symbol>
+<symbol id="wi-undo" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></g></symbol>
+<symbol id="wi-swap" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"></path></g></symbol>
+<symbol id="wi-shield" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></g></symbol>
+<symbol id="wi-qr" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="3" width="6" height="6" rx="1.5"></rect><rect x="15" y="3" width="6" height="6" rx="1.5"></rect><rect x="3" y="15" width="6" height="6" rx="1.5"></rect><path d="M15 15h2.5v2.5M21 15v.01M15 21h.01M18 21h3v-3M12 3v4M12 11v1h-1M3 12h4M12 16v5M16 12h5"></path></g></symbol>
+<symbol id="wi-list" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"></path></g></symbol>
+<symbol id="wi-arrowin" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M17 7 7 17M17 17H7V7"></path></g></symbol>
+</svg>
+
+<sc-if value="{{ is.home }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:62px 20px 112px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+    <div>
+      <div style="font:600 30px/36px Poppins;letter-spacing:-.5px">Hello Aarav!</div>
+      <div style="font:400 15px/22px Poppins;color:var(--muted);margin-top:2px">{{ home.sub }}</div>
+    </div>
+    <button onClick="{{ act.settings }}" aria-label="Settings" style="width:48px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-gear"></use></svg></button>
+  </div>
+
+  <div>
+    <div style="position:relative;background:var(--sum);border:1px solid var(--sumline);border-radius:28px;padding:20px;color:var(--sumtext)">
+      <div style="font:400 13px/18px Poppins;color:var(--summuted)">November</div>
+      <div style="font:500 40px/44px Poppins;letter-spacing:-.8px;margin-top:4px">{{ home.totalFmt }}</div>
+      <div style="font:400 13px/18px Poppins;color:var(--summuted)">{{ home.ofFmt }}</div>
+      <div style="display:flex;align-items:center;gap:18px;margin-top:20px" data-comment-anchor="0f02c69f2f-div">
+        <svg width="104" height="104" viewBox="0 0 104 104" style="flex:none;transform:rotate(-90deg)">
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.food.color }};stroke-opacity:.28;stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.food.track }};stroke-dashoffset:{{ ring.food.off }}"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.food.color }};stroke-opacity:{{ ring.food.op }};stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.food.fill }};stroke-dashoffset:{{ ring.food.off }};transition:stroke-dasharray 360ms cubic-bezier(.2,0,0,1)"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.ent.color }};stroke-opacity:.28;stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.ent.track }};stroke-dashoffset:{{ ring.ent.off }}"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.ent.color }};stroke-opacity:{{ ring.ent.op }};stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.ent.fill }};stroke-dashoffset:{{ ring.ent.off }};transition:stroke-dasharray 360ms cubic-bezier(.2,0,0,1)"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.groc.color }};stroke-opacity:.28;stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.groc.track }};stroke-dashoffset:{{ ring.groc.off }}"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.groc.color }};stroke-opacity:{{ ring.groc.op }};stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.groc.fill }};stroke-dashoffset:{{ ring.groc.off }};transition:stroke-dasharray 360ms cubic-bezier(.2,0,0,1)"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.travel.color }};stroke-opacity:.28;stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.travel.track }};stroke-dashoffset:{{ ring.travel.off }}"></circle>
+          <circle cx="52" cy="52" r="44" style="fill:none;stroke:{{ ring.travel.color }};stroke-opacity:{{ ring.travel.op }};stroke-width:10;stroke-linecap:round;stroke-dasharray:{{ ring.travel.fill }};stroke-dashoffset:{{ ring.travel.off }};transition:stroke-dasharray 360ms cubic-bezier(.2,0,0,1)"></circle>
+        </svg>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+          <sc-for list="{{ legend }}" as="l" hint-placeholder-count="4">
+            <div style="display:flex;align-items:center;gap:7px;font:500 13px/18px Poppins">
+              <span style="width:10px;height:10px;flex:none;border-radius:999px;background:{{ l.bg }};box-shadow:0 0 0 2px color-mix(in srgb, {{ l.bg }} 30%, transparent)"></span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sumtext)">{{ l.emoji }} {{ l.name }}</span>
+              <span style="font-weight:600;color:{{ l.color }};white-space:nowrap">{{ l.leftFmt }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      <div style="height:52px;margin-top:12px;display:flex;align-items:center;font:400 13px/18px Poppins;color:var(--summuted)">Resets 1 Dec</div>
+      <div style="position:absolute;right:-1px;bottom:-1px;padding:8px 0 0 8px;background:var(--canvas);border-top-left-radius:34px">
+        <span style="position:absolute;top:-20px;right:0;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+        <span style="position:absolute;bottom:0;left:-20px;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+        <button onClick="{{ act.scan }}" style="height:52px;border:0;border-radius:999px;background:var(--sumpill);color:var(--sumpilltext);padding:0 22px 0 8px;display:flex;align-items:center;gap:10px;white-space:nowrap;font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+          <span style="width:36px;height:36px;flex:none;border-radius:999px;background:var(--sum);color:var(--sumtext);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-scan"></use></svg></span>Scan &amp; pay
+        </button>
+      </div>
+    </div>
+    <sc-if value="{{ hasPending }}" hint-placeholder-val="{{ false }}">
+      <div style="display:grid;grid-template-rows:{{ banner.rows }};opacity:{{ banner.op }};transition:grid-template-rows 360ms cubic-bezier(.2,0,0,1), opacity 240ms cubic-bezier(.2,0,0,1)">
+        <div style="overflow:hidden;min-height:0">
+          <div style="margin-top:12px;display:flex;align-items:center;gap:12px;background:var(--card);border-radius:999px;padding:8px 8px 8px 18px">
+            <span style="width:18px;height:18px;flex:none;border-radius:999px;border:2px solid color-mix(in srgb, var(--warn) 30%, transparent);border-top-color:var(--warn);animation:wSpin 900ms linear infinite"></span>
+            <div style="flex:1;min-width:0;font:400 13px/18px Poppins">{{ banner.text }}</div>
+            <button onClick="{{ act.cancelPending }}" style="height:44px;flex:none;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 18px;font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="font:500 17px/22px Poppins">Wallets</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <sc-for list="{{ tiles }}" as="w" hint-placeholder-count="5">
+        <div onClick="{{ w.open }}" style="position:relative;background:{{ w.cardBg }};color:{{ w.fg }};border-radius:20px;padding:16px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.97)">
+          <sc-if value="{{ w.notch }}"><span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span></sc-if>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start">
+            <span style="width:44px;height:44px;border-radius:999px;background:{{ w.circle }};display:grid;place-items:center;font-size:20px;line-height:1">{{ w.emoji }}</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:5px 9px;border-radius:999px;background:{{ w.chipBg }};white-space:nowrap">{{ w.chip }}</span>
+          </div>
+          <div style="font:400 13px/18px Poppins;color:{{ w.muted }};margin-top:18px">{{ w.name }}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px;min-height:22px">
+            <span style="font:500 17px/22px Poppins;color:{{ w.amtColor }};white-space:nowrap">{{ w.leftFmt }}</span>
+            <sc-if value="{{ w.hasTag }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;white-space:nowrap;padding:2px 8px;border-radius:999px;background:{{ w.tBg }};color:{{ w.tFg }};border:1px solid {{ w.tBd }}">{{ w.tLabel }}</span></sc-if>
+            <sc-if value="{{ w.nolimit }}"><span style="font:400 13px/18px Poppins;color:{{ w.muted }}">spent</span></sc-if>
+          </div>
+          <sc-if value="{{ w.limited }}"><div style="height:8px;border-radius:999px;background:{{ w.track }};margin-top:12px;overflow:hidden"><div style="height:100%;width:{{ w.fill }};background:{{ w.fillBg }};border-radius:999px;transition:width 360ms cubic-bezier(.2,0,0,1)"></div></div></sc-if>
+          <sc-if value="{{ w.nolimit }}"><div style="font:500 11px/14px Poppins;letter-spacing:.2px;color:{{ w.muted }};margin-top:8px">No monthly limit</div></sc-if>
+        </div>
+      </sc-for>
+      <div onClick="{{ act.newWallet }}" style="border:1.5px dashed var(--dash);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:148px;cursor:pointer;color:var(--muted);transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+        <span style="width:44px;height:44px;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-plus"></use></svg></span>
+        <span style="font:500 13px/18px Poppins;white-space:nowrap">New wallet</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="background:var(--card);border-radius:24px;padding:20px 20px 10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <div style="font:500 17px/22px Poppins">Recent</div>
+      <a href="#" onClick="{{ act.viewAll }}" style="font:500 15px/22px Poppins;color:var(--ink)">View all</a>
+    </div>
+    <sc-for list="{{ recent }}" as="e" hint-placeholder-count="4">
+      <div onClick="{{ e.open }}" style="display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer;animation:{{ e.anim }};transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.98)">
+        <span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px;line-height:1">{{ e.emoji }}</span>
+        <div style="flex:1;min-width:0">
+          <div style="font:400 15px/22px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e.title }}</div>
+          <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ e.meta }}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none">
+          <div style="font:500 17px/22px Poppins;color:{{ e.amtColor }};text-decoration:{{ e.strike }}">{{ e.amtFmt }}</div>
+          <sc-if value="{{ e.hasTag }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;white-space:nowrap;padding:2px 8px;border-radius:999px;background:{{ e.tBg }};color:{{ e.tFg }};border:1px solid {{ e.tBd }}">{{ e.tLabel }}</span></sc-if>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ is.scan }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:#0B0B0C;animation:{{ screenAnim }};overflow:hidden;color:#FFFFFF">
+  <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg,#111113 0 14px,#16161A 14px 28px)"></div>
+  <div style="position:absolute;bottom:124px;left:0;right:0;text-align:center;font:400 11px/14px ui-monospace,Menlo,monospace;letter-spacing:.4px;color:rgba(255,255,255,.35)">live camera feed</div>
+  <div style="position:absolute;top:58px;left:20px;right:20px;display:flex;align-items:center;justify-content:space-between">
+    <button onClick="{{ act.closeScan }}" aria-label="Close" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:rgba(255,255,255,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#FFFFFF;display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-x"></use></svg></button>
+    <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">Scan &amp; pay</div>
+    <button onClick="{{ act.torch }}" aria-label="Torch" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:{{ scan.torchBg }};color:{{ scan.torchFg }};backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-torch"></use></svg></button>
+  </div>
+
+  <sc-if value="{{ scan.cam }}">
+    <div onClick="{{ act.detect }}" style="position:absolute;top:160px;left:50%;margin-left:-135px;width:270px;height:270px;border-radius:40px;background:rgba(255,255,255,.04);cursor:pointer">
+      <div style="position:absolute;inset:58px;border-radius:18px;background:repeating-linear-gradient(45deg,#E9E9EC 0 6px,#F7F7F8 6px 12px);display:grid;place-items:center;opacity:.9">
+        <span style="font:400 11px/14px ui-monospace,Menlo,monospace;color:#5A5A60;background:#F7F7F8;padding:2px 6px;border-radius:4px">shop UPI QR</span>
+      </div>
+      <div style="position:absolute;inset:{{ scan.inset }};transition:inset 300ms cubic-bezier(.3,1.3,.5,1);animation:{{ scan.breathe }}">
+        <span style="position:absolute;top:0;left:0;width:46px;height:46px;border:4px solid {{ scan.corner }};border-right:0;border-bottom:0;border-top-left-radius:28px;transition:border-color 240ms"></span>
+        <span style="position:absolute;top:0;right:0;width:46px;height:46px;border:4px solid {{ scan.corner }};border-left:0;border-bottom:0;border-top-right-radius:28px;transition:border-color 240ms"></span>
+        <span style="position:absolute;bottom:0;left:0;width:46px;height:46px;border:4px solid {{ scan.corner }};border-right:0;border-top:0;border-bottom-left-radius:28px;transition:border-color 240ms"></span>
+        <span style="position:absolute;bottom:0;right:0;width:46px;height:46px;border:4px solid {{ scan.corner }};border-left:0;border-top:0;border-bottom-right-radius:28px;transition:border-color 240ms"></span>
+      </div>
+    </div>
+    <div style="position:absolute;top:458px;left:20px;right:20px;display:flex;justify-content:center">
+      <sc-if value="{{ scan.searching }}"><div style="font:400 15px/22px Poppins;color:rgba(255,255,255,.85);text-align:center">Point at the shop's UPI QR</div></sc-if>
+      <sc-if value="{{ scan.detected }}">
+        <div style="display:flex;align-items:center;gap:10px;padding:8px 18px 8px 8px;border-radius:999px;background:rgba(255,255,255,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);animation:wRise 240ms cubic-bezier(.2,0,0,1) both">
+          <span style="width:32px;height:32px;border-radius:999px;background:var(--ok);display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+          <span style="font:500 13px/18px Poppins">Sharma Tea Stall · sharmatea@ybl</span>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ scan.denied }}">
+    <div style="position:absolute;top:170px;left:20px;right:20px;background:var(--card);color:var(--text);border-radius:28px;padding:28px 24px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px">
+      <span style="width:56px;height:56px;border-radius:999px;background:var(--alt);display:grid;place-items:center;margin-bottom:8px"><svg width="24" height="24" viewBox="0 0 24 24"><use href="#wi-camera"></use></svg></span>
+      <div style="font:500 17px/22px Poppins">Camera is off</div>
+      <div style="font:400 15px/22px Poppins;color:var(--muted);text-wrap:pretty">Wallets needs the camera to scan shop QR codes. You can still pick a QR from your gallery.</div>
+      <button onClick="{{ act.allowCam }}" style="margin-top:12px;height:56px;align-self:stretch;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Allow camera</button>
+    </div>
+  </sc-if>
+
+  <div style="position:absolute;left:20px;right:20px;bottom:34px;background:var(--card);color:var(--text);border-radius:28px;padding:12px;display:flex;gap:8px">
+    <button onClick="{{ act.gallery }}" style="flex:1;height:52px;border:0;border-radius:999px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-image"></use></svg>Pick from gallery</button>
+    <button onClick="{{ act.paste }}" style="flex:1;height:52px;border:0;border-radius:999px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-link"></use></svg>Paste UPI link</button>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.pay }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 170px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <button onClick="{{ act.back }}" aria-label="Back" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button>
+    <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">Pay</div>
+    <button aria-label="More" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-kebab"></use></svg></button>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div style="font:500 17px/22px Poppins">Paying</div>
+        <button onClick="{{ act.changeWallet }}" style="height:44px;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 18px;font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Change wallet</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="width:48px;height:48px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 15px/1 Poppins">ST</span>
+        <div style="min-width:0">
+          <div style="font:500 15px/22px Poppins">Sharma Tea Stall</div>
+          <div style="font:400 13px/18px Poppins;color:var(--muted)">sharmatea@ybl</div>
+        </div>
+      </div>
+    </div>
+    <div style="position:relative;background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:16px">
+      <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+      <div style="font:500 17px/22px Poppins">Amount</div>
+      <div style="position:relative;display:flex;align-items:center;height:48px;margin-top:-6px">
+        <span style="font:500 40px/44px Poppins;letter-spacing:-.8px;color:{{ pay.amtColor }}">{{ pay.amtFmt }}</span>
+        <sc-if value="{{ pay.caret }}"><span style="width:2px;height:36px;border-radius:2px;background:var(--text);margin-left:4px;animation:wBlink 1s steps(1) infinite"></span></sc-if>
+        <sc-if value="{{ locked }}"><span style="margin-left:12px;width:32px;height:32px;border-radius:999px;background:var(--alt);color:var(--muted);display:grid;place-items:center"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-lock"></use></svg></span></sc-if>
+        <sc-if value="{{ pay.editable }}"><input value="{{ amount }}" onChange="{{ act.amountInput }}" aria-label="Amount" style="position:absolute;inset:0;opacity:0;font-size:16px;border:0;cursor:text"></sc-if>
+      </div>
+      <sc-if value="{{ locked }}"><div style="font:400 13px/18px Poppins;color:var(--muted);margin-top:-10px">Amount set by the shop</div></sc-if>
+      <div style="display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px">
+        <sc-for list="{{ pay.chips }}" as="c" hint-placeholder-count="5">
+          <button onClick="{{ c.pick }}" style="flex:none;height:40px;border:0;border-radius:999px;padding:0 14px 0 12px;display:flex;align-items:center;gap:8px;background:{{ c.bg }};color:{{ c.fg }};font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.97)"><span style="font-size:16px;line-height:1">{{ c.emoji }}</span>{{ c.name }}<span style="width:8px;height:8px;border-radius:999px;background:{{ c.dot }};box-shadow:inset 0 0 0 1.5px {{ c.ring }}"></span></button>
+        </sc-for>
+      </div>
+      <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ pay.line }} <span style="font-weight:500;color:{{ pay.afterColor }}">{{ pay.after }}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;height:52px;border-radius:999px;background:var(--alt);padding:0 8px 0 20px">
+        <input placeholder="Add a note" value="{{ note }}" onChange="{{ act.noteInput }}" style="flex:1;min-width:0;border:0;background:transparent;outline:none;font:400 15px/22px Poppins;color:var(--text)">
+        <span style="width:36px;height:36px;display:grid;place-items:center;color:var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-smile"></use></svg></span>
+      </div>
+      <button onClick="{{ act.toggleRemember }}" style="display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;cursor:pointer;color:var(--text);font:400 13px/18px Poppins;text-align:left">
+        <span style="width:20px;height:20px;flex:none;border-radius:6px;display:grid;place-items:center;background:{{ pay.cbBg }};border:1.5px solid {{ pay.cbBd }};color:var(--onink);transition:background 120ms"><sc-if value="{{ remember }}"><svg width="13" height="13" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></sc-if></span>{{ pay.rememberText }}
+      </button>
+    </div>
+  </div>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:20px 20px 26px;background:linear-gradient(to bottom, transparent, var(--canvas) 20px);display:flex;flex-direction:column;gap:4px">
+  <div onClick="{{ act.payTap }}" role="button" style="height:56px;border-radius:999px;background:var(--ink);color:var(--onink);display:flex;align-items:center;gap:12px;padding:0 8px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+    <span style="width:40px;height:40px;flex:none;border-radius:999px;background:#FFFFFF;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);display:grid;place-items:center;font:600 15px/1 Poppins;color:{{ pay.appColor }}">{{ pay.appShort }}</span>
+    <span style="flex:1;text-align:center;font:500 16px/22px Poppins">{{ pay.label }}</span>
+    <button onClick="{{ act.openApps }}" aria-label="Switch UPI app" style="width:40px;height:40px;flex:none;border:0;padding:0;border-radius:999px;background:color-mix(in srgb, var(--onink) 16%, transparent);color:var(--onink);display:grid;place-items:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-chevd"></use></svg></button>
+  </div>
+  <button onClick="{{ act.shareQr }}" style="height:44px;border:0;background:none;color:var(--ink);font:500 15px/22px Poppins;cursor:pointer">Share QR instead</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ is.detail }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 40px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <button onClick="{{ act.back }}" aria-label="Back" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button>
+    <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">{{ dw.name }}</div>
+    <button onClick="{{ act.openEdit }}" aria-label="Edit wallet" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-pencil"></use></svg></button>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="position:relative;margin-top:44px">
+      <div style="position:absolute;top:-46px;left:0;right:0;bottom:90px;border-radius:24px;background:{{ dpeek.bg2 }};transform:scale(.86);transform-origin:50% 0;transition:background 240ms"></div>
+      <div onClick="{{ act.nextWallet }}" style="position:absolute;top:-36px;left:0;right:0;bottom:70px;border-radius:26px;background:{{ dpeek.bg }};color:{{ dpeek.fg }};transform:{{ dpeek.tf }};transform-origin:50% 0;transition:transform 240ms cubic-bezier(.2,0,0,1), background 240ms;padding:8px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;cursor:pointer">
+        <span style="display:flex;align-items:center;gap:6px;font:500 13px/18px Poppins;white-space:nowrap"><span style="font-size:13px;line-height:1">{{ dpeek.emoji }}</span>{{ dpeek.name }}</span>
+        <span style="display:flex;align-items:center;gap:4px;font:400 13px/18px Poppins;white-space:nowrap"><span style="opacity:.8">{{ dpeek.amt }}</span><svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-chevd"></use></svg></span>
+      </div>
+      <div onPointerDown="{{ act.heroDown }}" onPointerMove="{{ act.heroMove }}" onPointerUp="{{ act.heroUp }}" onPointerCancel="{{ act.heroUp }}" style="position:relative;background:{{ dw.bg }};color:{{ dw.fg }};border-radius:28px;padding:20px;transform:{{ hero.tf }};opacity:{{ hero.op }};transition:{{ hero.tr }};touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab" data-comment-anchor="81ca942862-div">
+        <div style="font:400 13px/18px Poppins;opacity:.85">{{ dw.label }}</div>
+        <div style="font:500 40px/44px Poppins;letter-spacing:-.8px;margin-top:4px">{{ dw.big }}</div>
+        <div style="font:400 13px/18px Poppins;opacity:.85">{{ dw.line }}</div>
+        <sc-if value="{{ dw.limited }}"><div style="height:8px;border-radius:999px;background:{{ dw.track }};margin-top:16px;overflow:hidden"><div style="height:100%;width:{{ dw.fill }};background:{{ dw.fillC }};border-radius:999px;transition:width 360ms cubic-bezier(.2,0,0,1)"></div></div></sc-if>
+        <div style="height:52px;margin-top:12px;display:flex;align-items:center;font:400 13px/18px Poppins;opacity:.85">Resets 1 Dec</div>
+        <div style="position:absolute;right:0;bottom:0;padding:8px 0 0 8px;background:var(--canvas);border-top-left-radius:34px">
+          <span style="position:absolute;top:-20px;right:0;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+          <span style="position:absolute;bottom:0;left:-20px;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+          <button onClick="{{ act.openAdd }}" style="height:52px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);padding:0 22px 0 8px;display:flex;align-items:center;gap:10px;white-space:nowrap;font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+            <span style="width:36px;height:36px;flex:none;border-radius:999px;background:var(--onink);color:var(--ink);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-plus"></use></svg></span>Add expense
+          </button>
+        </div>
+      </div>
+    </div>
+    <sc-if value="{{ dw.pending }}">
+      <div style="display:grid;grid-template-rows:{{ banner.rows }};opacity:{{ banner.op }};transition:grid-template-rows 360ms cubic-bezier(.2,0,0,1), opacity 240ms cubic-bezier(.2,0,0,1)">
+        <div style="overflow:hidden;min-height:0">
+          <div style="display:flex;align-items:center;gap:12px;background:var(--card);border-radius:999px;padding:8px 8px 8px 18px">
+            <span style="width:18px;height:18px;flex:none;border-radius:999px;border:2px solid color-mix(in srgb, var(--warn) 30%, transparent);border-top-color:var(--warn);animation:wSpin 900ms linear infinite"></span>
+            <div style="flex:1;min-width:0;font:400 13px/18px Poppins">{{ banner.text }}</div>
+            <button onClick="{{ act.cancelPending }}" style="height:44px;flex:none;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 18px;font:500 15px/1 Poppins;cursor:pointer">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="position:relative;height:52px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:repeat(3,1fr)">
+      <span style="position:absolute;top:4px;bottom:4px;left:{{ seg.left }};width:{{ seg.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+      <sc-for list="{{ seg.opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;border-radius:999px;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <button onClick="{{ act.openFilter }}" style="height:40px;border:0;border-radius:999px;background:var(--card);color:var(--text);padding:0 12px 0 16px;display:flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">{{ range }}<svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-chevd"></use></svg></button>
+      <div style="font:400 13px/18px Poppins;color:var(--muted);white-space:nowrap">{{ dlist.summary }}</div>
+    </div>
+    <div style="position:relative;background:var(--card);border-radius:24px;padding:12px 20px 8px;animation:{{ dlist.fade }}">
+      <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+      <sc-if value="{{ dlist.empty }}">
+        <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:36px 0 32px">
+          <span style="width:56px;height:56px;border-radius:999px;background:var(--alt);display:grid;place-items:center;margin-bottom:6px"><svg width="24" height="24" viewBox="0 0 24 24"><use href="#wi-calendar"></use></svg></span>
+          <div style="font:500 17px/22px Poppins">No entries in this range</div>
+          <div style="font:400 13px/18px Poppins;color:var(--muted)">Try a different month.</div>
+        </div>
+      </sc-if>
+      <sc-for list="{{ dlist.groups }}" as="g" hint-placeholder-count="3">
+        <div style="font:400 13px/18px Poppins;color:var(--muted);padding:10px 0 2px">{{ g.label }}</div>
+        <sc-for list="{{ g.rows }}" as="e" hint-placeholder-count="2">
+          <div onClick="{{ e.open }}" style="display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer;animation:{{ e.anim }};transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.98)">
+            <sc-if value="{{ e.isInit }}"><span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 13px/1 Poppins">{{ e.init }}</span></sc-if>
+            <sc-if value="{{ e.isCredit }}"><span style="width:44px;height:44px;flex:none;border-radius:999px;background:color-mix(in srgb, var(--ok) 16%, transparent);color:var(--okink);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-arrowin"></use></svg></span></sc-if>
+            <div style="flex:1;min-width:0">
+              <div style="font:400 15px/22px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e.title }}</div>
+              <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ e.meta }}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none">
+              <div style="font:500 17px/22px Poppins;color:{{ e.amtColor }};text-decoration:{{ e.strike }}">{{ e.amtFmt }}</div>
+              <sc-if value="{{ e.hasTag }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;white-space:nowrap;padding:2px 8px;border-radius:999px;background:{{ e.tBg }};color:{{ e.tFg }};border:1px solid {{ e.tBd }}">{{ e.tLabel }}</span></sc-if>
+            </div>
+          </div>
+        </sc-for>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.edit }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 40px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <button onClick="{{ act.back }}" aria-label="Back" style="width:48px;height:48px;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button>
+    <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">{{ ewv.title }}</div>
+    <span style="width:48px"></span>
+  </div>
+  <div style="background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;justify-content:center">
+      <button onClick="{{ act.ewEmoji }}" aria-label="Change emoji" style="position:relative;width:80px;height:80px;border:0;padding:0;border-radius:999px;background:var(--alt);font-size:36px;line-height:1;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)">{{ ewv.emoji }}<span style="position:absolute;right:-2px;bottom:-2px;width:28px;height:28px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;box-shadow:0 0 0 3px var(--card)"><svg width="14" height="14" viewBox="0 0 24 24"><use href="#wi-pencil"></use></svg></span></button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Name</div>
+      <input value="{{ ewv.name }}" onChange="{{ act.ewName }}" placeholder="e.g. Coffee" style="height:52px;border:0;border-radius:999px;background:var(--alt);padding:0 20px;font:400 15px/22px Poppins;color:var(--text);outline:none">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Colour</div>
+      <div style="display:flex;justify-content:space-between;padding:0 4px">
+        <sc-for list="{{ ewv.swatches }}" as="sw" hint-placeholder-count="8"><button onClick="{{ sw.pick }}" style="width:30px;height:30px;border:0;padding:0;border-radius:999px;background:{{ sw.bg }};outline:{{ sw.outline }};outline-offset:3px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.9)"></button></sc-for>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Monthly amount</div>
+      <div style="display:flex;align-items:center;height:52px;border-radius:999px;background:var(--alt);padding:0 20px;gap:2px">
+        <span style="font:500 15px/22px Poppins">₹</span>
+        <input value="{{ ewv.amount }}" onChange="{{ act.ewAmount }}" placeholder="0" style="flex:1;min-width:0;border:0;background:transparent;font:500 15px/22px Poppins;color:var(--text);outline:none">
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Categories</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <sc-for list="{{ ewv.cats }}" as="c" hint-placeholder-count="5"><button onClick="{{ c.toggle }}" style="height:36px;border:0;border-radius:999px;padding:0 14px;background:{{ c.bg }};color:{{ c.fg }};font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.97)">{{ c.label }}</button></sc-for>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Unused money</div>
+      <div style="position:relative;height:52px;border-radius:999px;background:var(--alt);padding:4px;display:grid;grid-template-columns:1fr 1fr">
+        <span style="position:absolute;top:4px;bottom:4px;left:{{ ewv.unused.left }};width:{{ ewv.unused.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+        <sc-for list="{{ ewv.unused.opts }}" as="o" hint-placeholder-count="2"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;font:400 13px/18px Poppins;color:var(--muted)"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none"><use href="#wi-info"></use></svg>New amount applies from 1 Dec</div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
+    <button onClick="{{ act.saveWallet }}" style="height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">{{ ewv.cta }}</button>
+    <sc-if value="{{ ewv.isEdit }}"><button onClick="{{ act.archive }}" style="height:44px;border:0;background:none;color:var(--badink);font:500 15px/22px Poppins;cursor:pointer">Archive wallet</button></sc-if>
+  </div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.review }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 112px;display:flex;flex-direction:column;gap:24px">
+  <div style="height:48px;display:flex;align-items:center;justify-content:center;font:500 20px/26px Poppins;letter-spacing:-.2px">Review</div>
+  <sc-if value="{{ hasReview }}">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="font:400 15px/22px Poppins;color:var(--muted);padding:0 4px">Bank debits we couldn't match to a payment.</div>
+      <sc-for list="{{ review }}" as="r" hint-placeholder-count="2">
+        <div style="position:relative;background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:16px;animation:wRise 240ms cubic-bezier(.2,0,0,1) both">
+          <sc-if value="{{ r.notch }}"><span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span></sc-if>
+          <div style="display:flex;align-items:center;gap:12px">
+            <span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-msg"></use></svg></span>
+            <div style="flex:1;min-width:0">
+              <div style="font:400 15px/22px Poppins">{{ r.payee }}</div>
+              <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ r.meta }}</div>
+            </div>
+            <div style="font:500 17px/22px Poppins">{{ r.amtFmt }}</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button onClick="{{ r.assign }}" style="flex:1;height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Assign to wallet</button>
+            <button onClick="{{ r.ignore }}" style="height:44px;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 22px;font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Ignore</button>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+  <sc-if value="{{ noReview }}">
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;padding-bottom:80px;animation:wFade 240ms cubic-bezier(.2,0,0,1) both">
+      <span style="width:72px;height:72px;border-radius:999px;background:var(--card);color:var(--okink);display:grid;place-items:center;margin-bottom:8px"><svg width="28" height="28" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+      <div style="font:500 17px/22px Poppins">Nothing to review</div>
+      <div style="font:400 13px/18px Poppins;color:var(--muted);max-width:240px">Bank debits we can't match to a payment will show up here.</div>
+    </div>
+  </sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.activity }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 120px;display:flex;flex-direction:column;gap:12px">
+  <div style="height:48px;display:flex;align-items:center;justify-content:center;font:500 20px/26px Poppins;letter-spacing:-.2px;margin-bottom:12px">Activity</div>
+  <div style="position:relative;height:52px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:repeat(3,1fr)">
+    <span style="position:absolute;top:4px;bottom:4px;left:{{ seg.left }};width:{{ seg.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+    <sc-for list="{{ seg.opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;border-radius:999px;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+  </div>
+  <div style="display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px">
+    <button onClick="{{ act.openFilter }}" style="flex:none;height:40px;border:0;border-radius:999px;background:var(--card);color:var(--text);padding:0 12px 0 14px;display:flex;align-items:center;gap:6px;white-space:nowrap;font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-calendar"></use></svg>{{ range }}<svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-chevd"></use></svg></button>
+    <span style="flex:none;width:1px;margin:8px 2px;background:var(--line)"></span>
+    <sc-for list="{{ actv.chips }}" as="c" hint-placeholder-count="6">
+      <button onClick="{{ c.pick }}" style="flex:none;height:40px;border:0;border-radius:999px;padding:0 14px 0 12px;display:flex;align-items:center;gap:8px;white-space:nowrap;background:{{ c.bg }};color:{{ c.fg }};font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.97)"><sc-if value="{{ c.hasEmoji }}"><span style="font-size:16px;line-height:1">{{ c.emoji }}</span></sc-if>{{ c.name }}<sc-if value="{{ c.hasDot }}"><span style="width:8px;height:8px;border-radius:999px;background:{{ c.dot }};box-shadow:inset 0 0 0 1.5px {{ c.ring }}"></span></sc-if></button>
+    </sc-for>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 4px 0;font:400 13px/18px Poppins;color:var(--muted)"><span style="white-space:nowrap">{{ actv.count }}</span><span style="white-space:nowrap">{{ actv.summary }}</span></div>
+  <div style="position:relative;background:var(--card);border-radius:24px;padding:12px 20px 8px;animation:{{ actv.fade }}">
+    <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+    <sc-if value="{{ actv.empty }}">
+      <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:36px 0 32px">
+        <span style="width:56px;height:56px;border-radius:999px;background:var(--alt);display:grid;place-items:center;margin-bottom:6px"><svg width="24" height="24" viewBox="0 0 24 24"><use href="#wi-list"></use></svg></span>
+        <div style="font:500 17px/22px Poppins">No entries match</div>
+        <div style="font:400 13px/18px Poppins;color:var(--muted)">Try another wallet or date range.</div>
+      </div>
+    </sc-if>
+    <sc-for list="{{ actv.groups }}" as="g" hint-placeholder-count="3">
+      <div style="font:400 13px/18px Poppins;color:var(--muted);padding:10px 0 2px">{{ g.label }}</div>
+      <sc-for list="{{ g.rows }}" as="e" hint-placeholder-count="3">
+        <div onClick="{{ e.open }}" style="display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer;animation:{{ e.anim }};transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.98)">
+          <sc-if value="{{ e.isEmoji }}"><span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px;line-height:1">{{ e.emoji }}</span></sc-if>
+          <sc-if value="{{ e.isCredit }}"><span style="width:44px;height:44px;flex:none;border-radius:999px;background:color-mix(in srgb, var(--ok) 16%, transparent);color:var(--okink);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-arrowin"></use></svg></span></sc-if>
+          <div style="flex:1;min-width:0">
+            <div style="font:400 15px/22px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e.title }}</div>
+            <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ e.meta }}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none">
+            <div style="font:500 17px/22px Poppins;color:{{ e.amtColor }};text-decoration:{{ e.strike }}">{{ e.amtFmt }}</div>
+            <sc-if value="{{ e.hasTag }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;white-space:nowrap;padding:2px 8px;border-radius:999px;background:{{ e.tBg }};color:{{ e.tFg }};border:1px solid {{ e.tBd }}">{{ e.tLabel }}</span></sc-if>
+          </div>
+        </div>
+      </sc-for>
+    </sc-for>
+  </div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.settings }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
+<div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 112px;display:flex;flex-direction:column;gap:24px">
+  <div style="height:48px;display:flex;align-items:center;justify-content:center;font:500 20px/26px Poppins;letter-spacing:-.2px">Settings</div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Appearance</div>
+    <div style="background:var(--card);border-radius:24px;padding:8px 16px">
+      <div style="display:flex;flex-direction:column;gap:12px;padding:10px 0 14px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;align-items:center;gap:12px"><span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-contrast"></use></svg></span><span style="font:400 15px/22px Poppins">Theme</span></div>
+        <div style="position:relative;height:52px;border-radius:999px;background:var(--alt);padding:4px;display:grid;grid-template-columns:repeat(3,1fr)">
+          <span style="position:absolute;top:4px;bottom:4px;left:{{ settings.theme.left }};width:{{ settings.theme.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+          <sc-for list="{{ settings.theme.opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;padding:12px 0 14px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;align-items:center;gap:12px"><span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-wallet"></use></svg></span><span style="font:400 15px/22px Poppins">Wallet cards</span></div>
+        <div style="position:relative;height:52px;border-radius:999px;background:var(--alt);padding:4px;display:grid;grid-template-columns:repeat(3,1fr)">
+          <span style="position:absolute;top:4px;bottom:4px;left:{{ settings.tiles.left }};width:{{ settings.tiles.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+          <sc-for list="{{ settings.tiles.opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+        </div>
+        <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Each wallet uses its own colour. Change it in Edit wallet.</div>
+      </div>
+      <div onClick="{{ settings.haptics.toggle }}" style="display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-vibrate"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Haptics</span>
+        <span style="flex:none;width:48px;height:30px;border-radius:999px;background:{{ settings.haptics.bg }};padding:3px;transition:background 240ms"><span style="display:block;width:24px;height:24px;border-radius:999px;background:{{ settings.haptics.knob }};transform:translateX({{ settings.haptics.x }});transition:transform 280ms cubic-bezier(.3,1.25,.5,1)"></span></span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Wallets</div>
+    <div style="background:var(--card);border-radius:24px;padding:4px 16px">
+      <div onClick="{{ act.manage }}" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-wallet"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Manage wallets</span><span style="font:400 13px/18px Poppins;color:var(--muted)">5</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-chevr"></use></svg>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-archive"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Archived</span><span style="font:400 13px/18px Poppins;color:var(--muted)">None</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-chevr"></use></svg>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Payments</div>
+    <div style="background:var(--card);border-radius:24px;padding:4px 16px">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-phone"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">UPI apps</span>
+        <span style="display:flex">
+          <span style="width:26px;height:26px;border-radius:999px;background:#FFFFFF;box-shadow:0 0 0 2px var(--card), inset 0 0 0 1px rgba(0,0,0,.08);display:grid;place-items:center;font:600 11px/1 Poppins;color:#1A73E8">G</span>
+          <span style="width:26px;height:26px;margin-left:-6px;border-radius:999px;background:#FFFFFF;box-shadow:0 0 0 2px var(--card), inset 0 0 0 1px rgba(0,0,0,.08);display:grid;place-items:center;font:600 10px/1 Poppins;color:#5F259F">Pe</span>
+          <span style="width:26px;height:26px;margin-left:-6px;border-radius:999px;background:#FFFFFF;box-shadow:0 0 0 2px var(--card), inset 0 0 0 1px rgba(0,0,0,.08);display:grid;place-items:center;font:600 11px/1 Poppins;color:#00A3E0">P</span>
+        </span>
+        <svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-chevr"></use></svg>
+      </div>
+      <div onClick="{{ settings.sms.toggle }}" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-msg"></use></svg></span>
+        <span style="flex:1;display:flex;flex-direction:column"><span style="font:400 15px/22px Poppins">Read bank SMS</span><span style="font:400 13px/18px Poppins;color:{{ settings.smsColor }}">{{ settings.smsStatus }}</span></span>
+        <span style="flex:none;width:48px;height:30px;border-radius:999px;background:{{ settings.sms.bg }};padding:3px;transition:background 240ms"><span style="display:block;width:24px;height:24px;border-radius:999px;background:{{ settings.sms.knob }};transform:translateX({{ settings.sms.x }});transition:transform 280ms cubic-bezier(.3,1.25,.5,1)"></span></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-clock"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Auto-confirm after</span><span style="font:400 15px/22px Poppins;color:var(--muted)">30 min</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Cycle</div>
+    <div style="background:var(--card);border-radius:24px;padding:4px 16px">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-calendar"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Credit day</span><span style="font:400 15px/22px Poppins;color:var(--muted)">1st of every month</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Data</div>
+    <div style="background:var(--card);border-radius:24px;padding:4px 16px">
+      <div onClick="{{ act.export }}" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-download"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Export</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-chevr"></use></svg>
+      </div>
+      <div onClick="{{ act.reset }}" style="display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer;color:var(--badink)">
+        <span style="width:40px;height:40px;border-radius:999px;background:color-mix(in srgb, var(--bad) 14%, transparent);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-reset"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Reset app</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">About</div>
+    <div style="background:var(--card);border-radius:24px;padding:4px 16px">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-info"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Version</span><span style="font:400 15px/22px Poppins;color:var(--muted)">1.0.0</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 0">
+        <span style="width:40px;height:40px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-shield"></use></svg></span>
+        <span style="flex:1;font:400 15px/22px Poppins">Wallets never holds your money.</span>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ is.onb }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--canvas)">
+  <div style="position:absolute;top:58px;left:20px;right:20px;height:48px;display:flex;align-items:center;gap:16px">
+    <sc-if value="{{ onb.showBack }}"><button onClick="{{ act.onbBack }}" aria-label="Back" style="width:48px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button></sc-if>
+    <div style="flex:1;height:6px;border-radius:999px;background:var(--line);overflow:hidden"><div style="height:100%;width:{{ onb.progress }};background:var(--ink);border-radius:999px;transition:width 360ms cubic-bezier(.2,0,0,1)"></div></div>
+    <span style="font:500 11px/14px Poppins;letter-spacing:.2px;color:var(--muted)">{{ onb.step }}</span>
+  </div>
+
+  <div style="position:absolute;top:126px;left:0;right:0;bottom:112px;overflow-y:auto;scrollbar-width:none;padding:0 20px 20px">
+    <sc-if value="{{ onb.p1 }}">
+      <div style="display:flex;flex-direction:column;gap:12px;animation:{{ screenAnim }}">
+        <div style="font:600 40px/44px Poppins;letter-spacing:-.8px;margin-top:12px;text-wrap:balance">Spend with a plan.</div>
+        <div style="font:400 15px/22px Poppins;color:var(--muted);max-width:300px">Split your UPI spends into wallets. We never hold your money.</div>
+        <div style="position:relative;height:330px;margin-top:20px">
+          <div style="position:absolute;left:8px;top:40px;width:170px;background:var(--card);border-radius:20px;padding:16px;transform:rotate(-7deg)">
+            <span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">🛒</span>
+            <div style="font:400 13px/18px Poppins;color:var(--muted);margin-top:16px">Groceries</div>
+            <div style="font:500 17px/22px Poppins">₹2,150</div>
+            <div style="height:8px;border-radius:999px;background:var(--line);margin-top:12px"><div style="height:100%;width:72%;border-radius:999px;background:var(--teal)"></div></div>
+          </div>
+          <div style="position:absolute;right:6px;top:0;width:170px;background:var(--card);border-radius:20px;padding:16px;transform:rotate(6deg)">
+            <span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">🎬</span>
+            <div style="font:400 13px/18px Poppins;color:var(--muted);margin-top:16px">Entertainment</div>
+            <div style="font:500 17px/22px Poppins">₹500</div>
+            <div style="height:8px;border-radius:999px;background:var(--line);margin-top:12px"><div style="height:100%;width:100%;border-radius:999px;background:var(--apr)"></div></div>
+          </div>
+          <div style="position:absolute;left:50%;top:150px;width:200px;margin-left:-100px;background:var(--lav);color:#FFFFFF;border-radius:24px;padding:18px;transform:rotate(-1deg);box-shadow:0 12px 32px rgba(0,0,0,.12)">
+            <span style="width:44px;height:44px;border-radius:999px;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:20px">🍜</span>
+            <div style="font:400 13px/18px Poppins;opacity:.85;margin-top:16px">Food</div>
+            <div style="font:500 28px/32px Poppins;letter-spacing:-.5px">₹1,000</div>
+            <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.3);margin-top:12px"><div style="height:100%;width:100%;border-radius:999px;background:#FFFFFF"></div></div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ onb.p2 }}">
+      <div style="display:flex;flex-direction:column;gap:20px;animation:{{ screenAnim }}">
+        <div>
+          <div style="font:600 30px/36px Poppins;letter-spacing:-.5px">Your wallets</div>
+          <div style="font:400 15px/22px Poppins;color:var(--muted);margin-top:4px">Tap a wallet to edit it. Each one tops up on the 1st.</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <sc-for list="{{ onb.wallets }}" as="w" hint-placeholder-count="2">
+            <div onClick="{{ w.open }}" style="background:var(--card);border-radius:20px;padding:16px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start">
+                <span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">{{ w.emoji }}</span>
+                <span style="width:32px;height:32px;border-radius:999px;background:var(--alt);display:grid;place-items:center;color:var(--muted)"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-pencil"></use></svg></span>
+              </div>
+              <div style="font:400 13px/18px Poppins;color:{{ w.muted }};margin-top:18px">{{ w.name }}</div>
+              <div style="font:500 17px/22px Poppins">{{ w.amt }}</div>
+              <div style="height:8px;border-radius:999px;background:{{ w.bg }};margin-top:12px"></div>
+            </div>
+          </sc-for>
+          <div style="position:relative;background:var(--card);border-radius:20px;padding:16px">
+            <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start">
+              <span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">📦</span>
+              <span style="display:flex;align-items:center;gap:4px;font:500 11px/14px Poppins;letter-spacing:.2px;padding:5px 9px;border-radius:999px;background:var(--alt);color:var(--muted)"><svg width="12" height="12" viewBox="0 0 24 24"><use href="#wi-lock"></use></svg>Always on</span>
+            </div>
+            <div style="font:400 13px/18px Poppins;color:var(--muted);margin-top:18px">Other</div>
+            <div style="font:500 17px/22px Poppins">No limit</div>
+            <div style="font:500 11px/14px Poppins;letter-spacing:.2px;color:var(--muted);margin-top:8px">Catches anything unassigned</div>
+          </div>
+          <div onClick="{{ act.notNow }}" style="border:1.5px dashed var(--dash);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:148px;cursor:pointer;color:var(--muted)">
+            <span style="width:44px;height:44px;border-radius:999px;background:var(--card);color:var(--text);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-plus"></use></svg></span>
+            <span style="font:500 13px/18px Poppins">Add wallet</span>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ onb.p3 }}">
+      <div style="display:flex;flex-direction:column;gap:20px;animation:{{ screenAnim }}">
+        <div>
+          <div style="font:600 30px/36px Poppins;letter-spacing:-.5px">Your UPI apps</div>
+          <div style="font:400 15px/22px Poppins;color:var(--muted);margin-top:4px">Pick the apps you pay with. Drag to reorder.</div>
+        </div>
+        <div style="background:var(--card);border-radius:24px;padding:4px 16px 4px 8px">
+          <sc-for list="{{ onb.apps }}" as="a" hint-placeholder-count="5">
+            <div onClick="{{ a.toggle }}" style="display:flex;align-items:center;gap:10px;padding:12px 0;cursor:pointer">
+              <span style="width:24px;height:44px;display:grid;place-items:center;color:var(--muted);cursor:grab"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-grip"></use></svg></span>
+              <span style="width:44px;height:44px;flex:none;border-radius:999px;background:#FFFFFF;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);display:grid;place-items:center;font:600 15px/1 Poppins;color:{{ a.color }}">{{ a.short }}</span>
+              <span style="flex:1;font:400 15px/22px Poppins">{{ a.name }}</span>
+              <sc-if value="{{ a.isDefault }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 8px;border-radius:999px;background:var(--alt)">Default</span></sc-if>
+              <span style="width:22px;height:22px;flex:none;border-radius:7px;display:grid;place-items:center;background:{{ a.cbBg }};border:1.5px solid {{ a.cbBd }};color:var(--onink);transition:background 120ms"><sc-if value="{{ a.on }}"><svg width="14" height="14" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></sc-if></span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font:400 13px/18px Poppins;color:var(--muted);padding-left:4px"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none"><use href="#wi-info"></use></svg>First is your default</div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ onb.p4 }}">
+      <div style="display:flex;flex-direction:column;gap:20px;animation:{{ screenAnim }}">
+        <div>
+          <div style="font:600 30px/36px Poppins;letter-spacing:-.5px">Permissions</div>
+          <div style="font:400 15px/22px Poppins;color:var(--muted);margin-top:4px">Two things make paying three taps.</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span style="width:48px;height:48px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-camera"></use></svg></span>
+              <div><div style="font:500 17px/22px Poppins">Camera</div><div style="font:400 15px/22px Poppins;color:var(--muted)">To scan shop QR codes</div></div>
+            </div>
+            <sc-if value="{{ onb.camOff }}"><button onClick="{{ act.allowCamOnb }}" style="height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Allow</button><button onClick="{{ act.notNow }}" style="height:36px;margin-top:-8px;border:0;background:none;color:var(--ink);font:500 15px/22px Poppins;cursor:pointer">Not now</button></sc-if>
+            <sc-if value="{{ onb.cam }}"><div style="height:44px;border-radius:999px;background:color-mix(in srgb, var(--ok) 16%, transparent);color:var(--okink);display:flex;align-items:center;justify-content:center;gap:8px;font:500 15px/1 Poppins;animation:wFade 240ms cubic-bezier(.2,0,0,1) both"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-check"></use></svg>Allowed</div></sc-if>
+          </div>
+          <div style="position:relative;background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px">
+            <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span style="width:48px;height:48px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-msg"></use></svg></span>
+              <div><div style="font:500 17px/22px Poppins">SMS</div><div style="font:400 15px/22px Poppins;color:var(--muted);text-wrap:pretty">We read only bank debit SMS to mark payments as paid. Nothing leaves your phone.</div></div>
+            </div>
+            <sc-if value="{{ onb.smsOff }}"><button onClick="{{ act.allowSmsOnb }}" style="height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 15px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Allow</button><button onClick="{{ act.notNow }}" style="height:36px;margin-top:-8px;border:0;background:none;color:var(--ink);font:500 15px/22px Poppins;cursor:pointer">Not now</button></sc-if>
+            <sc-if value="{{ onb.sms }}"><div style="height:44px;border-radius:999px;background:color-mix(in srgb, var(--ok) 16%, transparent);color:var(--okink);display:flex;align-items:center;justify-content:center;gap:8px;font:500 15px/1 Poppins;animation:wFade 240ms cubic-bezier(.2,0,0,1) both"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-check"></use></svg>Allowed</div></sc-if>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="position:absolute;left:20px;right:20px;bottom:34px">
+    <button onClick="{{ act.onbNext }}" style="width:100%;height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">{{ onb.cta }}</button>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;left:20px;right:20px;bottom:16px;z-index:30;height:64px;padding:8px;border-radius:999px;background:var(--nav);box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr);align-items:center" data-comment-anchor="da76c80811-div">
+  <div style="display:flex;justify-content:space-evenly;align-items:center">
+    <button onClick="{{ nav.home.go }}" aria-label="{{ nav.home.label }}" style="position:relative;width:56px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:{{ nav.home.bg }};color:{{ nav.home.fg }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24" style="color:{{ nav.home.fg }}"><use href="{{ nav.home.icon }}"></use></svg><span style="font:500 10px/12px Poppins;letter-spacing:.2px">{{ nav.home.label }}</span></button>
+    <button onClick="{{ nav.review.go }}" aria-label="{{ nav.review.label }}" style="position:relative;width:56px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:{{ nav.review.bg }};color:{{ nav.review.fg }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24" style="color:{{ nav.review.fg }}"><use href="{{ nav.review.icon }}"></use></svg><span style="font:500 10px/12px Poppins;letter-spacing:.2px">{{ nav.review.label }}</span><sc-if value="{{ nav.review.hasBadge }}"><span style="position:absolute;top:2px;right:6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bad);color:#FFFFFF;font:500 11px/18px Poppins;box-shadow:0 0 0 2px var(--nav)">{{ nav.review.badge }}</span></sc-if></button>
+  </div>
+  <span></span>
+  <div style="display:flex;justify-content:space-evenly;align-items:center">
+    <button onClick="{{ nav.activity.go }}" aria-label="{{ nav.activity.label }}" style="position:relative;width:56px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:{{ nav.activity.bg }};color:{{ nav.activity.fg }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24" style="color:{{ nav.activity.fg }}"><use href="{{ nav.activity.icon }}"></use></svg><span style="font:500 10px/12px Poppins;letter-spacing:.2px">{{ nav.activity.label }}</span></button>
+    <button onClick="{{ nav.settings.go }}" aria-label="{{ nav.settings.label }}" style="position:relative;width:56px;height:48px;flex:none;border:0;padding:0;border-radius:999px;background:{{ nav.settings.bg }};color:{{ nav.settings.fg }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24" style="color:{{ nav.settings.fg }}"><use href="{{ nav.settings.icon }}"></use></svg><span style="font:500 10px/12px Poppins;letter-spacing:.2px">{{ nav.settings.label }}</span></button>
+  </div>
+</div>
+<button onClick="{{ act.scan }}" aria-label="Scan &amp; pay" style="position:absolute;left:50%;bottom:28px;margin-left:-38px;z-index:31;width:76px;height:76px;border:0;padding:0;border-radius:999px;background:var(--navon);color:var(--navontext);box-shadow:0 0 0 6px var(--canvas), 0 12px 28px rgba(0,0,0,.22);display:grid;place-items:center;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)"><svg width="32" height="32" viewBox="0 0 24 24"><use href="#wi-qr"></use></svg></button>
+</sc-if>
+<sc-if value="{{ opening }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;z-index:50;background:color-mix(in srgb, var(--canvas) 84%, transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;animation:wFade 120ms cubic-bezier(.2,0,0,1) both">
+  <div style="width:104px;height:104px;border-radius:999px;background:#FFFFFF;box-shadow:0 12px 32px rgba(0,0,0,.12);display:grid;place-items:center;font:600 36px/1 Poppins;color:{{ pay.appColor }};animation:wPulse 1.2s ease-in-out infinite">{{ pay.appShort }}</div>
+  <div style="font:400 15px/22px Poppins;text-align:center">Scan the shop's QR in {{ pay.appName }}</div>
+</div>
+</sc-if>
+<sc-if value="{{ hasSheet }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ act.closeSheet }}" style="position:absolute;inset:0;z-index:40;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:{{ sheetUI.scrim }}"></div>
+<div style="position:absolute;left:0;right:0;bottom:0;z-index:41;max-height:790px;overflow-y:auto;scrollbar-width:none;background:var(--sheet);border-radius:32px 32px 0 0;padding:10px 20px 34px;box-shadow:var(--shadow);animation:{{ sheetUI.anim }}">
+  <div style="width:40px;height:5px;border-radius:999px;background:var(--line);margin:0 auto 20px"></div>
+
+  <sc-if value="{{ sh.notenough }}">
+    <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px">
+      <span style="width:64px;height:64px;border-radius:999px;background:color-mix(in srgb, var(--warn) 20%, transparent);color:var(--warnink);display:grid;place-items:center;margin-bottom:8px"><svg width="28" height="28" viewBox="0 0 24 24"><use href="#wi-alert"></use></svg></span>
+      <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">{{ ne.title }}</div>
+      <div style="font:400 15px/22px Poppins;color:var(--muted);max-width:300px;text-wrap:pretty">{{ ne.line }}</div>
+      <button onClick="{{ act.payAnyway }}" style="margin-top:16px;align-self:stretch;height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Pay anyway</button>
+      <button onClick="{{ act.closeSheet }}" style="height:44px;border:0;background:none;color:var(--ink);font:500 15px/22px Poppins;cursor:pointer">Cancel</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.apps }}">
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div><div style="font:500 20px/26px Poppins;letter-spacing:-.2px">Pay with</div><div style="font:400 13px/18px Poppins;color:var(--muted)">You'll finish the payment in this app.</div></div>
+      <div style="display:flex;justify-content:space-between">
+        <sc-for list="{{ apps }}" as="a" hint-placeholder-count="5">
+          <button onClick="{{ a.pick }}" style="display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;padding:0;cursor:pointer;color:var(--text);font:400 13px/18px Poppins;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.94)">
+            <span style="width:56px;height:56px;border-radius:999px;background:#FFFFFF;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);outline:{{ a.outline }};outline-offset:3px;display:grid;place-items:center;font:600 17px/1 Poppins;color:{{ a.color }}">{{ a.short }}</span>{{ a.name }}
+          </button>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.pick }}">
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div><div style="font:500 20px/26px Poppins;letter-spacing:-.2px">{{ pick.title }}</div><div style="font:400 13px/18px Poppins;color:var(--muted)">{{ pick.sub }}</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <sc-for list="{{ pick.tiles }}" as="t" hint-placeholder-count="5">
+          <button onClick="{{ t.pick }}" style="text-align:left;border:0;border-radius:20px;background:var(--alt);padding:14px;display:flex;flex-direction:column;gap:12px;cursor:pointer;color:var(--text);outline:{{ t.outline }};outline-offset:-2px;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">
+            <span style="width:40px;height:40px;border-radius:999px;background:var(--sheet);display:grid;place-items:center;font-size:18px">{{ t.emoji }}</span>
+            <span><span style="display:block;font:500 15px/22px Poppins">{{ t.name }}</span><span style="display:block;font:400 13px/18px Poppins;color:{{ t.subColor }}">{{ t.sub }}</span></span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.entry }}">
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px">
+        <div style="font:500 40px/44px Poppins;letter-spacing:-.8px;color:{{ entry.amtColor }};text-decoration:{{ entry.strike }}">{{ entry.big }}</div>
+        <div style="font:500 17px/22px Poppins;margin-top:6px">{{ entry.title }}</div>
+        <div style="font:400 13px/18px Poppins;color:var(--muted)">{{ entry.upi }}</div>
+      </div>
+      <div style="background:var(--alt);border-radius:20px;padding:4px 16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
+          <span style="font:400 13px/18px Poppins;color:var(--muted)">Wallet</span>
+          <span style="display:flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 10px;border-radius:999px;background:var(--sheet);font:500 13px/1 Poppins"><span style="font-size:14px">{{ entry.wEmoji }}</span>{{ entry.wName }}<span style="width:8px;height:8px;border-radius:999px;background:{{ entry.wDot }}"></span></span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
+          <span style="font:400 13px/18px Poppins;color:var(--muted)">Time</span><span style="font:400 15px/22px Poppins">{{ entry.meta }}</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
+          <span style="font:400 13px/18px Poppins;color:var(--muted)">Status</span>
+          <sc-if value="{{ entry.hasTag }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:{{ entry.tBg }};color:{{ entry.tFg }};border:1px solid {{ entry.tBd }}">{{ entry.tLabel }}</span></sc-if>
+          <sc-if value="{{ entry.isCredit }}"><span style="font:400 15px/22px Poppins;color:var(--okink)">Credited</span></sc-if>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);color:{{ entry.vColor }};font:500 13px/18px Poppins">
+          <svg width="18" height="18" viewBox="0 0 24 24"><use href="{{ entry.vIcon }}"></use></svg>{{ entry.verify }}
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0">
+          <span style="font:400 13px/18px Poppins;color:var(--muted)">UPI ref</span><span style="font:400 13px/18px ui-monospace,Menlo,monospace;letter-spacing:1.2px;color:var(--muted)">{{ entry.ref }}</span>
+        </div>
+      </div>
+      <sc-if value="{{ entry.isPending }}">
+        <button onClick="{{ act.entryCancel }}" style="height:56px;border:0;border-radius:999px;background:var(--alt);color:var(--badink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Cancel payment</button>
+      </sc-if>
+      <sc-if value="{{ entry.isConfirmed }}">
+        <div style="display:flex;gap:8px">
+          <button onClick="{{ act.entryMove }}" style="flex:1;height:52px;border:0;border-radius:999px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-swap"></use></svg>Move to another wallet</button>
+        </div>
+        <button onClick="{{ act.entryRefund }}" style="margin-top:-12px;height:52px;border:0;border-radius:999px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-undo"></use></svg>Mark as refunded</button>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.add }}">
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div style="font:500 20px/26px Poppins;letter-spacing:-.2px">Add expense</div>
+      <div style="position:relative;display:flex;align-items:center;height:48px">
+        <span style="font:500 40px/44px Poppins;letter-spacing:-.8px;color:{{ addv.amtColor }}">{{ addv.amtFmt }}</span>
+        <span style="width:2px;height:36px;border-radius:2px;background:var(--text);margin-left:4px;animation:wBlink 1s steps(1) infinite"></span>
+        <input value="{{ addAmount }}" onChange="{{ act.addAmountInput }}" aria-label="Amount" style="position:absolute;inset:0;opacity:0;font-size:16px;border:0;cursor:text">
+      </div>
+      <div style="display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px">
+        <sc-for list="{{ addv.chips }}" as="c" hint-placeholder-count="5">
+          <button onClick="{{ c.pick }}" style="flex:none;height:40px;border:0;border-radius:999px;padding:0 14px 0 12px;display:flex;align-items:center;gap:8px;background:{{ c.bg }};color:{{ c.fg }};font:500 13px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1), background 240ms" style-active="transform:scale(.97)"><span style="font-size:16px;line-height:1">{{ c.emoji }}</span>{{ c.name }}<span style="width:8px;height:8px;border-radius:999px;background:{{ c.dot }};box-shadow:inset 0 0 0 1.5px {{ c.ring }}"></span></button>
+        </sc-for>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;height:52px;border-radius:999px;background:var(--alt);padding:0 8px 0 20px">
+        <input placeholder="Add a note" style="flex:1;min-width:0;border:0;background:transparent;outline:none;font:400 15px/22px Poppins;color:var(--text)">
+        <span style="width:36px;height:36px;display:grid;place-items:center;color:var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-smile"></use></svg></span>
+      </div>
+      <button style="height:52px;border:0;border-radius:999px;background:var(--alt);color:var(--text);display:flex;align-items:center;gap:10px;padding:0 16px 0 20px;font:400 15px/22px Poppins;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-calendar"></use></svg><span style="flex:1;text-align:left">Today</span><svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--muted)"><use href="#wi-chevd"></use></svg></button>
+      <button onClick="{{ act.addExpense }}" style="height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Add expense</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.filter }}">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="font:500 20px/26px Poppins;letter-spacing:-.2px;margin-bottom:4px">Show entries from</div>
+      <div style="background:var(--alt);border-radius:20px;padding:4px 16px">
+        <sc-for list="{{ ranges }}" as="r" hint-placeholder-count="4">
+          <div onClick="{{ r.pick }}" style="display:flex;align-items:center;justify-content:space-between;height:52px;cursor:pointer;font:400 15px/22px Poppins">
+            {{ r.label }}
+            <sc-if value="{{ r.sel }}"><span style="width:24px;height:24px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span></sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.range }}">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <button style="width:44px;height:44px;border:0;padding:0;border-radius:999px;background:var(--alt);color:var(--text);display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button>
+        <div style="font:500 17px/22px Poppins">November 2026</div>
+        <button style="width:44px;height:44px;border:0;padding:0;border-radius:999px;background:var(--alt);color:var(--text);display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-chevr"></use></svg></button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);row-gap:4px;text-align:center">
+        <span style="font:400 13px/32px Poppins;color:var(--muted)">M</span><span style="font:400 13px/32px Poppins;color:var(--muted)">T</span><span style="font:400 13px/32px Poppins;color:var(--muted)">W</span><span style="font:400 13px/32px Poppins;color:var(--muted)">T</span><span style="font:400 13px/32px Poppins;color:var(--muted)">F</span><span style="font:400 13px/32px Poppins;color:var(--muted)">S</span><span style="font:400 13px/32px Poppins;color:var(--muted)">S</span>
+        <sc-for list="{{ cal }}" as="c" hint-placeholder-count="36">
+          <div style="height:44px;display:grid;place-items:center;background:{{ c.band }}"><span style="width:40px;height:40px;border-radius:999px;background:{{ c.circle }};color:{{ c.color }};display:grid;place-items:center;font:{{ c.weight }} 15px/1 Poppins">{{ c.d }}</span></div>
+        </sc-for>
+      </div>
+      <div style="display:flex;gap:8px">
+        <span style="flex:1;height:44px;border-radius:999px;background:var(--alt);display:flex;flex-direction:column;align-items:center;justify-content:center;font:500 13px/18px Poppins">10 Nov</span>
+        <span style="flex:1;height:44px;border-radius:999px;background:var(--alt);display:flex;flex-direction:column;align-items:center;justify-content:center;font:500 13px/18px Poppins">20 Nov</span>
+      </div>
+      <button onClick="{{ act.applyRange }}" style="height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Show 10 – 20 Nov</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sh.wform }}">
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div style="display:flex;align-items:center;gap:14px">
+        <button onClick="{{ act.ewEmoji }}" aria-label="Change emoji" style="width:56px;height:56px;flex:none;border:0;padding:0;border-radius:999px;background:var(--alt);font-size:26px;line-height:1;cursor:pointer">{{ ewv.emoji }}</button>
+        <div style="flex:1;display:flex;align-items:center;height:52px;border-radius:999px;background:var(--alt);padding:0 20px"><input value="{{ ewv.name }}" onChange="{{ act.ewName }}" style="flex:1;min-width:0;border:0;background:transparent;font:500 15px/22px Poppins;color:var(--text);outline:none"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding:0 4px">
+        <sc-for list="{{ ewv.swatches }}" as="sw" hint-placeholder-count="8"><button onClick="{{ sw.pick }}" style="width:30px;height:30px;border:0;padding:0;border-radius:999px;background:{{ sw.bg }};outline:{{ sw.outline }};outline-offset:3px;cursor:pointer"></button></sc-for>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Monthly amount</div>
+        <div style="display:flex;align-items:center;height:52px;border-radius:999px;background:var(--alt);padding:0 20px;gap:2px"><span style="font:500 15px/22px Poppins">₹</span><input value="{{ ewv.amount }}" onChange="{{ act.ewAmount }}" style="flex:1;min-width:0;border:0;background:transparent;font:500 15px/22px Poppins;color:var(--text);outline:none"></div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <sc-for list="{{ ewv.cats }}" as="c" hint-placeholder-count="5"><button onClick="{{ c.toggle }}" style="height:36px;border:0;border-radius:999px;padding:0 14px;background:{{ c.bg }};color:{{ c.fg }};font:500 13px/1 Poppins;cursor:pointer">{{ c.label }}</button></sc-for>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="font:400 13px/18px Poppins;color:var(--muted);padding-left:4px">Unused money</div>
+        <div style="position:relative;height:52px;border-radius:999px;background:var(--alt);padding:4px;display:grid;grid-template-columns:1fr 1fr">
+          <span style="position:absolute;top:4px;bottom:4px;left:{{ ewv.unused.left }};width:{{ ewv.unused.width }};border-radius:999px;background:var(--ink);transition:left 280ms cubic-bezier(.3,1.25,.5,1)"></span>
+          <sc-for list="{{ ewv.unused.opts }}" as="o" hint-placeholder-count="2"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 15px/22px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+        </div>
+      </div>
+      <button onClick="{{ act.onbSave }}" style="height:56px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 16px/1 Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.97)">Save wallet</button>
+    </div>
+  </sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;top:54px;left:50%;z-index:60;transform:translateX(-50%);animation:{{ toastAnim }};display:flex;align-items:center;gap:10px;padding:8px 18px 8px 8px;border-radius:999px;background:var(--ink);color:var(--onink);box-shadow:var(--shadow);width:max-content;max-width:350px">
+  <span style="width:32px;height:32px;flex:none;border-radius:999px;background:{{ toast.iconBg }};color:#fff;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24"><use href="{{ toast.icon }}"></use></svg></span>
+  <span style="font:500 13px/18px Poppins">{{ toast.text }}</span>
+</div>
+</sc-if>
+
+<div style="position:absolute;top:0;left:0;right:0;height:50px;z-index:70;pointer-events:none;display:flex;align-items:center;justify-content:space-between;padding:4px 34px 0 40px;color:{{ statusColor }}">
+  <span style="font:600 15px/1 Poppins;letter-spacing:-.2px">9:41</span>
+  <span style="position:absolute;top:11px;left:50%;margin-left:-62px;width:124px;height:36px;border-radius:999px;background:#000"></span>
+  <span style="display:flex;align-items:flex-end;gap:6px">
+    <span style="display:flex;align-items:flex-end;gap:1.5px"><span style="width:3px;height:4px;border-radius:1px;background:currentColor"></span><span style="width:3px;height:6px;border-radius:1px;background:currentColor"></span><span style="width:3px;height:8px;border-radius:1px;background:currentColor"></span><span style="width:3px;height:10px;border-radius:1px;background:currentColor"></span></span>
+    <span style="width:24px;height:12px;border-radius:4px;border:1.5px solid currentColor;padding:1.5px;opacity:.9"><span style="display:block;width:70%;height:100%;border-radius:1.5px;background:currentColor"></span></span>
+  </span>
+</div>
+<div style="position:absolute;bottom:8px;left:50%;margin-left:-67px;width:134px;height:5px;border-radius:999px;background:{{ statusColor }};opacity:.85;z-index:70;pointer-events:none"></div>
+</div>
+
+<sc-if value="{{ showRails }}" hint-placeholder-val="{{ false }}">
+<div style="width:280px;display:flex;flex-direction:column;gap:16px;padding-top:4px">
+  <div>
+    <div style="font:500 17px/22px Poppins">Motion &amp; haptics</div>
+    <div style="font:400 13px/18px Poppins;color:var(--muted)">Logs what fires as you tap through.</div>
+  </div>
+  <sc-if value="{{ rail.noLog }}"><div style="font:400 13px/18px Poppins;color:var(--muted);padding:16px;border-radius:20px;border:1.5px dashed var(--dash)">Start on Home and tap “Scan &amp; pay”.</div></sc-if>
+  <sc-for list="{{ rail.log }}" as="l" hint-placeholder-count="0">
+    <div style="background:var(--card);border-radius:20px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;animation:wRise 240ms cubic-bezier(.2,0,0,1) both">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 8px;border-radius:999px;background:{{ l.bg }};color:{{ l.fg }}">{{ l.h }}</span>
+        <span style="font:500 13px/18px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ l.label }}</span>
+      </div>
+      <div style="font:400 12px/16px Poppins;color:var(--muted)">{{ l.motion }}</div>
+    </div>
+  </sc-for>
+  <div style="background:var(--card);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:6px;font:400 12px/16px Poppins;color:var(--muted)">
+    <div style="font:500 13px/18px Poppins;color:var(--text)">Tokens</div>
+    <div>micro 120 · standard 240 · emphasis 360 ms</div>
+    <div>ease cubic-bezier(0.2, 0, 0, 1)</div>
+    <div>soft spring 18 / 180 · snappy 22 / 320</div>
+  </div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;tileStyle&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Soft&quot;,&quot;Vivid&quot;,&quot;Plain&quot;],&quot;default&quot;:&quot;Soft&quot;,&quot;tsType&quot;:&quot;'Soft'|'Vivid'|'Plain'&quot;,&quot;section&quot;:&quot;Wallet tiles&quot;},&quot;tint&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;min&quot;:8,&quot;max&quot;:50,&quot;step&quot;:1,&quot;default&quot;:22,&quot;unit&quot;:&quot;%&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;Wallet tiles&quot;},&quot;screen&quot;:{&quot;editor&quot;:null,&quot;tsType&quot;:&quot;string&quot;},&quot;theme&quot;:{&quot;editor&quot;:null,&quot;tsType&quot;:&quot;'light'|'dark'&quot;},&quot;bare&quot;:{&quot;editor&quot;:null,&quot;tsType&quot;:&quot;boolean&quot;}}">
+class Component extends DCLogic {
+  static W = [
+    {id:'food',name:'Food',emoji:'🍜',accent:'lav',limit:1000,cats:['Restaurants','Tea & snacks','Delivery']},
+    {id:'ent',name:'Entertainment',emoji:'🎬',accent:'apr',limit:500,cats:['Movies','Events']},
+    {id:'groc',name:'Groceries',emoji:'🛒',accent:'teal',limit:3000,cats:['Groceries']},
+    {id:'travel',name:'Travel',emoji:'🚕',accent:'sky',limit:800,cats:['Cabs','Metro']},
+    {id:'other',name:'Other',emoji:'📦',accent:'sand',limit:null,cats:[]},
+  ];
+  static ACC = ['lav','apr','teal','lime','coral','sky','rose','sand'];
+  static ONW = {lav:1,teal:1};
+  static CATS = ['Restaurants','Tea & snacks','Delivery','Bakery','Cafés'];
+  static EMOJI = ['🍜','🍕','☕','🥗','🍱','✨'];
+  static APPS = [
+    {id:'gpay',name:'GPay',short:'G',color:'#1A73E8'},
+    {id:'phonepe',name:'PhonePe',short:'Pe',color:'#5F259F'},
+    {id:'paytm',name:'Paytm',short:'P',color:'#00A3E0'},
+    {id:'cred',name:'CRED',short:'C',color:'#1B1B1D'},
+    {id:'bhim',name:'BHIM',short:'B',color:'#E8710A'},
+  ];
+  static FOOD = [
+    {id:'e2',g:'Today',init:'ST',title:'Sharma Tea Stall',upi:'sharmatea@ybl',meta:'9:10 am, 26 Nov',amt:40,status:'verified',wallet:'food',ref:'6024 1187 3392'},
+    {id:'e3',g:'Yesterday',init:'FM',title:'Fresh Mart',upi:'freshmart@okaxis',meta:'7:40 pm, 25 Nov',amt:120,status:'notverified',wallet:'food',ref:'6023 9904 1178'},
+    {id:'e4',g:'Yesterday',init:'ST',title:'Sharma Tea Stall',upi:'sharmatea@ybl',meta:'4:15 pm, 25 Nov',amt:60,status:'cancelled',wallet:'food',ref:'—'},
+    {id:'e5',g:'24 Nov',init:'FM',title:'Fresh Mart',upi:'freshmart@okaxis',meta:'8:05 pm, 24 Nov',amt:200,status:'overspend',wallet:'food',ref:'6022 4410 8265'},
+    {id:'e6',g:'1 Nov',title:'Monthly top-up',upi:'Added on the 1st',meta:'12:00 am, 1 Nov',amt:1000,status:'credit',wallet:'food',ref:'—'},
+  ];
+  static RECENT = [
+    {id:'r1',emoji:'🍜',init:'ST',title:'Sharma Tea Stall',upi:'sharmatea@ybl',meta:'9:10 am, 26 Nov',amt:40,status:'verified',wallet:'food',ref:'6024 1187 3392'},
+    {id:'r2',emoji:'🎬',init:'PC',title:'PVR Cinemas',upi:'pvrcinemas@icici',meta:'8:45 pm, 25 Nov',amt:380,status:'notverified',wallet:'ent',ref:'6023 8812 0045'},
+    {id:'r3',emoji:'🛒',init:'FM',title:'Fresh Mart',upi:'freshmart@okaxis',meta:'6:12 pm, 25 Nov',amt:850,status:'verified',wallet:'groc',ref:'6023 7730 2219'},
+    {id:'r4',emoji:'🚕',init:'R',title:'Rapido',upi:'rapido@axl',meta:'9:02 am, 25 Nov',amt:160,status:'overspend',wallet:'travel',ref:'6023 5521 9907'},
+  ];
+  static JUMP = [
+    ['Payment flow',[['home','Home'],['scan','Scan · searching'],['scan-detected','Scan · detected'],['scan-invalid','Scan · not a UPI QR'],['scan-denied','Scan · camera off'],['pay','Pay'],['pay-locked','Pay · amount set by shop'],['pay-notenough','Not enough balance'],['pay-apps','Switch UPI app'],['pay-opening','Opening GPay'],['home-pending','Home · waiting for SMS'],['confirmed','Confirmed by SMS']]],
+    ['Wallet',[['detail','Wallet detail'],['detail-filter','Date filter'],['detail-range','Custom range'],['detail-empty','Empty range'],['entry-pending','Entry · pending'],['entry-confirmed','Entry · confirmed'],['add','Add expense'],['edit','Edit wallet']]],
+    ['Tabs',[['activity','Activity'],['activity-wallet','Activity · Food, money out'],['activity-filter','Activity · date filter'],['review','Review'],['review-assign','Assign to wallet'],['review-empty','Review · empty'],['settings','Settings']]],
+    ['Onboarding',[['onb-1','Welcome'],['onb-2','Your wallets'],['onb-2-sheet','Edit wallet sheet'],['onb-3','UPI apps'],['onb-4','Permissions']]],
+  ];
+
+  state = this.make(this.props.screen || 'home');
+
+  make(key){
+    const pend = {amount:200,wallet:'food',merchant:'Sharma Tea Stall'};
+    const today = st => ({wallet:'food',amount:200,status:st});
+    const dark = this.props.theme === 'dark';
+    const base = {
+      screen:'home',stack:[],dir:'none',sheet:null,sheetOut:false,toast:null,toastOut:false,
+      theme:dark?'dark':'light',themePref:dark?'Dark':'Light',reduce:false,jumped:key,
+      left:{food:640,ent:120,groc:2150,travel:-60,other:340},spends:{food:9,ent:4,groc:12,travel:15,other:3},
+      pending:null,bannerOpen:true,today:null,
+      amount:'200',locked:false,payWallet:'food',remember:true,note:'',app:'gpay',opening:false,
+      scan:'searching',torch:false,seg:0,range:'This month',listKey:0,detailWallet:'food',entrySel:null,
+      review:[{id:'r1',amount:450,payee:'PVR Cinemas',upi:'pvrcinemas@icici',meta:'9:30 pm, 25 Nov'},{id:'r2',amount:120,payee:'Rapido',upi:'rapido@axl',meta:'8:10 am, 24 Nov'}],
+      pickMode:'pay',assignFor:null,onb:1,allowed:{camera:false,sms:false},
+      upiOn:{gpay:true,phonepe:true,paytm:true,cred:false,bhim:false},
+      haptics:true,smsAllowed:true,editNew:false,actWallet:'all',accents:{},tileStyle:['Soft','Vivid','Plain'].includes(this.props.tileStyle)?this.props.tileStyle:'Soft',
+      ew:{name:'Food',emoji:'🍜',accent:'lav',amount:'1000',unused:0,cats:['Restaurants','Tea & snacks','Delivery']},
+      addAmount:'',addWallet:'food',log:[],
+    };
+    const P = {
+      'onb-1':{screen:'onb',onb:1},'onb-2':{screen:'onb',onb:2},'onb-2-sheet':{screen:'onb',onb:2,sheet:'wform'},
+      'onb-3':{screen:'onb',onb:3},'onb-4':{screen:'onb',onb:4,allowed:{camera:true,sms:false}},
+      'home':{},'home-pending':{pending:pend,today:today('pending')},
+      'scan':{screen:'scan',stack:['home']},'scan-detected':{screen:'scan',scan:'detected',stack:['home']},
+      'scan-invalid':{screen:'scan',stack:['home'],toast:{text:"This isn't a UPI QR",kind:'error'}},
+      'scan-denied':{screen:'scan',scan:'denied',stack:['home']},
+      'pay':{screen:'pay',stack:['home']},'pay-locked':{screen:'pay',stack:['home'],locked:true,amount:'350'},
+      'pay-notenough':{screen:'pay',stack:['home'],amount:'800',sheet:'notenough'},
+      'pay-apps':{screen:'pay',stack:['home'],sheet:'apps'},'pay-opening':{screen:'pay',stack:['home'],opening:true},
+      'confirmed':{left:{food:440,ent:120,groc:2150,travel:-60,other:340},spends:{food:10,ent:4,groc:12,travel:15,other:3},today:today('verified'),toast:{text:'₹200 paid from Food. ₹440 left.',kind:'ok'}},
+      'review':{screen:'review'},'review-assign':{screen:'review',sheet:'pick',pickMode:'assign',assignFor:'r1'},'review-empty':{screen:'review',review:[]},
+      'detail':{screen:'detail',stack:['home'],pending:pend,today:today('pending')},
+      'detail-filter':{screen:'detail',stack:['home'],pending:pend,today:today('pending'),sheet:'filter'},
+      'detail-range':{screen:'detail',stack:['home'],pending:pend,today:today('pending'),sheet:'range',range:'Custom'},
+      'detail-empty':{screen:'detail',stack:['home'],range:'Last month'},
+      'entry-pending':{screen:'detail',stack:['home'],pending:pend,today:today('pending'),sheet:'entry',entrySel:{id:'e1',init:'ST',title:'Sharma Tea Stall',upi:'sharmatea@ybl',meta:'10:24 am, 26 Nov',amt:200,status:'pending',wallet:'food',ref:'6024 1201 5547'}},
+      'entry-confirmed':{screen:'detail',stack:['home'],sheet:'entry',entrySel:Component.FOOD[0]},
+      'add':{screen:'detail',stack:['home'],sheet:'add',addAmount:'120'},
+      'edit':{screen:'edit',stack:['home','detail']},'settings':{screen:'settings'},
+      'activity':{screen:'activity',pending:pend,today:today('pending')},'activity-wallet':{screen:'activity',actWallet:'food',seg:2},'activity-filter':{screen:'activity',sheet:'filter'},
+    };
+    return Object.assign(base, P[key] || {});
+  }
+
+  componentDidMount(){ this.T = []; if(!this.bare() && this.state.screen==='scan' && this.state.scan==='searching') this.armScan(); }
+  componentWillUnmount(){ this.clearT(); }
+  clearT(){ (this.T||[]).forEach(clearTimeout); this.T = []; cancelAnimationFrame(this.raf); }
+  later(fn,ms){ const id = setTimeout(fn,ms); (this.T = this.T || []).push(id); return id; }
+  bare(){ const b = this.props.bare; return b===true || b==='true'; }
+  f(n){ return (n<0?'−':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN'); }
+  wal(id){ return Component.W.find(w=>w.id===id); }
+  ac(w){ return (this.state.accents||{})[w.id]||w.accent; }
+  fx(h,label,motion){ if(this.bare()) return; this.setState(s=>({log:[{h,label,motion,k:Math.random()},...s.log].slice(0,7)})); }
+
+  go(screen,extra){ this.setState(s=>({screen,dir:'push',stack:[...s.stack,s.screen],sheet:null,...(extra||{})})); }
+  back(){ this.setState(s=>{ const st=[...s.stack]; const prev=st.pop()||'home'; return {screen:prev,stack:st,dir:'pop',sheet:null}; }); }
+  tab(screen){ if(this.state.screen===screen) return; this.fx('Selection','Tab · '+screen[0].toUpperCase()+screen.slice(1),'Crossfade · standard 240 ms'); this.setState(s=>({screen,dir:'fade',stack:[],sheet:null,...(screen==='activity'?{seg:0,range:'This month',actWallet:'all',listKey:s.listKey+1}:{})})); }
+  openSheet(sheet,extra,label){ this.fx('Light','Open · '+(label||sheet),'Sheet springs up over blurred scrim · soft spring'); this.setState({sheet,sheetOut:false,...(extra||{})}); }
+  closeSheet(cb){ if(!this.state.sheet){ cb&&cb(); return; } this.setState({sheetOut:true}); this.later(()=>{ this.setState({sheet:null,sheetOut:false}); cb&&cb(); }, this.state.reduce?120:240); }
+  toast(text,kind){ clearTimeout(this.tt1); clearTimeout(this.tt2); this.setState({toast:{text,kind:kind||'ok'},toastOut:false}); this.tt1=this.later(()=>this.setState({toastOut:true}),2500); this.tt2=this.later(()=>this.setState({toast:null,toastOut:false}),2760); }
+
+  jump(key){
+    this.clearT(); const s=this.state;
+    this.setState({...this.make(key),theme:s.theme,themePref:s.themePref,reduce:s.reduce,log:s.log,dir:'fade',jumped:key});
+    if(key==='scan') this.later(()=>this.armScan(),50);
+    if(key==='scan-invalid') this.fx('Error','Not a UPI QR','Toast drops from top · leaves after 2.5 s');
+  }
+  setTheme(pref){
+    const t = pref==='Dark'?'dark':pref==='Light'?'light':(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    this.fx('Selection','Theme · '+pref,'Crossfade · standard 240 ms');
+    const apply = () => new Promise(r=>this.setState({themePref:pref,theme:t},r));
+    if(document.startViewTransition && !this.state.reduce && !this.bare()) document.startViewTransition(apply); else apply();
+  }
+
+  openScan(){ this.fx('Light','Scan & pay','Sheet slides up · emphasis 360 ms'); this.setState(s=>({screen:'scan',dir:'up',stack:[...s.stack,s.screen],scan:'searching',toast:null,sheet:null})); this.armScan(); }
+  armScan(){ clearTimeout(this.scanT); this.scanT=this.later(()=>{ if(this.state.screen==='scan'&&this.state.scan==='searching') this.detect(); },2400); }
+  detect(){
+    if(this.state.scan!=='searching') return;
+    this.fx('Medium','QR detected','Corners snap to the QR · snappy spring');
+    this.setState({scan:'detected'});
+    this.later(()=>{ if(this.state.screen==='scan') { this.fx('Light','Open Pay','Push from right · emphasis 360 ms'); this.setState({screen:'pay',dir:'push',amount:'200',locked:false,payWallet:'food',note:''}); } },1000);
+  }
+
+  amt(){ return parseInt(this.state.amount||'0',10)||0; }
+  payTap(){
+    const s=this.state,a=this.amt(),W=this.wal(s.payWallet),app=Component.APPS.find(x=>x.id===s.app);
+    if(!a){ this.fx('Error','No amount entered','Amount field shakes'); return; }
+    if(W.limit!=null && a>s.left[W.id]){ this.fx('Warning','Not enough in '+W.name,'Sheet springs up · soft spring'); this.setState({sheet:'notenough',sheetOut:false}); return; }
+    this.fx('Light','Pay '+this.f(a)+' with '+app.name,'Overlay fades in · micro 120 ms'); this.startPay();
+  }
+  payAnyway(){ this.fx('Warning','Pay anyway','Sheet drops · standard 240 ms'); this.closeSheet(()=>this.startPay()); }
+  startPay(){
+    const a=this.amt(),w=this.state.payWallet;
+    this.setState({opening:true});
+    this.later(()=>{
+      this.setState({opening:false,screen:'home',dir:'pop',stack:[],pending:{amount:a,wallet:w,merchant:'Sharma Tea Stall'},bannerOpen:true,today:{wallet:w,amount:a,status:'pending'}});
+      this.fx('Light','Back from GPay · amount held','Screen pops · banner fades in');
+      if(!this.bare()) this.smsT=this.later(()=>this.confirm(),4500);
+    },1300);
+  }
+  confirm(){
+    const p=this.state.pending; if(!p||!this.state.bannerOpen) return; clearTimeout(this.smsT);
+    const W=this.wal(p.wallet),from=this.state.left[p.wallet],to=W.limit==null?from+p.amount:from-p.amount;
+    this.fx('Success','Bank SMS matched','Banner collapses · balance counts · toast drops');
+    this.setState({bannerOpen:false});
+    this.tween(p.wallet,from,to,this.state.reduce?0:240);
+    this.later(()=>this.setState(s=>({pending:null,today:s.today&&{...s.today,status:'verified'},spends:{...s.spends,[p.wallet]:s.spends[p.wallet]+1}})),380);
+    this.toast(W.limit==null?`${this.f(p.amount)} paid from ${W.name}.`:`${this.f(p.amount)} paid from ${W.name}. ${this.f(to)} left.`,'ok');
+  }
+  cancelPending(){
+    const p=this.state.pending; if(!p) return; clearTimeout(this.smsT);
+    this.fx('Light','Cancel payment','Banner collapses · emphasis 360 ms');
+    this.setState({bannerOpen:false});
+    this.later(()=>this.setState(s=>({pending:null,today:s.today&&{...s.today,status:'cancelled'}})),380);
+    this.toast(`Payment cancelled. ${this.wal(p.wallet).name} is unchanged.`,'ok');
+  }
+  tween(w,from,to,ms){
+    cancelAnimationFrame(this.raf);
+    if(!ms){ this.setState(s=>({left:{...s.left,[w]:to}})); return; }
+    const t0=performance.now();
+    const step=now=>{ const k=Math.min(1,(now-t0)/ms),e=1-Math.pow(1-k,3); this.setState(s=>({left:{...s.left,[w]:Math.round(from+(to-from)*e)}})); if(k<1) this.raf=requestAnimationFrame(step); };
+    this.raf=requestAnimationFrame(step);
+  }
+
+  heroDown(e){ if(e.button>0) return; this.drag={x:e.clientX,y:e.clientY,id:e.pointerId,el:e.currentTarget,active:false}; }
+  heroMove(e){
+    const d=this.drag; if(!d) return;
+    const dx=e.clientX-d.x,dy=e.clientY-d.y;
+    if(!d.active){
+      if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){ d.active=true; try{ d.el.setPointerCapture(d.id); }catch(_){} }
+      else { if(Math.abs(dx)>8) this.drag=null; return; }
+    }
+    this.setState({dragDx:dy,heroPhase:'drag'});
+  }
+  heroUp(){
+    const d=this.drag; this.drag=null; if(!d||!d.active) return;
+    const dx=this.state.dragDx;
+    if(Math.abs(dx)>70) this.swipe(dx>0?1:-1);
+    else this.setState({dragDx:0,heroPhase:'rest'});
+  }
+  swipe(dir){
+    if(this.state.heroPhase==='out') return;
+    const W=Component.W,i=W.findIndex(w=>w.id===this.state.detailWallet),nx=W[(i+dir+W.length)%W.length];
+    this.fx('Selection','Swipe to '+nx.name,'Card drops away · next wallet slides down from the stack · soft spring');
+    if(this.state.reduce){ this.setState(s=>({detailWallet:nx.id,heroPhase:'rest',dragDx:0,seg:0,range:'This month',listKey:s.listKey+1})); return; }
+    this.setState({heroPhase:'out',dragDx:dir>0?260:-260});
+    this.later(()=>{
+      this.setState(s=>({detailWallet:nx.id,heroPhase:'in',dragDx:0,seg:0,range:'This month',listKey:s.listKey+1}));
+      requestAnimationFrame(()=>requestAnimationFrame(()=>this.setState({heroPhase:'rest'})));
+    },220);
+  }
+  openWallet(id){ this.fx('Light','Open '+this.wal(id).name,'Push from right · emphasis 360 ms'); this.go('detail',{detailWallet:id,seg:0,range:'This month'}); }
+  setSeg(i){ if(i===this.state.seg) return; this.fx('Selection','Segment · '+['All','Money in','Money out'][i],'Ink pill slides · snappy spring · list crossfades'); this.setState(s=>({seg:i,listKey:s.listKey+1})); }
+  pickRange(r){
+    this.fx('Selection','Range · '+r,r==='Custom'?'Sheet swaps to calendar':'Sheet drops · list crossfades');
+    if(r==='Custom'){ this.setState({sheet:'range',range:'Custom'}); return; }
+    this.closeSheet(); this.setState(s=>({range:r,listKey:s.listKey+1}));
+  }
+  applyRange(){ this.fx('Light','Apply 10 – 20 Nov','Sheet drops · list crossfades'); this.closeSheet(); this.setState(s=>({range:'10 – 20 Nov',listKey:s.listKey+1})); }
+  openEntry(e){ this.openSheet('entry',{entrySel:e},'Entry detail'); }
+  entryAction(kind){
+    const e=this.state.entrySel;
+    if(kind==='cancel'){ this.closeSheet(()=>this.cancelPending()); return; }
+    if(kind==='move'){ this.fx('Light','Move to another wallet','Sheet swaps · soft spring'); this.setState({sheet:'pick',pickMode:'move'}); return; }
+    this.fx('Light','Mark as refunded','Sheet drops · balance counts');
+    this.closeSheet(()=>this.toast(`${this.f(e.amt)} refunded to ${this.wal(e.wallet).name}.`,'ok'));
+  }
+  pickWallet(id){
+    const s=this.state,W=this.wal(id);
+    this.fx('Selection','Pick '+W.name,'Tile press 97% · sheet drops');
+    if(s.pickMode==='pay'){ this.closeSheet(); this.setState({payWallet:id}); return; }
+    if(s.pickMode==='move'){ const e=s.entrySel; this.closeSheet(()=>this.toast(`Moved ${this.f(e.amt)} to ${W.name}.`,'ok')); return; }
+    const r=s.review.find(x=>x.id===s.assignFor); if(!r){ this.closeSheet(); return; }
+    this.closeSheet(()=>{ this.setState(st=>({review:st.review.filter(x=>x.id!==r.id),left:{...st.left,[id]:W.limit==null?st.left[id]+r.amount:st.left[id]-r.amount}})); this.toast(`${this.f(r.amount)} assigned to ${W.name}.`,'ok'); });
+  }
+  openAdd(){ this.openSheet('add',{addAmount:'',addWallet:this.state.detailWallet},'Add expense'); }
+  addExpense(){
+    const a=parseInt(this.state.addAmount||'0',10)||0; if(!a){ this.fx('Error','No amount entered','Amount field shakes'); return; }
+    const w=this.state.addWallet,W=this.wal(w);
+    this.fx('Light','Add expense','Sheet drops · balance counts');
+    this.closeSheet(()=>{ const from=this.state.left[w],to=W.limit==null?from+a:from-a; this.tween(w,from,to,this.state.reduce?0:240); this.toast(W.limit==null?`${this.f(a)} added to ${W.name}.`:`${this.f(a)} added to ${W.name}. ${this.f(to)} left.`,'ok'); });
+  }
+  openEdit(){ const W=this.wal(this.state.detailWallet); this.fx('Light','Edit '+W.name,'Push from right · emphasis 360 ms'); this.go('edit',{editNew:false,ew:{name:W.name,emoji:W.emoji,accent:this.ac(W),amount:String(W.limit||''),unused:0,cats:[...W.cats]}}); }
+  newWallet(){ this.fx('Light','New wallet','Push from right · emphasis 360 ms'); this.go('edit',{editNew:true,ew:{name:'',emoji:'✨',accent:'coral',amount:'',unused:1,cats:[]}}); }
+  saveWallet(){
+    const s=this.state;
+    if(s.editNew){ this.fx('Success','Wallet created','Pop · toast drops'); this.back(); this.toast(`${s.ew.name||'New wallet'} created. First top-up on 1 Dec.`,'ok'); }
+    else { this.fx('Light','Save changes','Pop · toast drops'); this.setState(st=>({accents:{...(st.accents||{}),[st.detailWallet]:st.ew.accent}})); this.back(); this.toast(`${s.ew.name} saved. New amount applies from 1 Dec.`,'ok'); }
+  }
+  archive(){ this.fx('Heavy','Archive wallet','Pop to Home · toast drops'); this.setState({screen:'home',stack:[],dir:'pop'}); this.toast(`${this.state.ew.name} archived.`,'ok'); }
+  onbNext(){
+    const n=this.state.onb;
+    if(n<4){ this.fx('Light',n===1?'Get started':'Continue','Push from right · emphasis 360 ms'); this.setState({onb:n+1,dir:'push'}); return; }
+    this.fx('Success','Onboarding finished','Crossfade to Home · toast drops');
+    this.setState({screen:'home',dir:'fade',stack:[]}); this.toast('Your wallets are ready.','ok');
+  }
+  onbBack(){ this.setState(s=>({onb:Math.max(1,s.onb-1),dir:'pop'})); }
+  segm(opts,idx,pick){ const n=opts.length; return {left:`calc(4px + ${Math.max(0,idx)} * (100% - 8px) / ${n})`,width:`calc((100% - 8px) / ${n})`,opts:opts.map((l,i)=>({label:l,color:i===idx?'var(--onink)':'var(--text)',pick:()=>pick(i,l)}))}; }
+  togg(on,fn){ return {bg:on?'var(--ink)':'var(--line)',knob:on?'var(--onink)':'#FFFFFF',x:on?'18px':'0px',toggle:fn}; }
+  tag(k){
+    const mix=(c,p)=>`color-mix(in srgb, ${c} ${p}%, transparent)`;
+    const T={
+      pending:{l:'Pending',bg:mix('var(--warn)',22),fg:'var(--warnink)',bd:'transparent'},
+      notverified:{l:'Not verified',bg:'transparent',fg:'var(--warnink)',bd:'var(--warn)'},
+      verified:{l:'Verified',bg:mix('var(--ok)',16),fg:'var(--okink)',bd:'transparent'},
+      cancelled:{l:'Cancelled',bg:'var(--alt)',fg:'var(--muted)',bd:'transparent'},
+      overspend:{l:'Overspend',bg:mix('var(--bad)',16),fg:'var(--badink)',bd:'transparent'},
+      overspent:{l:'Overspent',bg:mix('var(--bad)',16),fg:'var(--badink)',bd:'transparent'},
+      low:{l:'Low',bg:mix('var(--warn)',22),fg:'var(--warnink)',bd:'transparent'},
+    };
+    return T[k]||null;
+  }
+  row(e,i,useEmoji){
+    const T=this.tag(e.status),credit=e.status==='credit';
+    return {...e,amtFmt:(credit?'+':'')+this.f(e.amt),amtColor:credit?'var(--okink)':e.status==='cancelled'?'var(--muted)':'var(--text)',strike:e.status==='cancelled'?'line-through':'none',
+      hasTag:!!T,tLabel:T&&T.l,tBg:T&&T.bg,tFg:T&&T.fg,tBd:T&&T.bd,
+      anim:this.bare()||this.state.reduce?'none':`wRise 240ms cubic-bezier(.2,0,0,1) ${Math.min(i,7)*30}ms both`,
+      isCredit:credit,isEmoji:!!useEmoji&&!credit,isInit:!useEmoji&&!credit,open:()=>this.openEntry(e)};
+  }
+  genEntries(w){
+    const m={
+      ent:[{g:'Yesterday',init:'PC',title:'PVR Cinemas',upi:'pvrcinemas@icici',meta:'8:45 pm, 25 Nov',amt:380,status:'notverified',ref:'6023 8812 0045'}],
+      groc:[{g:'Yesterday',init:'FM',title:'Fresh Mart',upi:'freshmart@okaxis',meta:'6:12 pm, 25 Nov',amt:850,status:'verified',ref:'6023 7730 2219'}],
+      travel:[{g:'Yesterday',init:'R',title:'Rapido',upi:'rapido@axl',meta:'9:02 am, 25 Nov',amt:160,status:'overspend',ref:'6023 5521 9907'},{g:'24 Nov',init:'R',title:'Rapido',upi:'rapido@axl',meta:'6:40 pm, 24 Nov',amt:220,status:'verified',ref:'6022 3318 7764'}],
+      other:[{g:'24 Nov',init:'FM',title:'Fresh Mart',upi:'freshmart@okaxis',meta:'1:15 pm, 24 Nov',amt:340,status:'verified',ref:'6022 1209 4471'}],
+    }[w.id]||[];
+    const out=m.map((e,i)=>({...e,id:w.id+i,wallet:w.id}));
+    if(w.limit) out.push({id:w.id+'c',g:'1 Nov',title:'Monthly top-up',upi:'Added on the 1st',meta:'12:00 am, 1 Nov',amt:w.limit,status:'credit',wallet:w.id,ref:'—'});
+    return out;
+  }
+
+  renderVals(){
+    const s=this.state,f=n=>this.f(n),W=Component.W,acc=a=>`var(--${a})`,bare=this.bare(),ez='cubic-bezier(.2,0,0,1)',red=s.reduce;
+    const is={[s.screen]:true},sh={[s.sheet||'none']:true};
+    const screenAnim=s.dir==='none'||bare?'none':red?`wFade 160ms ${ez} both`:{push:`wPush 360ms ${ez} both`,pop:`wPop 360ms ${ez} both`,up:`wUp 360ms ${ez} both`,fade:`wFade 240ms ${ez} both`}[s.dir];
+
+    const ts=s.tileStyle,tk=Math.max(6,Math.min(60,Number(this.props.tint)||22));
+    const tileLook=(w,over)=>{ const A=acc(this.ac(w)),mx=(c,p,b)=>`color-mix(in srgb, ${c} ${p}%, ${b||'var(--card)'})`;
+      if(ts==='Plain') return {cardBg:'var(--card)',fg:'var(--text)',muted:'var(--muted)',circle:'var(--alt)',chipBg:'var(--alt)',fillBg:A,trackN:'var(--line)',amt:over?'var(--badink)':'var(--text)'};
+      if(ts==='Vivid'){ const fg=Component.ONW[this.ac(w)]?'#FFFFFF':'#1B1B1D'; return {cardBg:A,fg,muted:mx(fg,72,'transparent'),circle:mx('#FFFFFF',30,'transparent'),chipBg:mx('#FFFFFF',30,'transparent'),fillBg:fg,trackN:mx(fg,20,'transparent'),amt:fg}; }
+      return {cardBg:`linear-gradient(150deg, ${mx(A,tk+16)} 0%, ${mx(A,Math.max(4,tk-14))} 100%)`,fg:'var(--text)',muted:mx('var(--text)',62,'transparent'),circle:mx('var(--card)',70,'transparent'),chipBg:mx('var(--card)',70,'transparent'),fillBg:A,trackN:mx('var(--text)',10,'transparent'),amt:over?'var(--badink)':'var(--text)'}; };
+    const tiles=W.map((w,i)=>{ const left=s.left[w.id],nl=w.limit==null,pct=nl?0:Math.max(0,Math.min(1,left/w.limit)),over=!nl&&left<0,low=!nl&&!over&&pct<0.25,T=over?this.tag('overspent'):low?this.tag('low'):null;
+      return {id:w.id,name:w.name,emoji:w.emoji,leftFmt:f(left),amtColor:over?'var(--badink)':'var(--text)',chip:s.spends[w.id]+' spends',notch:i>=2,limited:!nl,nolimit:nl,fill:(pct*100)+'%',bg:acc(this.ac(w)),
+        hasTag:!!T,tLabel:T&&T.l,tBg:T&&T.bg,tFg:T&&T.fg,tBd:T&&T.bd,open:()=>this.openWallet(w.id),...(L=>({...L,amtColor:L.amt,track:over&&ts!=='Vivid'?'color-mix(in srgb, var(--bad) 24%, transparent)':L.trackN}))(tileLook(w,over))}; });
+    const lim=W.filter(w=>w.limit),total=lim.reduce((a,w)=>a+w.limit,0),C=2*Math.PI*44,ring={}; let st=0;
+    lim.forEach(w=>{ const share=w.limit/total*C,len=Math.max(.01,share-18),pct=Math.max(0,Math.min(1,s.left[w.id]/w.limit)),fl=len*pct;
+      ring[w.id]={color:acc(this.ac(w)),track:`${len}px ${C}px`,fill:`${Math.max(.01,fl)}px ${C}px`,off:`${-(st+9)}px`,op:fl>0.5?1:0}; st+=share; });
+    const totalLeft=lim.reduce((a,w)=>a+Math.max(0,s.left[w.id]),0);
+    const legend=lim.map(w=>({emoji:w.emoji,name:w.name,bg:acc(this.ac(w)),leftFmt:f(s.left[w.id]),color:s.left[w.id]<0?'var(--bad)':'var(--sumtext)'}));
+
+    const td=s.today,todayEntry=td?{id:'e1',g:'Today',init:'ST',emoji:this.wal(td.wallet).emoji,title:'Sharma Tea Stall',upi:'sharmatea@ybl',meta:'10:24 am, 26 Nov',amt:td.amount,status:td.status,wallet:td.wallet,ref:'6024 1201 5547'}:null;
+    const recent=(todayEntry?[todayEntry,...Component.RECENT]:Component.RECENT).slice(0,4).map((e,i)=>this.row(e,i,true));
+    const p=s.pending;
+    const banner={rows:s.bannerOpen?'1fr':'0fr',op:s.bannerOpen?1:0,text:p?`Waiting for bank SMS. ${f(p.amount)} to ${p.merchant}.`:''};
+    const nav={};
+    [['home','Home','home'],['review','Review','inbox'],['activity','Activity','list'],['settings','Settings','gear']].forEach(([id,l,ic])=>{ const on=s.screen===id; nav[id]={label:l,icon:'#wi-'+ic,bg:on?'var(--navon)':'transparent',fg:on?'var(--navontext)':'var(--navidleicon)',badge:String(s.review.length),hasBadge:id==='review'&&s.review.length>0,go:()=>this.tab(id)}; });
+    const toast=s.toast?{text:s.toast.text,icon:'#wi-'+(s.toast.kind==='error'?'alert':'check'),iconBg:s.toast.kind==='error'?'var(--bad)':'var(--ok)'}:{};
+    const toastAnim=bare?'none':red?`wFade 160ms ${ez} both`:s.toastOut?`wToastOut 240ms ${ez} both`:`wToast 420ms cubic-bezier(.3,1.3,.5,1) both`;
+    const sheetUI={scrim:bare?'none':s.sheetOut?`wFadeOut 240ms ${ez} both`:`wFade 240ms ${ez} both`,
+      anim:bare?'none':red?(s.sheetOut?`wFadeOut 160ms ${ez} both`:`wFade 160ms ${ez} both`):s.sheetOut?`wSheetOut 240ms ${ez} both`:`wSheet 440ms cubic-bezier(.3,1.15,.5,1) both`};
+
+    const pw=this.wal(s.payWallet),a=this.amt(),pl=s.left[pw.id],after=pl-a,app=Component.APPS.find(x=>x.id===s.app);
+    const pay={amtFmt:'₹'+(a?a.toLocaleString('en-IN'):'0'),amtColor:a?'var(--text)':'var(--muted)',caret:!s.locked,editable:!s.locked,
+      line:pw.limit==null?`Other has no limit. ${f(pl)} spent so far.`:`${pw.name}: ${f(pl)} left. After this:`,after:pw.limit==null?'':f(after)+'.',afterColor:after<0?'var(--badink)':'var(--text)',
+      rememberText:`Remember ${pw.name} for this merchant`,cbBg:s.remember?'var(--ink)':'transparent',cbBd:s.remember?'var(--ink)':'var(--muted)',
+      label:`Pay ${f(a)} with ${app.name}`,appShort:app.short,appColor:app.color,appName:app.name,
+      chips:W.map(w=>{ const sel=w.id===s.payWallet; return {emoji:w.emoji,name:w.name,bg:sel?'var(--ink)':'var(--alt)',fg:sel?'var(--onink)':'var(--text)',dot:sel?acc(this.ac(w)):'transparent',ring:acc(this.ac(w)),pick:()=>{ this.fx('Selection','Wallet · '+w.name,'Chip press 97% · snappy spring'); this.setState({payWallet:w.id}); }}; })};
+    const ne={title:`Not enough in ${pw.name}`,line:`You're ${f(a-pl)} short. Paying anyway takes ${pw.name} to minus ${f(a-pl)}.`};
+    const apps=Component.APPS.map(x=>({...x,outline:x.id===s.app?'2px solid var(--ink)':'2px solid transparent',pick:()=>{ this.fx('Selection','UPI app · '+x.name,'Sheet drops · standard 240 ms'); this.setState({app:x.id}); this.closeSheet(); }}));
+    const sc=s.scan;
+    const scan={cam:sc!=='denied',denied:sc==='denied',searching:sc==='searching',detected:sc==='detected',inset:sc==='detected'?'50px':'0px',corner:sc==='detected'?'var(--ok)':'#FFFFFF',
+      breathe:sc==='detected'||bare||red?'none':'wBreathe 1.8s ease-in-out infinite',torchBg:s.torch?'#FFFFFF':'rgba(255,255,255,.16)',torchFg:s.torch?'#1B1B1D':'#FFFFFF'};
+
+    const dW=this.wal(s.detailWallet),dl=s.left[dW.id],dnl=dW.limit==null,onW=Component.ONW[this.ac(dW)];
+    const dw={name:dW.name,bg:acc(this.ac(dW)),peek:`color-mix(in srgb, ${acc(this.ac(dW))} 45%, var(--canvas))`,fg:onW?'#FFFFFF':'#1B1B1D',
+      label:dnl?'Spent this month':'Left this month',big:f(dl),line:dnl?'No monthly limit':`${f(dW.limit-dl)} of ${f(dW.limit)} spent`,limited:!dnl,
+      fill:dnl?'0%':Math.max(0,Math.min(100,dl/dW.limit*100))+'%',track:onW?'rgba(255,255,255,.3)':'rgba(27,27,29,.15)',fillC:onW?'#FFFFFF':'#1B1B1D',pending:!!(p&&p.wallet===dW.id)};
+    const di=W.findIndex(w=>w.id===dW.id),n1=W[(di+1)%W.length],n2=W[(di+2)%W.length],hp=s.heroPhase||'rest',ddx=s.dragDx||0,prog=hp==='drag'?Math.min(1,Math.max(0,ddx)/140):hp==='out'?1:0;
+    const dpeek={name:n1.name,emoji:n1.emoji,bg:acc(this.ac(n1)),fg:Component.ONW[this.ac(n1)]?'#FFFFFF':'#1B1B1D',
+      amt:n1.limit==null?f(s.left[n1.id])+' spent':f(s.left[n1.id])+' left',bg2:`color-mix(in srgb, ${acc(this.ac(n2))} 55%, var(--canvas))`,
+      tf:`translateY(${prog*10}px) scale(${(0.93+prog*0.04).toFixed(3)})`};
+    const hero={tf:hp==='in'?'translateY(-36px) scale(.93)':`translateY(${hp==='drag'?ddx*0.6:ddx}px) scale(${(1-Math.min(.08,Math.abs(ddx)/2400)).toFixed(3)})`,op:hp==='out'?0:1,
+      tr:hp==='drag'||hp==='in'?'none':hp==='out'?'transform 220ms cubic-bezier(.4,0,1,1), opacity 200ms':'transform 440ms cubic-bezier(.3,1.25,.5,1), opacity 160ms'};
+    let list=dW.id==='food'?[...(todayEntry&&todayEntry.wallet==='food'?[todayEntry]:[]),...Component.FOOD]:this.genEntries(dW);
+    if(s.seg===1) list=list.filter(e=>e.status==='credit');
+    if(s.seg===2) list=list.filter(e=>e.status!=='credit');
+    if(s.range==='Last month') list=[];
+    const counted=list.filter(e=>e.status!=='pending'&&e.status!=='cancelled');
+    const inSum=counted.filter(e=>e.status==='credit').reduce((x,e)=>x+e.amt,0),outSum=counted.filter(e=>e.status!=='credit').reduce((x,e)=>x+e.amt,0);
+    const groups=[]; let idx=0;
+    list.forEach(e=>{ let g=groups.find(x=>x.label===e.g); if(!g){ g={label:e.g,rows:[]}; groups.push(g); } g.rows.push(this.row(e,idx++,false)); });
+    const dlist={groups,empty:!list.length,summary:`In ${f(inSum)}. Out ${f(outSum)}.`,fade:bare?'none':`${s.listKey%2?'wFadeA':'wFadeB'} 240ms ${ez} both`};
+    const seg=this.segm(['All','Money in','Money out'],s.seg,i=>this.setSeg(i));
+    const GO={'Today':0,'Yesterday':1,'24 Nov':2,'1 Nov':3};
+    let all=[...(todayEntry?[{...todayEntry}]:[]),...Component.FOOD,...W.filter(w=>w.id!=='food').flatMap(w=>this.genEntries(w))].map(e=>{ const ew=this.wal(e.wallet); return {...e,emoji:ew.emoji,title:e.status==='credit'?ew.name+' top-up':e.title}; });
+    if(s.actWallet!=='all') all=all.filter(e=>e.wallet===s.actWallet);
+    if(s.seg===1) all=all.filter(e=>e.status==='credit');
+    if(s.seg===2) all=all.filter(e=>e.status!=='credit');
+    if(s.range==='Last month') all=[];
+    all.sort((a,b)=>(GO[a.g]??9)-(GO[b.g]??9));
+    const aCount=all.filter(e=>e.status!=='pending'&&e.status!=='cancelled');
+    const aIn=aCount.filter(e=>e.status==='credit').reduce((x,e)=>x+e.amt,0),aOut=aCount.filter(e=>e.status!=='credit').reduce((x,e)=>x+e.amt,0);
+    const agroups=[]; let ai=0;
+    all.forEach(e=>{ let g=agroups.find(x=>x.label===e.g); if(!g){ g={label:e.g,rows:[]}; agroups.push(g); } g.rows.push(this.row(e,ai++,true)); });
+    const actChips=[{id:'all',emoji:'',name:'All wallets',accent:null},...W].map(w=>{ const sel=s.actWallet===w.id; return {emoji:w.emoji,hasEmoji:!!w.emoji,name:w.name,bg:sel?'var(--ink)':'var(--card)',fg:sel?'var(--onink)':'var(--text)',hasDot:!!w.accent,dot:sel&&w.accent?acc(this.ac(w)):'transparent',ring:w.accent?acc(this.ac(w)):'transparent',pick:()=>{ this.fx('Selection','Wallet filter · '+w.name,'Chip press 97% · list crossfades'); this.setState(st=>({actWallet:w.id,listKey:st.listKey+1})); }}; });
+    const actv={groups:agroups,empty:!all.length,summary:`In ${f(aIn)}. Out ${f(aOut)}.`,count:all.length+(all.length===1?' entry':' entries'),chips:actChips,fade:bare?'none':`${s.listKey%2?'wFadeA':'wFadeB'} 240ms ${ez} both`};
+    const named=['This month','Last month','Last 3 months'];
+    const ranges=['This month','Last month','Last 3 months','Custom'].map(r=>{ const sel=r===s.range||(r==='Custom'&&!named.includes(s.range)); return {label:r,sel,pick:()=>this.pickRange(r)}; });
+    const cal=[]; const band='color-mix(in srgb, var(--ink) 10%, transparent)';
+    for(let i=0;i<6;i++) cal.push({d:'',band:'transparent',circle:'transparent',color:'var(--text)',weight:'400'});
+    for(let d=1;d<=30;d++){ const a1=d===10,b1=d===20,mid=d>10&&d<20;
+      cal.push({d:String(d),band:mid?band:a1?`linear-gradient(90deg, transparent 50%, ${band} 50%)`:b1?`linear-gradient(90deg, ${band} 50%, transparent 50%)`:'transparent',circle:a1||b1?'var(--ink)':'transparent',color:a1||b1?'var(--onink)':d>26?'var(--muted)':'var(--text)',weight:a1||b1||d===26?'500':'400'}); }
+
+    const es=s.entrySel;
+    const entry=es?(()=>{ const r=this.row(es,0,false),ew=this.wal(es.wallet); return {...r,wName:ew.name,wEmoji:ew.emoji,wDot:acc(ew.accent),big:(es.status==='credit'?'+':'')+f(es.amt),
+      verify:{verified:'Verified by bank SMS',overspend:'Verified by bank SMS',notverified:'Not verified',pending:'Waiting for bank SMS',cancelled:'Cancelled before payment',credit:'Monthly top-up'}[es.status],
+      vColor:{verified:'var(--okink)',overspend:'var(--okink)',notverified:'var(--warnink)',pending:'var(--warnink)'}[es.status]||'var(--muted)',
+      vIcon:{verified:'#wi-shield',overspend:'#wi-shield',notverified:'#wi-info',pending:'#wi-clock'}[es.status]||'#wi-info',
+      isPending:es.status==='pending',isConfirmed:['verified','notverified','overspend'].includes(es.status),hasRef:es.ref&&es.ref!=='—'}; })():{};
+
+    const review=s.review.map((r,i)=>({...r,amtFmt:f(r.amount),notch:i>0,assign:()=>this.openSheet('pick',{pickMode:'assign',assignFor:r.id},'Assign to wallet'),
+      ignore:()=>{ this.fx('Light','Ignore','Card fades · list closes gap'); this.setState(st=>({review:st.review.filter(x=>x.id!==r.id)})); }}));
+    const pr=s.review.find(x=>x.id===s.assignFor);
+    const pick={title:s.pickMode==='assign'&&pr?`Assign ${f(pr.amount)} to`:s.pickMode==='move'?'Move to':'Pay from',
+      sub:s.pickMode==='assign'&&pr?`${pr.payee} · ${pr.meta}`:s.pickMode==='move'&&es?`${es.title} · ${f(es.amt)}`:'Sharma Tea Stall',
+      tiles:W.map(w=>{ const sel=(s.pickMode==='pay'&&w.id===s.payWallet)||(s.pickMode==='move'&&es&&w.id===es.wallet); return {emoji:w.emoji,name:w.name,sub:w.limit==null?f(s.left[w.id])+' spent':f(s.left[w.id])+' left',subColor:s.left[w.id]<0&&w.limit?'var(--badink)':'var(--muted)',outline:sel?'2px solid var(--ink)':'2px solid transparent',pick:()=>this.pickWallet(w.id)}; })};
+
+    const ew=s.ew,inSheet=s.sheet==='wform';
+    const ewv={title:s.editNew?'New wallet':'Edit wallet',emoji:ew.emoji,name:ew.name,amount:ew.amount,amountFmt:ew.amount?'₹'+Number(ew.amount).toLocaleString('en-IN'):'',cta:s.editNew?'Create wallet':'Save changes',isEdit:!s.editNew,
+      swatches:Component.ACC.map(x=>({bg:acc(x),outline:x===ew.accent?'2px solid var(--ink)':'2px solid transparent',pick:()=>{ this.fx('Selection','Colour · '+x,'Ring snaps · snappy spring'); this.setState(st=>({ew:{...st.ew,accent:x}})); }})),
+      cats:Component.CATS.map(c=>{ const on=ew.cats.includes(c); return {label:c,bg:on?'var(--ink)':'var(--alt)',fg:on?'var(--onink)':'var(--text)',toggle:()=>{ this.fx('Selection','Tag · '+c,'Chip press 97%'); this.setState(st=>({ew:{...st.ew,cats:on?st.ew.cats.filter(x=>x!==c):[...st.ew.cats,c]}})); }}; }),
+      unused:this.segm(['Expire','Carry over'],ew.unused,(i,l)=>{ this.fx('Selection','Unused money · '+l,'Ink pill slides · snappy spring'); this.setState(st=>({ew:{...st.ew,unused:i}})); }),
+      inSheet};
+
+    const settings={theme:this.segm(['System','Light','Dark'],['System','Light','Dark'].indexOf(s.themePref),(i,l)=>this.setTheme(l)),
+      haptics:this.togg(s.haptics,()=>{ this.fx('Selection','Haptics '+(s.haptics?'off':'on'),'Knob slides · snappy spring'); this.setState({haptics:!s.haptics}); }),
+      sms:this.togg(s.smsAllowed,()=>{ this.fx('Selection','Read bank SMS '+(s.smsAllowed?'off':'on'),'Knob slides · snappy spring'); this.setState({smsAllowed:!s.smsAllowed}); }),
+      tiles:this.segm(['Soft','Vivid','Plain'],['Soft','Vivid','Plain'].indexOf(s.tileStyle),(i,l)=>{ this.fx('Selection','Wallet cards · '+l,'Ink pill slides · tiles crossfade 240 ms'); this.setState({tileStyle:l}); }),
+      smsStatus:s.smsAllowed?'Allowed':'Not allowed',smsColor:s.smsAllowed?'var(--okink)':'var(--muted)'};
+
+    const onb={p1:s.onb===1,p2:s.onb===2,p3:s.onb===3,p4:s.onb===4,progress:(s.onb/4*100)+'%',step:s.onb+' of 4',showBack:s.onb>1,cta:s.onb===4?'Finish':s.onb===1?'Get started':'Continue',
+      apps:Component.APPS.map((x,i)=>{ const on=!!s.upiOn[x.id]; return {...x,cbBg:on?'var(--ink)':'transparent',cbBd:on?'var(--ink)':'var(--muted)',on,isDefault:i===0,toggle:()=>{ this.fx('Selection',x.name+(on?' off':' on'),'Check pops · snappy spring'); this.setState(st=>({upiOn:{...st.upiOn,[x.id]:!on}})); }}; }),
+      cam:s.allowed.camera,camOff:!s.allowed.camera,sms:s.allowed.sms,smsOff:!s.allowed.sms,
+      wallets:[{emoji:'🍜',name:'Food',amt:'₹1,000 a month',bg:acc('lav'),open:()=>this.openSheet('wform',{editNew:false,ew:{name:'Food',emoji:'🍜',accent:'lav',amount:'1000',unused:0,cats:['Restaurants','Tea & snacks','Delivery']}},'Edit Food')},
+        {emoji:'🎬',name:'Entertainment',amt:'₹500 a month',bg:acc('apr'),open:()=>this.openSheet('wform',{editNew:false,ew:{name:'Entertainment',emoji:'🎬',accent:'apr',amount:'500',unused:1,cats:[]}},'Edit Entertainment')}]};
+
+    const hc={Success:['color-mix(in srgb, var(--ok) 18%, transparent)','var(--okink)'],Warning:['color-mix(in srgb, var(--warn) 22%, transparent)','var(--warnink)'],Error:['color-mix(in srgb, var(--bad) 16%, transparent)','var(--badink)'],Heavy:['var(--ink)','var(--onink)'],Medium:['color-mix(in srgb, var(--ink) 55%, transparent)','var(--onink)']};
+    const rail={jump:Component.JUMP.map(([g,items])=>({label:g,items:items.map(([k,l])=>({label:l,bg:k===s.jumped?'var(--card)':'transparent',go:()=>this.jump(k)}))})),
+      log:s.log.map(e=>({...e,bg:(hc[e.h]||['var(--alt)'])[0],fg:(hc[e.h]||[0,'var(--text)'])[1]})),noLog:!s.log.length,
+      themeSeg:this.segm(['Light','Dark'],s.theme==='dark'?1:0,(i,l)=>this.setTheme(l)),
+      reduceT:{...this.togg(s.reduce,()=>this.setState(st=>({reduce:!st.reduce}))),bg:s.reduce?'var(--ink)':'var(--dash)'},canSms:!!(p&&s.bannerOpen&&s.screen==='home')};
+
+    const ch=(w,sel)=>({emoji:w.emoji,name:w.name,bg:sel?'var(--ink)':'var(--alt)',fg:sel?'var(--onink)':'var(--text)',dot:sel?acc(this.ac(w)):'transparent',ring:acc(this.ac(w))});
+    const addv={amtFmt:'₹'+(s.addAmount?Number(s.addAmount).toLocaleString('en-IN'):'0'),amtColor:s.addAmount?'var(--text)':'var(--muted)',
+      chips:W.map(w=>({...ch(w,w.id===s.addWallet),pick:()=>{ this.fx('Selection','Wallet · '+w.name,'Chip press 97%'); this.setState({addWallet:w.id}); }}))};
+
+    return {
+      theme:s.theme,bareFlag:bare?'1':'0',showRails:!bare,is,sh,screenAnim,
+      home:{sub:`${f(totalLeft)} left this month`,totalFmt:f(totalLeft),ofFmt:`left of ${f(total)}`},
+      ring,legend,tiles,recent,hasPending:!!p,banner,nav,showNav:['home','review','activity','settings'].includes(s.screen),
+      hasToast:!!s.toast,toast,toastAnim,hasSheet:!!s.sheet,sheetUI,opening:s.opening,
+      statusColor:s.screen==='scan'?'#FFFFFF':'var(--text)',
+      amount:s.amount,locked:s.locked,remember:s.remember,note:s.note,pay,ne,apps,scan,
+      dw,dpeek,hero,dlist,actv,seg,range:s.range,ranges,cal,entry,review,hasReview:s.review.length>0,noReview:!s.review.length,pick,
+      ewv,settings,onb,rail,addv,addAmount:s.addAmount,
+      act:{
+        settings:()=>this.tab('settings'),scan:()=>this.openScan(),cancelPending:()=>this.cancelPending(),confirmSms:()=>this.confirm(),
+        viewAll:e=>{ e.preventDefault(); this.tab('activity'); },newWallet:()=>this.newWallet(),back:()=>{ this.fx('Selection','Back','Pop · previous screen slides back in'); this.back(); },
+        closeScan:()=>{ clearTimeout(this.scanT); this.fx('Selection','Close scanner','Sheet slides down'); this.back(); },detect:()=>this.detect(),
+        torch:()=>{ this.fx('Selection','Torch '+(s.torch?'off':'on'),'micro 120 ms'); this.setState({torch:!s.torch}); },
+        gallery:()=>{ this.fx('Light','Pick from gallery','System photo picker'); },
+        paste:()=>{ this.fx('Error','Pasted link is not UPI','Toast drops from top'); this.toast("This isn't a UPI QR",'error'); },
+        allowCam:()=>{ this.fx('Light','Allow camera','Card crossfades to viewfinder'); this.setState({scan:'searching'}); this.armScan(); },
+        payTap:()=>this.payTap(),openApps:e=>{ e.stopPropagation(); this.openSheet('apps',null,'Switch UPI app'); },
+        changeWallet:()=>this.openSheet('pick',{pickMode:'pay'},'Change wallet'),
+        amountInput:e=>this.setState({amount:e.target.value.replace(/\D/g,'').slice(0,6)}),noteInput:e=>this.setState({note:e.target.value}),
+        toggleRemember:()=>{ this.fx('Selection','Remember wallet','Check pops · snappy spring'); this.setState({remember:!s.remember}); },
+        shareQr:()=>{ this.fx('Light','Share QR instead','System share sheet'); },
+        closeSheet:()=>{ this.fx('Selection','Dismiss sheet','Sheet drops · scrim fades'); this.closeSheet(); },payAnyway:()=>this.payAnyway(),
+        heroDown:e=>this.heroDown(e),heroMove:e=>this.heroMove(e),heroUp:e=>this.heroUp(e),nextWallet:()=>this.swipe(1),
+        openFilter:()=>this.openSheet('filter',null,'Date range'),applyRange:()=>this.applyRange(),openAdd:()=>this.openAdd(),
+        addAmountInput:e=>this.setState({addAmount:e.target.value.replace(/\D/g,'').slice(0,6)}),addExpense:()=>this.addExpense(),
+        openEdit:()=>this.openEdit(),entryCancel:()=>this.entryAction('cancel'),entryMove:()=>this.entryAction('move'),entryRefund:()=>this.entryAction('refund'),
+        ewName:e=>this.setState({ew:{...s.ew,name:e.target.value}}),ewAmount:e=>this.setState({ew:{...s.ew,amount:e.target.value.replace(/\D/g,'').slice(0,6)}}),
+        ewEmoji:()=>{ const L=Component.EMOJI,n=L[(L.indexOf(s.ew.emoji)+1)%L.length]; this.fx('Selection','Change emoji','Emoji swaps · micro 120 ms'); this.setState({ew:{...s.ew,emoji:n}}); },
+        saveWallet:()=>this.saveWallet(),archive:()=>this.archive(),
+        onbSave:()=>{ this.fx('Success','Wallet saved','Sheet drops'); this.closeSheet(); },
+        export:()=>{ this.fx('Light','Export','System share sheet'); this.toast('Export ready. Choose where to save it.','ok'); },
+        reset:()=>{ this.fx('Heavy','Reset app','Crossfade to onboarding'); this.jump('onb-1'); },
+        manage:()=>{ this.fx('Selection','Manage wallets','Push from right'); this.openWallet('food'); },
+        onbNext:()=>this.onbNext(),onbBack:()=>this.onbBack(),
+        allowCamOnb:()=>{ this.fx('Light','Allow camera','System permission prompt'); this.setState(st=>({allowed:{...st.allowed,camera:true}})); },
+        allowSmsOnb:()=>{ this.fx('Light','Allow SMS','System permission prompt'); this.setState(st=>({allowed:{...st.allowed,sms:true}})); },
+        notNow:()=>this.fx('Selection','Not now','—'),
+      },
+    };
+  }
+}
+</script>
+</body>
+</html>

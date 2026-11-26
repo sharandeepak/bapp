@@ -5,10 +5,9 @@
 // Button cannot hold the SVG icon, badge and overlapping ring this design needs.
 import { StyleSheet, Text, View } from 'react-native';
 
+import { GearIcon, HomeIcon, InboxIcon, ListIcon, QrIcon } from '@/components/icons';
+import { CirclePressable } from '@/components/press-scale';
 import { useTheme } from '@/theme';
-
-import { GearIcon, HomeIcon, InboxIcon, ListIcon, QrIcon } from './icons';
-import { CirclePressable } from './press-scale';
 
 export type NavTab = 'home' | 'review' | 'activity' | 'settings';
 
@@ -111,7 +110,7 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
   return (
     <CirclePressable
       accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
+      aria-selected={active}
       accessibilityLabel={badge > 0 ? `${label}, ${badge} to review` : label}
       testID={`nav-${tab}`}
       onPress={onPress}

@@ -1,4 +1,4 @@
-import { formatINR, parseAmountInput, UPI_LIMIT } from './money';
+import { amountInputOf, formatINR, parseAmountInput, UPI_LIMIT } from './money';
 
 // SPEC.md section 2: paise, Indian grouping.
 describe('formatINR', () => {
@@ -50,5 +50,26 @@ describe('parseAmountInput', () => {
 
   it('UPI limit is ₹1,00,000', () => {
     expect(UPI_LIMIT).toBe(10000000);
+  });
+});
+
+// SPEC.md section 2: integer paise to typed rupees, for prefilling the Edit wallet amount (F7).
+describe('amountInputOf', () => {
+  it.each<{ case: string; paise: number; expected: string }>([
+    { case: 'zero', paise: 0, expected: '0' },
+    { case: 'whole rupees drop decimals', paise: 100000, expected: '1000' },
+    { case: 'paise keep two digits', paise: 100050, expected: '1000.50' },
+    { case: 'one paisa', paise: 1, expected: '0.01' },
+    { case: 'no grouping for a lakh', paise: 10000000, expected: '100000' },
+  ])('$case', ({ paise, expected }) => {
+    expect(amountInputOf(paise)).toBe(expected);
+    expect(parseAmountInput(amountInputOf(paise))).toBe(paise);
+  });
+
+  it.each<{ case: string; paise: number }>([
+    { case: 'negative throws', paise: -100 },
+    { case: 'fraction of a paisa throws', paise: 10.5 },
+  ])('$case', ({ paise }) => {
+    expect(() => amountInputOf(paise)).toThrow();
   });
 });

@@ -1,9 +1,9 @@
 import type { EntryKind, EntryStatus, EntryTotal } from '@/types/ledger';
 
-import { balancesByWallet, walletBalance } from './balance';
+import { balancesByWallet, spendCountsByWallet, walletBalance } from './balance';
 
-const t = (kind: EntryKind, status: EntryStatus, amount: number, periodKey = '2026-12', walletId = 'food'): EntryTotal => ({
-  walletId, kind, status, periodKey, amount, count: 1,
+const t = (kind: EntryKind, status: EntryStatus, amount: number, periodKey = '2026-12', walletId = 'food', count = 1): EntryTotal => ({
+  walletId, kind, status, periodKey, amount, count,
 });
 
 // SPEC.md section 2: balance rules.
@@ -37,5 +37,19 @@ describe('balancesByWallet', () => {
       food: { available: 100000, spentInPeriod: 0, pending: 0 },
       fun: { available: 49000, spentInPeriod: 1000, pending: 1000 },
     });
+  });
+});
+
+// design/README.md: the wallet tile's "9 spends" chip counts this period's debits.
+describe('spendCountsByWallet', () => {
+  it.each<{ case: string; totals: EntryTotal[]; expected: Record<string, number> }>([
+    { case: 'no entries is empty', totals: [], expected: {} },
+    { case: 'confirmed and pending debits this period count', totals: [t('debit', 'confirmed', 20000, '2026-12', 'food', 3), t('debit', 'pending', 1000, '2026-12', 'food', 1)], expected: { food: 4 } },
+    { case: 'cancelled debits do not count', totals: [t('debit', 'cancelled', 20000, '2026-12', 'food', 2)], expected: {} },
+    { case: 'last month debits do not count', totals: [t('debit', 'confirmed', 20000, '2026-11', 'food', 5)], expected: {} },
+    { case: 'credits, expires and adjusts are not spends', totals: [t('credit', 'confirmed', 100000), t('expire', 'confirmed', 100), t('adjust', 'confirmed', -100)], expected: {} },
+    { case: 'one count per wallet', totals: [t('debit', 'confirmed', 100, '2026-12', 'food', 2), t('debit', 'confirmed', 100, '2026-12', 'fun', 1)], expected: { food: 2, fun: 1 } },
+  ])('$case', ({ totals, expected }) => {
+    expect(Object.fromEntries(spendCountsByWallet(totals, '2026-12'))).toEqual(expected);
   });
 });

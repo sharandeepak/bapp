@@ -103,7 +103,7 @@ describe('WalletService.overview', () => {
     );
     const [food] = (await services.wallets.overview()).wallets;
     expect(food).toEqual({
-      ...wallet('food'), available: 19000, spentThisPeriod: 80000, pending: 20000, spentShare: 0.8, hasLimit: true, isLow: true, isOverspent: false,
+      ...wallet('food'), available: 19000, spentThisPeriod: 80000, spendsThisPeriod: 2, pending: 20000, spentShare: 0.8, hasLimit: true, isLow: true, isOverspent: false,
     });
   });
 
@@ -132,6 +132,15 @@ describe('WalletService.list and get', () => {
     const { services } = await setup([wallet('old', { archivedAt: NOW })]);
     if (expected) expect((await services.wallets.get(id)).id).toBe(expected);
     else await expect(services.wallets.get(id)).rejects.toThrow(new WalletError('not-found', "This wallet doesn't exist any more."));
+  });
+
+  it('get carries its balance and this period\'s spend count', async () => {
+    const { services } = await setup(
+      [wallet('food'), wallet('fun', { sortOrder: 1 })],
+      [credit('c1', 'food', 100000), debit('d1', 'food', 30000), debit('d2', 'food', 10000, { status: 'pending' }), debit('d3', 'food', 5000, { status: 'cancelled' }), debit('d4', 'food', 1000, { periodKey: '2026-11', occurredAt: '2026-11-20T04:30:00.000Z' }), debit('d5', 'fun', 2000)],
+    );
+    const food = await services.wallets.get('food');
+    expect({ available: food.available, spentThisPeriod: food.spentThisPeriod, spendsThisPeriod: food.spendsThisPeriod }).toEqual({ available: 59000, spentThisPeriod: 40000, spendsThisPeriod: 2 });
   });
 });
 

@@ -20,6 +20,7 @@ import { AuthService } from './auth-service';
 import type { Clock } from './clock';
 import { CycleService } from './cycle-service';
 import { DataService } from './data-service';
+import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
@@ -52,9 +53,13 @@ export type ServiceDeps = {
   /** Shared services a use case may call, such as settings for `lastCycleKey`. */
   settings: SettingsService;
   haptics: HapticsService;
+  /** Emit after every successful write that a screen may be showing. */
+  events: AppEvents;
 };
 
 export type Services = {
+  /** Hooks subscribe here to re-read after another screen or service writes. */
+  events: AppEvents;
   auth: AuthService;
   settings: SettingsService;
   haptics: HapticsService;
@@ -70,8 +75,10 @@ export type Services = {
 export function createServices(repos: Repositories, base: { clock: Clock; ids: IdGenerator }): Services {
   const settings = new SettingsService(repos.settings, base.clock);
   const haptics = new HapticsService(repos.haptics, settings);
-  const deps: ServiceDeps = { ...base, settings, haptics };
+  const events = new AppEvents();
+  const deps: ServiceDeps = { ...base, settings, haptics, events };
   return {
+    events,
     auth: new AuthService(repos.auth),
     settings,
     haptics,

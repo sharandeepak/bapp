@@ -1,0 +1,424 @@
+import { MemoryCameraRepository } from '@/repositories/camera/memory';
+import { MemoryUpiAppsRepository } from '@/repositories/upi-apps/memory';
+import { testServices } from '@/testing/services';
+import type { PermissionState } from '@/types/device';
+import type { Entry, Wallet } from '@/types/ledger';
+import type { MerchantMemory, ParsedQr } from '@/types/payments';
+import type { UpiAppId } from '@/types/settings';
+
+import type { AppEvent } from './events';
+import { quotePayment, type HandOffResult, type PaymentQuote, type ScanResult, type StartPaymentInput, type StartPaymentResult } from './payment-service';
+import { parseUpiQr } from './upi-qr';
+
+const NOW = '2026-12-01T04:30:00.000Z';
+
+const wallet = (id: string, fields: Partial<Wallet> = {}): Wallet => ({
+  id,
+  name: id[0].toUpperCase() + id.slice(1),
+  icon: '*',
+  colorKey: 'lavender',
+  categoryTag: null,
+  monthlyAmount: 100000,
+  unusedMoney: 'expire',
+  period: 'monthly',
+  isSystem: false,
+  sortOrder: 0,
+  archivedAt: null,
+  ...fields,
+});
+
+const credit = (walletId: string, amount: number): Entry => ({
+  id: `credit-${walletId}`,
+  walletId,
+  kind: 'credit',
+  status: 'confirmed',
+  amount,
+  periodKey: '2026-12',
+  occurredAt: '2026-12-01T00:00:00.000Z',
+  resolvedAt: null,
+  source: 'cycle',
+  verification: null,
+  merchantUpiId: null,
+  merchantName: null,
+  merchantMcc: null,
+  upiRef: null,
+  smsId: null,
+  note: null,
+  overspend: false,
+});
+
+/** Food ₹1,000 (tag food), Fun ₹500, Old (archived) and Other ₹0. */
+async function setup() {
+  const t = testServices(NOW);
+  const wallets = [
+    wallet('food', { categoryTag: 'food', sortOrder: 0 }),
+    wallet('fun', { categoryTag: 'entertainment', sortOrder: 1, monthlyAmount: 50000 }),
+    wallet('old', { sortOrder: 2, archivedAt: '2026-11-01T00:00:00.000Z' }),
+    wallet('other', { name: 'Other', isSystem: true, monthlyAmount: 0, sortOrder: 3 }),
+  ];
+  for (const w of wallets) await t.repos.wallets.insert(w, NOW);
+  await t.repos.entries.insert(credit('food', 100000), NOW);
+  await t.repos.entries.insert(credit('fun', 50000), NOW);
+  const events: AppEvent[] = [];
+  t.services.events.subscribe((e) => events.push(e));
+  return { ...t, events };
+}
+
+function parsed(text: string): ParsedQr {
+  const result = parseUpiQr(text);
+  if (!result.ok) throw new Error(result.error);
+  return result.qr;
+}
+
+const TEA = parsed('upi://pay?pa=Tea@OKAXIS&pn=Tea%20Stall&mc=5812');
+const LOCKED = parsed('upi://pay?pa=shop@ybl&pn=Shop&am=150.00&mc=0000');
+
+// SPEC.md section 4, step 3: what's left after this payment
+describe('quotePayment', () => {
+  it.each<{ case: string; available: number; amount: number | null; expected: PaymentQuote }>([
+    { case: 'enough balance', available: 100000, amount: 20000, expected: { leftAfter: 80000, shortfall: 0, isEnough: true } },
+    { case: 'exactly the balance', available: 20000, amount: 20000, expected: { leftAfter: 0, shortfall: 0, isEnough: true } },
+    { case: 'one paisa short', available: 20000, amount: 20001, expected: { leftAfter: -1, shortfall: 1, isEnough: false } },
+    { case: 'F2: Food ₹40 left, paying ₹200 is ₹160 short', available: 4000, amount: 20000, expected: { leftAfter: -16000, shortfall: 16000, isEnough: false } },
+    { case: 'wallet already negative', available: -500, amount: 100, expected: { leftAfter: -600, shortfall: 600, isEnough: false } },
+    { case: 'no amount typed yet', available: 5000, amount: null, expected: { leftAfter: 5000, shortfall: 0, isEnough: true } },
+    { case: 'zero amount', available: 5000, amount: 0, expected: { leftAfter: 5000, shortfall: 0, isEnough: true } },
+  ])('$case', ({ available, amount, expected }) => {
+    expect(quotePayment(available, amount)).toEqual(expected);
+  });
+});
+
+// SPEC.md section 4, step 3 and section 6: wallet chips, suggestion and UPI apps for the Pay screen
+describe('PaymentService.prepare', () => {
+  it.each<{
+    case: string;
+    qr: ParsedQr;
+    memory: MerchantMemory | null;
+    apps: UpiAppId[];
+    preferred: UpiAppId | null;
+    canShare?: boolean;
+    expected: { chips: [string, number][]; suggestion: unknown; apps: UpiAppId[]; app: UpiAppId | null; canShare?: boolean };
+  }>([
+    {
+      case: 'code suggests Food, archived wallets are hidden, chips carry balances',
+      qr: TEA,
+      memory: null,
+      apps: ['gpay', 'phonepe'],
+      preferred: 'gpay',
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: ['gpay', 'phonepe'], app: 'gpay' },
+    },
+    {
+      case: 'memory is read case-insensitively and wins',
+      qr: TEA,
+      memory: { upiId: 'tea@okaxis', walletId: 'fun', lastName: 'Tea' },
+      apps: ['phonepe'],
+      preferred: null,
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'fun', reason: 'memory' }, apps: ['phonepe'], app: 'phonepe' },
+    },
+    {
+      case: 'memory on an archived wallet is skipped',
+      qr: TEA,
+      memory: { upiId: 'tea@okaxis', walletId: 'old', lastName: 'Tea' },
+      apps: [],
+      preferred: null,
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: [], app: null },
+    },
+    {
+      case: 'personal code falls to Other',
+      qr: LOCKED,
+      memory: null,
+      apps: ['bhim'],
+      preferred: 'bhim',
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'other', reason: 'other' }, apps: ['bhim'], app: 'bhim' },
+    },
+    {
+      case: 'no share sheet (web) hides Share QR instead',
+      qr: TEA,
+      memory: null,
+      apps: ['gpay'],
+      preferred: 'gpay',
+      canShare: false,
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: ['gpay'], app: 'gpay', canShare: false },
+    },
+  ])('$case', async ({ qr, memory, apps, preferred, canShare = true, expected }) => {
+    const { services, repos } = await setup();
+    repos.sharer.isAvailable = async () => canShare;
+    if (memory) await repos.merchants.upsert(memory, NOW);
+    await services.settings.set('upiApps', apps);
+    await services.settings.set('preferredUpiApp', preferred);
+
+    const setupResult = await services.payments.prepare(qr);
+    expect(setupResult.wallets.map((w) => [w.id, w.available])).toEqual(expected.chips);
+    expect(setupResult.suggestion).toEqual(expected.suggestion);
+    expect(setupResult.apps).toEqual(expected.apps);
+    expect(setupResult.app).toEqual(expected.app);
+    expect(setupResult.canShare).toBe(expected.canShare ?? true);
+  });
+
+  it('a pending hold lowers the chip balance', async () => {
+    const { services } = await setup();
+    await services.payments.startPayment({ qr: TEA, walletId: 'food', amount: 30000, note: null, remember: false });
+    const { wallets } = await services.payments.prepare(TEA);
+    expect(wallets.find((w) => w.id === 'food')?.available).toBe(70000);
+  });
+});
+
+type StartCase = {
+  case: string;
+  input: Partial<StartPaymentInput>;
+  expected: StartPaymentResult | { throws: string };
+  entries: Partial<Entry>[];
+  memory: MerchantMemory | null;
+  events: AppEvent[];
+};
+
+const HOLD: Partial<Entry> = {
+  walletId: 'food',
+  kind: 'debit',
+  status: 'pending',
+  amount: 20000,
+  periodKey: '2026-12',
+  occurredAt: NOW,
+  source: 'qr',
+  merchantUpiId: 'Tea@OKAXIS',
+  merchantName: 'Tea Stall',
+  merchantMcc: '5812',
+  overspend: false,
+  verification: null,
+};
+
+// SPEC.md section 4 step 4, F2 (not-enough sheet), A5 (remember pick), A6 (pay anyway), design/README.md (Remember checkbox)
+describe('PaymentService.startPayment', () => {
+  it.each<StartCase>([
+    {
+      case: 'enough balance holds a pending debit and remembers the pick',
+      input: {},
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [HOLD],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'remember unchecked skips the merchant memory write',
+      input: { remember: false },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: false },
+      entries: [HOLD],
+      memory: null,
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'note is saved trimmed',
+      input: { note: '  chai for team  ' },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, note: 'chai for team' }],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'blank note is null',
+      input: { note: '   ' },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, note: null }],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'exactly the balance is enough',
+      input: { amount: 100000 },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, amount: 100000 }],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'one paisa over the balance returns not-enough and writes nothing',
+      input: { amount: 100001 },
+      expected: { status: 'not-enough', walletName: 'Food', available: 100000, shortfall: 1 },
+      entries: [],
+      memory: null,
+      events: [],
+    },
+    {
+      case: 'Other with ₹0 is not enough',
+      input: { walletId: 'other', amount: 16000 },
+      expected: { status: 'not-enough', walletName: 'Other', available: 0, shortfall: 16000 },
+      entries: [],
+      memory: null,
+      events: [],
+    },
+    {
+      case: 'pay anyway holds with overspend',
+      input: { walletId: 'fun', amount: 66000, payAnyway: true },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, walletId: 'fun', amount: 66000, overspend: true }],
+      memory: { upiId: 'tea@okaxis', walletId: 'fun', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['fun'] }],
+    },
+    {
+      case: 'pay anyway with enough balance is not an overspend',
+      input: { payAnyway: true },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [HOLD],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'locked amount is paid as set by the shop',
+      input: { qr: LOCKED, walletId: 'food', amount: 15000 },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, amount: 15000, merchantUpiId: 'shop@ybl', merchantName: 'Shop', merchantMcc: '0000' }],
+      memory: { upiId: 'shop@ybl', walletId: 'food', lastName: 'Shop' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'QR without a name remembers the UPI ID as the name',
+      input: { qr: parsed('upi://pay?pa=Anon@ybl') },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, merchantUpiId: 'Anon@ybl', merchantName: null, merchantMcc: null }],
+      memory: { upiId: 'anon@ybl', walletId: 'food', lastName: 'Anon@ybl' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    {
+      case: 'exactly the UPI limit is allowed',
+      input: { amount: 10_000_000, payAnyway: true },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, amount: 10_000_000, overspend: true }],
+      memory: { upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['food'] }],
+    },
+    { case: 'a changed locked amount is refused', input: { qr: LOCKED, amount: 15001 }, expected: { throws: 'The shop set this amount' }, entries: [], memory: null, events: [] },
+    { case: 'zero amount is refused', input: { amount: 0 }, expected: { throws: 'Enter an amount' }, entries: [], memory: null, events: [] },
+    { case: 'negative amount is refused', input: { amount: -100 }, expected: { throws: 'Enter an amount' }, entries: [], memory: null, events: [] },
+    { case: 'fraction of a paisa is refused', input: { amount: 10.5 }, expected: { throws: 'Enter an amount' }, entries: [], memory: null, events: [] },
+    { case: 'above the UPI limit is refused', input: { amount: 10_000_001, payAnyway: true }, expected: { throws: 'Amount above UPI limit' }, entries: [], memory: null, events: [] },
+    { case: 'archived wallet is refused', input: { walletId: 'old' }, expected: { throws: 'Pick a wallet' }, entries: [], memory: null, events: [] },
+    { case: 'unknown wallet is refused', input: { walletId: 'nope' }, expected: { throws: 'Pick a wallet' }, entries: [], memory: null, events: [] },
+  ])('$case', async ({ input, expected, entries, memory, events }) => {
+    const t = await setup();
+    const full: StartPaymentInput = { qr: TEA, walletId: 'food', amount: 20000, note: null, remember: true, ...input };
+    const run = t.services.payments.startPayment(full);
+
+    if ('throws' in expected) await expect(run).rejects.toThrow(expected.throws);
+    else await expect(run).resolves.toEqual(expected);
+
+    const holds = (await t.repos.entries.listPending()).map((e) => ({ ...e }));
+    expect(holds).toEqual(entries.map((e) => expect.objectContaining(e)));
+    expect(await t.repos.merchants.get(full.qr.payeeUpiId)).toEqual(memory);
+    expect(t.events).toEqual(events);
+  });
+
+  it('a merchant memory failure keeps the hold', async () => {
+    const t = await setup();
+    t.repos.merchants.upsert = () => Promise.reject(new Error('disk full'));
+    await expect(t.services.payments.startPayment({ qr: TEA, walletId: 'food', amount: 20000, note: null, remember: true })).resolves.toEqual({
+      status: 'held',
+      entryId: 'id-1',
+      memorySaved: false,
+    });
+    expect(await t.repos.entries.listPending()).toEqual([expect.objectContaining(HOLD)]);
+    expect(t.events).toEqual([{ type: 'entries-changed', walletIds: ['food'] }]);
+  });
+
+  it('a hold write failure throws and remembers nothing', async () => {
+    const t = await setup();
+    t.repos.entries.insert = () => Promise.reject(new Error('disk full'));
+    await expect(t.services.payments.startPayment({ qr: TEA, walletId: 'food', amount: 20000, note: null, remember: true })).rejects.toThrow('disk full');
+    expect(await t.repos.merchants.get('tea@okaxis')).toBeNull();
+    expect(t.events).toEqual([]);
+  });
+});
+
+// SPEC.md section 4 step 4.4 and section 10: open the UPI app, or tell the person to open it
+describe('PaymentService.openUpiApp', () => {
+  it.each<{ case: string; installed: UpiAppId[]; apps: UpiAppId[]; preferred: UpiAppId | null; choose: UpiAppId | undefined; expected: HandOffResult; opened: UpiAppId[] }>([
+    { case: 'opens the preferred app', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: undefined, expected: { opened: true, app: 'gpay' }, opened: ['gpay'] },
+    { case: 'the app chosen for this payment wins', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: 'phonepe', expected: { opened: true, app: 'phonepe' }, opened: ['phonepe'] },
+    { case: 'no preferred app uses the first listed', installed: ['paytm'], apps: ['paytm', 'gpay'], preferred: null, choose: undefined, expected: { opened: true, app: 'paytm' }, opened: ['paytm'] },
+    {
+      case: 'app that cannot open says to open it yourself',
+      installed: [],
+      apps: ['gpay'],
+      preferred: 'gpay',
+      choose: undefined,
+      expected: { opened: false, app: 'gpay', message: 'Open GPay yourself and scan the QR' },
+      opened: [],
+    },
+    { case: 'CRED fallback names CRED', installed: [], apps: [], preferred: null, choose: 'cred', expected: { opened: false, app: 'cred', message: 'Open CRED yourself and scan the QR' }, opened: [] },
+    { case: 'no app set up at all', installed: ['gpay'], apps: [], preferred: null, choose: undefined, expected: { opened: false, app: null, message: 'Open your UPI app and scan the QR' }, opened: [] },
+  ])('$case', async ({ installed, apps, preferred, choose, expected, opened }) => {
+    const t = testServices(NOW);
+    const upi = new MemoryUpiAppsRepository(installed);
+    t.repos.upiApps = upi;
+    const { services } = t;
+    await services.settings.set('upiApps', apps);
+    await services.settings.set('preferredUpiApp', preferred);
+
+    expect(await services.payments.openUpiApp(choose)).toEqual(expected);
+    expect(upi.opened).toEqual(opened);
+  });
+});
+
+// SPEC.md section 4: "Share QR instead" shares the scanned string as an image
+describe('PaymentService.shareQr', () => {
+  it.each<{ case: string; available: boolean; expected: { shared: boolean }; shared: { uri: string; mimeType: string }[] }>([
+    { case: 'renders the raw string and shares a PNG', available: true, expected: { shared: true }, shared: [{ uri: `memory://qr/${encodeURIComponent(LOCKED.raw)}.png`, mimeType: 'image/png' }] },
+    { case: 'no share sheet shares nothing', available: false, expected: { shared: false }, shared: [] },
+  ])('$case', async ({ available, expected, shared }) => {
+    const t = testServices(NOW);
+    t.repos.sharer.isAvailable = async () => available;
+    expect(await t.services.payments.shareQr(LOCKED)).toEqual(expected);
+    expect(t.repos.sharer.shared).toEqual(shared);
+  });
+});
+
+// SPEC.md section 4 step 2: camera, gallery and paste all end in a parsed QR or an error
+describe('PaymentService scan sources', () => {
+  const GOOD = 'upi://pay?pa=tea@okaxis&pn=Tea';
+
+  it.each<{ case: string; text: string; expected: ScanResult }>([
+    { case: 'camera string parses', text: GOOD, expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'camera string that is not UPI', text: 'https://example.com', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'over-limit QR is invalid', text: 'upi://pay?pa=a@b&am=200000', expected: { status: 'invalid', error: 'over_limit' } },
+  ])('scanText: $case', async ({ text, expected }) => {
+    const { services } = testServices(NOW);
+    expect(services.payments.scanText(text)).toEqual(expected);
+  });
+
+  it.each<{ case: string; clipboard: string | null; expected: ScanResult }>([
+    { case: 'UPI link parses', clipboard: GOOD, expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'surrounding whitespace from a copy is trimmed', clipboard: `  ${GOOD}\n`, expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'empty clipboard', clipboard: null, expected: { status: 'empty' } },
+    { case: 'blank clipboard', clipboard: '   ', expected: { status: 'empty' } },
+    { case: 'other text', clipboard: 'hello', expected: { status: 'invalid', error: 'not_upi' } },
+  ])('pasteFromClipboard: $case', async ({ clipboard, expected }) => {
+    const t = testServices(NOW);
+    t.repos.clipboard.text = clipboard;
+    expect(await t.services.payments.pasteFromClipboard()).toEqual(expected);
+  });
+
+  it.each<{ case: string; codes: Record<string, string>; picked: string | null; expected: ScanResult }>([
+    { case: 'picked image with a UPI QR', codes: { 'file://a.png': GOOD }, picked: 'file://a.png', expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'picker cancelled', codes: {}, picked: null, expected: { status: 'cancelled' } },
+    { case: 'image with no QR', codes: {}, picked: 'file://b.png', expected: { status: 'no-qr' } },
+    { case: 'image with a non-UPI QR', codes: { 'file://c.png': 'WIFI:S:home;;' }, picked: 'file://c.png', expected: { status: 'invalid', error: 'not_upi' } },
+  ])('scanImage: $case', async ({ codes, picked, expected }) => {
+    const t = testServices(NOW);
+    const camera = new MemoryCameraRepository('granted', codes);
+    camera.pickImage = async () => picked;
+    t.repos.camera = camera;
+    const { services } = t;
+    expect(await services.payments.scanImage()).toEqual(expected);
+  });
+
+  it.each<{ case: string; state: PermissionState }>([
+    { case: 'granted', state: 'granted' },
+    { case: 'denied', state: 'denied' },
+    { case: 'undetermined', state: 'undetermined' },
+  ])('camera permission passes through: $case', async ({ state }) => {
+    const t = testServices(NOW);
+    t.repos.camera = new MemoryCameraRepository(state);
+    const { services } = t;
+    expect(await services.payments.cameraPermission()).toBe(state);
+    expect(await services.payments.requestCameraPermission()).toBe(state);
+  });
+});

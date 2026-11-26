@@ -1,10 +1,14 @@
 // Wallet detail (SPEC.md F4, design `detail`, `detail-filter`, `detail-range`, `detail-empty`):
 // back and edit circles, the hero card with "Add expense" and the next wallet peeking above it,
 // the pending banner, All / Credit / Debit, the date filter and in-out summary, and the
-// entries card grouped by day, paged on scroll.
+// entries card grouped by day, paged on scroll. A vertical swipe on the hero card switches wallets
+// in place: down brings the peeking next wallet forward, up goes back to the previous one.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { scheduleOnRN } from 'react-native-worklets';
+import { StyleSheet, Text, View } from 'react-native';
+import { FlatList, GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconButton } from '@/components/button';
@@ -20,7 +24,13 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useWalletDetail, type WalletHeaderView } from '@/hooks/use-wallet-detail';
 import { EntryListItem, ListFooter, toListItems } from '@/screens/activity/entry-list';
 import { PendingSlot } from '@/screens/home/pending-slot';
-import { useTheme } from '@/theme';
+import { motion, useTheme } from '@/theme';
+
+/** Drag past this, or flick faster than SWIPE_VELOCITY, to switch wallets. */
+const SWIPE_DISTANCE = 60;
+const SWIPE_VELOCITY = 500;
+/** The card follows the finger at this share of the drag. */
+const DRAG_FOLLOW = 0.5;
 
 export function WalletDetail({ walletId }: { walletId: string }) {
   const { colors, type, spacing, size } = useTheme();
@@ -52,6 +62,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
   };
 
   const title = header.status === 'ready' ? header.view.name : '';
+  const swipe = useWalletSwipe(header.status === 'ready' ? header.view : null);
 
   const top = (
     <View style={{ gap: spacing.cardGap, paddingBottom: spacing.cardGap }}>
@@ -78,7 +89,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
         <>
           {/* The gap above the banner sits inside its collapsing area, so nothing jumps when it unmounts. */}
           <View>
-            <Hero view={header.view} onArchived={() => setToast({ id: Date.now(), text: 'This wallet is archived. Restore it to add expenses.', kind: 'error' })} />
+            <Hero view={header.view} swipe={swipe} onArchived={() => setToast({ id: Date.now(), text: 'This wallet is archived. Restore it to add expenses.', kind: 'error' })} />
             <PendingSlot pending={detail.pending} onCancel={onCancel} topGap={spacing.cardGap} />
           </View>
           <SegmentedControl accessibilityLabel="Direction" options={DIRECTION_OPTIONS} value={filter.direction} onChange={filter.setDirection} testID="detail-direction" />
@@ -109,8 +120,10 @@ export function WalletDetail({ walletId }: { walletId: string }) {
     );
 
   return (
-    <View testID="wallet-detail-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
+    <GestureHandlerRootView testID="wallet-detail-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
       <FlatList
+        // A vertical drag that starts on the hero card switches wallets instead of scrolling.
+        requireToFail={swipe.gesture}
         data={header.status === 'ready' ? items : []}
         keyExtractor={(item) => `${filter.key}|${item.key}`}
         renderItem={({ item }) => (
@@ -134,48 +147,102 @@ export function WalletDetail({ walletId }: { walletId: string }) {
       />
       <DateRangeSheet {...filter.sheet} />
       <Toast toast={toast} onHide={() => setToast(null)} />
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
-function Hero({ view, onArchived }: { view: WalletHeaderView; onArchived: () => void }) {
+/** Opens another wallet in this screen, without a push, so the swipe reads as a card change. */
+function showWallet(id: string) {
+  router.setParams({ id });
+}
+
+/**
+ * The hero card's vertical swipe. The card follows the finger at half the drag and springs back;
+ * past SWIPE_DISTANCE or on a fast flick it switches wallets with a selection haptic. Horizontal
+ * drags fail the gesture so the back swipe and the list keep working.
+ */
+function useWalletSwipe(view: WalletHeaderView | null) {
+  const { reduceMotion } = useTheme();
+  const haptics = useHaptics();
+  const offset = useSharedValue(0);
+  const nextId = view?.next?.id ?? null;
+  const previousId = view?.previousId ?? null;
+
+  const switchTo = (direction: 'next' | 'previous') => {
+    const id = direction === 'next' ? nextId : previousId;
+    if (!id) return;
+    haptics.selection();
+    showWallet(id);
+  };
+
+  const gesture = usePanGesture({
+    enabled: nextId !== null || previousId !== null,
+    activeOffsetY: [-12, 12],
+    failOffsetX: [-16, 16],
+    onUpdate: (event) => {
+      'worklet';
+      offset.set(event.translationY * DRAG_FOLLOW);
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      offset.set(reduceMotion ? withTiming(0, motion.reducedFade) : withSpring(0, motion.spring.snappy));
+      // A cancelled drag (another gesture or the system took the touch) only settles back.
+      if (event.canceled) return;
+      const down = event.translationY > SWIPE_DISTANCE || event.velocityY > SWIPE_VELOCITY;
+      const up = event.translationY < -SWIPE_DISTANCE || event.velocityY < -SWIPE_VELOCITY;
+      if (down) scheduleOnRN(switchTo, 'next');
+      else if (up) scheduleOnRN(switchTo, 'previous');
+    },
+  });
+
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: offset.get() }] }));
+  return { gesture, style };
+}
+
+function Hero({ view, swipe, onArchived }: { view: WalletHeaderView; swipe: ReturnType<typeof useWalletSwipe>; onArchived: () => void }) {
   const haptics = useHaptics();
   const next = view.next;
   return (
-    <WalletHeroCard
-      accent={view.accent}
-      amount={view.amount}
-      spent={view.spent}
-      monthly={view.monthly}
-      progress={view.progress}
-      noLimit={view.noLimit}
-      resetLabel={view.resetLabel}
-      actionLabel="Add expense"
-      onActionPress={() => {
-        if (!view.canAddExpense) {
-          haptics.notify('warning');
-          onArchived();
-          return;
-        }
-        haptics.impact('light');
-        router.push({ pathname: '/expense/new', params: { walletId: view.id } });
-      }}
-      peek={
-        next
-          ? {
-              emoji: next.emoji,
-              name: next.name,
-              accent: next.accent,
-              amountLabel: next.amountLabel,
-              onPress: () => {
-                haptics.selection();
-                router.replace({ pathname: '/wallet/[id]', params: { id: next.id } });
-              },
+    <GestureDetector gesture={swipe.gesture}>
+      {/* No swipe hint for screen readers: TalkBack and VoiceOver keep vertical swipes for
+          themselves, so they reach the next wallet through the peeking layer's button. */}
+      <Animated.View style={swipe.style}>
+        <WalletHeroCard
+          accent={view.accent}
+          amount={view.amount}
+          spent={view.spent}
+          monthly={view.monthly}
+          progress={view.progress}
+          noLimit={view.noLimit}
+          resetLabel={view.resetLabel}
+          actionLabel="Add expense"
+          onActionPress={() => {
+            if (!view.canAddExpense) {
+              haptics.notify('warning');
+              onArchived();
+              return;
             }
-          : undefined
-      }
-      testID="wallet-hero"
-    />
+            haptics.impact('light');
+            router.push({ pathname: '/expense/new', params: { walletId: view.id } });
+          }}
+          peek={
+            next
+              ? {
+                  emoji: next.emoji,
+                  name: next.name,
+                  accent: next.accent,
+                  amountLabel: next.amountLabel,
+                  onPress: () => {
+                    haptics.selection();
+                    showWallet(next.id);
+                  },
+                }
+              : undefined
+          }
+          testID="wallet-hero"
+        />
+      </Animated.View>
+    </GestureDetector>
   );
 }
 

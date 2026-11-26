@@ -118,6 +118,16 @@ export type WalletTileView = {
   status: TileStatus;
 };
 
+/**
+ * The wallets before and after `id` in the active list, for the wallet detail swipe (down is next,
+ * up is previous). Wraps around. Null when there is no other active wallet or `id` is not active.
+ */
+export function walletNeighbours<T extends { id: string }>(active: readonly T[], id: string): { previous: T | null; next: T | null } {
+  const index = active.findIndex((w) => w.id === id);
+  if (active.length < 2 || index < 0) return { previous: null, next: null };
+  return { previous: active[(index - 1 + active.length) % active.length] ?? null, next: active[(index + 1) % active.length] ?? null };
+}
+
 /** Share of the monthly amount still left, 0 to 1. Zero for a wallet with no monthly amount. */
 export function leftShare(wallet: Pick<WalletView, 'hasLimit' | 'available' | 'monthlyAmount'>): number {
   if (!wallet.hasLimit) return 0;

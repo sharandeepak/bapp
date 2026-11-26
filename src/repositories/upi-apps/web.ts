@@ -9,4 +9,8 @@ export class WebUpiAppsRepository implements UpiAppsRepository {
   async open(): Promise<boolean> {
     return false;
   }
+
+  async openPayment(): Promise<boolean> {
+    return false;
+  }
 }

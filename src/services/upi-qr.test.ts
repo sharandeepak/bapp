@@ -1,6 +1,6 @@
 import type { ParsedQr } from '@/types/payments';
 
-import { parseUpiQr, type QrParseResult } from './upi-qr';
+import { parseUpiQr, prefillQuery, type QrParseResult } from './upi-qr';
 
 const qr = (raw: string, fields: Partial<ParsedQr>): QrParseResult => ({
   ok: true,
@@ -53,5 +53,47 @@ describe('parseUpiQr', () => {
     { case: 'missing payee wins over a bad amount', text: 'upi://pay?am=abc', expected: { ok: false, error: 'missing_payee' } },
   ])('$case', ({ text, expected }) => {
     expect(parseUpiQr(text)).toEqual(expected);
+  });
+});
+
+// SPEC.md section 4, "Prefilled": the query handed to the UPI app with the amount filled in
+describe('prefillQuery', () => {
+  it.each<{ case: string; raw: string; amount: number; note: string; expected: string | null }>([
+    { case: 'adds the amount and currency', raw: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall', amount: 20000, note: '', expected: 'pa=tea@okaxis&pn=Tea%20Stall&am=200.00&cu=INR' },
+    { case: 'paise keep two decimals', raw: 'upi://pay?pa=tea@okaxis', amount: 20050, note: '', expected: 'pa=tea@okaxis&am=200.50&cu=INR' },
+    { case: 'smallest amount, 1 paisa', raw: 'upi://pay?pa=tea@okaxis', amount: 1, note: '', expected: 'pa=tea@okaxis&am=0.01&cu=INR' },
+    { case: 'exactly the UPI limit', raw: 'upi://pay?pa=tea@okaxis', amount: 10_000_000, note: '', expected: 'pa=tea@okaxis&am=100000.00&cu=INR' },
+    { case: 'empty am is filled in place', raw: 'upi://pay?pa=tea@okaxis&am=&cu=INR', amount: 5000, note: '', expected: 'pa=tea@okaxis&am=50.00&cu=INR' },
+    { case: 'zero am is filled in place', raw: 'upi://pay?pa=tea@okaxis&am=0.00', amount: 5000, note: '', expected: 'pa=tea@okaxis&am=50.00&cu=INR' },
+    { case: 'upper-case AM is replaced, not doubled', raw: 'upi://pay?pa=tea@okaxis&AM=0', amount: 5000, note: '', expected: 'pa=tea@okaxis&AM=50.00&cu=INR' },
+    { case: 'shop-set amount keeps the signed QR byte for byte', raw: 'upi://pay?pa=shop@ybl&am=250.00&cu=INR&sign=AbC%2B%2F%3D%3D', amount: 25000, note: '', expected: 'pa=shop@ybl&am=250.00&cu=INR&sign=AbC%2B%2F%3D%3D' },
+    { case: 'shop-set amount in another format is kept', raw: 'upi://pay?pa=shop@ybl&am=250', amount: 25000, note: '', expected: 'pa=shop@ybl&am=250&cu=INR' },
+    { case: 'existing currency is kept', raw: 'upi://pay?pa=tea@okaxis&CU=INR', amount: 100, note: '', expected: 'pa=tea@okaxis&CU=INR&am=1.00' },
+    { case: 'note is added, encoded', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: 'Chai & bun', expected: 'pa=tea@okaxis&am=1.00&cu=INR&tn=Chai%20%26%20bun' },
+    { case: 'blank note is left out', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: '   ', expected: 'pa=tea@okaxis&am=1.00&cu=INR' },
+    { case: "the shop's own note wins over ours", raw: 'upi://pay?pa=tea@okaxis&tn=Order%2042', amount: 100, note: 'Lunch', expected: 'pa=tea@okaxis&tn=Order%2042&am=1.00&cu=INR' },
+    { case: 'a pair without = is kept as written', raw: 'upi://pay?pa=tea@okaxis&mode', amount: 100, note: '', expected: 'pa=tea@okaxis&mode&am=1.00&cu=INR' },
+    { case: 'empty pairs are dropped', raw: 'upi://pay?pa=tea@okaxis&&pn=Tea&', amount: 100, note: '', expected: 'pa=tea@okaxis&pn=Tea&am=1.00&cu=INR' },
+    { case: 'upper-case scheme', raw: 'UPI://PAY?pa=tea@okaxis', amount: 100, note: '', expected: 'pa=tea@okaxis&am=1.00&cu=INR' },
+    { case: 'not a UPI link', raw: 'https://example.com/pay?pa=tea@okaxis', amount: 100, note: '', expected: null },
+    { case: 'a second am is set too, so the app cannot read another amount', raw: 'upi://pay?pa=tea@okaxis&am=50.00&am=999.00', amount: 5000, note: '', expected: 'pa=tea@okaxis&am=50.00&am=50.00&cu=INR' },
+    { case: 'empty tn is the shop setting none, filled in place', raw: 'upi://pay?pa=tea@okaxis&tn=&am=1.00', amount: 100, note: 'Chai', expected: 'pa=tea@okaxis&tn=Chai&am=1.00&cu=INR' },
+    { case: 'blank tn is the shop setting none', raw: 'upi://pay?pa=tea@okaxis&tn=+', amount: 100, note: 'Chai', expected: 'pa=tea@okaxis&tn=Chai&am=1.00&cu=INR' },
+    { case: 'upper-case TN from the shop wins over ours', raw: 'upi://pay?pa=tea@okaxis&TN=Order', amount: 100, note: 'Chai', expected: 'pa=tea@okaxis&TN=Order&am=1.00&cu=INR' },
+    { case: 'empty cu is filled in place', raw: 'upi://pay?pa=tea@okaxis&cu=', amount: 100, note: '', expected: 'pa=tea@okaxis&cu=INR&am=1.00' },
+    { case: 'note with plus and percent is encoded', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: '50% off + tip', expected: 'pa=tea@okaxis&am=1.00&cu=INR&tn=50%25%20off%20%2B%20tip' },
+    { case: 'note with an emoji is encoded as UTF-8', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: 'Chai ☕', expected: 'pa=tea@okaxis&am=1.00&cu=INR&tn=Chai%20%E2%98%95' },
+    { case: 'note cut mid-emoji drops the broken half instead of throwing', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: 'Tea \uD83D', expected: 'pa=tea@okaxis&am=1.00&cu=INR&tn=Tea' },
+  ])('$case', ({ raw, amount, note, expected }) => {
+    expect(prefillQuery(raw, amount, note)).toBe(expected);
+  });
+
+  it.each<{ case: string; amount: number }>([
+    { case: 'zero', amount: 0 },
+    { case: 'negative', amount: -100 },
+    { case: 'fraction of a paisa', amount: 100.5 },
+    { case: 'not a number', amount: Number.NaN },
+  ])('rejects an amount that is not positive whole paise: $case', ({ amount }) => {
+    expect(() => prefillQuery('upi://pay?pa=tea@okaxis', amount, '')).toThrow('Payment amount must be positive whole paise');
   });
 });

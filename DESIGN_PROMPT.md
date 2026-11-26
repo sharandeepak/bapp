@@ -172,7 +172,7 @@ Use this sample data everywhere:
 
 ### 3. Scan (full-screen sheet over a dark camera view)
 
-Rounded viewfinder with four soft corner brackets. Top: close circle button, torch circle button. Bottom: a white card with two pills, "Pick from gallery" and "Paste UPI link". States to design: searching (corners breathing), detected (corners locked on the QR), "This isn't a UPI QR" (toast), camera not allowed (card with "Allow camera" pill).
+Rounded viewfinder with four soft corner brackets. Top: close circle button, torch circle button. Bottom: a white card with a "Paste or type a UPI link" text field and a round submit button, then a full-width "Pick from gallery" pill. States to design: searching (corners breathing), detected (corners locked on the QR), "This isn't a UPI QR" (toast), camera not allowed (card with "Allow camera" pill).
 
 ### 4. Pay
 

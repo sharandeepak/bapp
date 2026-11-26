@@ -2,7 +2,6 @@
 import { LocalAuthRepository } from '@/repositories/auth/local';
 import { MemoryBankSmsRepository } from '@/repositories/bank-sms/memory';
 import { MemoryCameraRepository } from '@/repositories/camera/memory';
-import { MemoryClipboardRepository } from '@/repositories/clipboard/memory';
 import { MemoryEntriesRepository } from '@/repositories/entries/memory';
 import { MemoryFilesRepository } from '@/repositories/files/memory';
 import { MemoryHapticsRepository } from '@/repositories/haptics/memory';
@@ -34,7 +33,6 @@ export function memoryRepositories() {
     sharer: new MemorySharerRepository(),
     qrImage: new MemoryQrImageRepository(),
     camera: new MemoryCameraRepository(),
-    clipboard: new MemoryClipboardRepository(),
     files: new MemoryFilesRepository(),
     haptics: new MemoryHapticsRepository(),
   };

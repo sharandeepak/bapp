@@ -31,6 +31,8 @@ type Props = {
   keyboardType?: TextInputProps['keyboardType'];
   maxLength?: number;
   editable?: boolean;
+  /** The keyboard's return key. Shows "go" when set. */
+  onSubmitEditing?: () => void;
   testID?: string;
 };
 
@@ -48,6 +50,7 @@ export function TextPillInput({
   keyboardType,
   maxLength,
   editable = true,
+  onSubmitEditing,
   testID,
 }: Props) {
   const { colors, type, radii, size } = useTheme();
@@ -79,6 +82,8 @@ export function TextPillInput({
           keyboardType={keyboardType}
           maxLength={maxLength}
           editable={editable}
+          onSubmitEditing={onSubmitEditing}
+          returnKeyType={onSubmitEditing ? 'go' : undefined}
           testID={testID}
           selectionColor={colors.ink}
           onFocus={() => setFocused(true)}

@@ -4,7 +4,6 @@
 import { LocalAuthRepository } from '@/repositories/auth/local';
 import { createBankSmsRepository } from '@/repositories/bank-sms/create';
 import { createCameraRepository } from '@/repositories/camera/create';
-import { createClipboardRepository } from '@/repositories/clipboard/create';
 import type { AppDb } from '@/repositories/db/client';
 import { createEntriesRepository } from '@/repositories/entries/create';
 import { createFilesRepository } from '@/repositories/files/create';
@@ -34,7 +33,6 @@ export function createRepositories(db: AppDb): Repositories {
     sharer: createSharerRepository(),
     qrImage: createQrImageRepository(),
     camera: createCameraRepository(),
-    clipboard: createClipboardRepository(),
     files: createFilesRepository(),
     haptics: createHapticsRepository(),
   };

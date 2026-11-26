@@ -223,14 +223,18 @@ Scan again is primary because it always works and needs no app choice in a share
 ### Steps
 
 1. Home: tap Scan.
-2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and "Paste UPI link" (paste always shown on web).
+2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a "Paste or type a UPI link" field with a submit button (always shown, including web).
 3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
-4. Tap "Pay ₹200 with GPay". The app:
-   1. creates a pending debit,
-   2. fires a light haptic,
-   3. shows "Scan the shop's QR in GPay" for about 1 second,
-   4. opens GPay.
-5. You scan, enter the PIN, and come back. No question is asked. The SMS matcher marks it paid (section 5).
+4. Pick how to hand off. Both make the same pending debit first.
+   - Prefilled (the main button, "Pay ₹200 with GPay"). The app:
+     1. creates a pending debit,
+     2. fires a light haptic,
+     3. shows "Opening GPay with ₹200 filled in" for about 1 second,
+     4. opens GPay's payment screen with a UPI link built from the scanned QR: every pair kept as written, `am` set to the amount (a signed, shop-set amount goes out unchanged), `cu=INR` added when missing, and the note as `tn` when the shop set none. It tries the app's own link (`tez://upi/pay?`, `phonepe://pay?`, `paytmmp://pay?`, `credpay://upi/pay?`), then the generic `upi://pay?`, which Android may answer with an app picker. If the app refuses both, it opens the app as for Scan again.
+   - Scan again (the "Scan in GPay instead" link). Same steps, but the overlay says "Scan the shop's QR in GPay" and GPay opens on its home screen.
+5. You enter the PIN (Prefilled) or scan and enter the PIN (Scan again), and come back. No question is asked. The SMS matcher marks it paid (section 5).
+
+Some UPI apps limit payments that arrive as links, for example for merchants they have not verified. Scan again always works, so it stays one tap away.
 
 The UPI app name on the button is your preferred app. A small chevron next to it switches app for this payment.
 
@@ -458,7 +462,7 @@ One haptic per action. Never on scroll or on a timer, except the SMS confirm, wh
 
 | Permission | Platform | When asked | If denied |
 |------------|----------|-----------|-----------|
-| Camera | Android, iOS, web | Onboarding, or first tap on Scan | Gallery and paste still work. Scan screen shows "Allow camera" with a link to system settings. |
+| Camera | Android, iOS, web | Onboarding, or first tap on Scan | Gallery and the UPI link field still work. Scan screen shows "Allow camera" with a link to system settings. |
 | Photos | System photo picker, no permission needed | | |
 | `READ_SMS` | Android custom build | Onboarding, or turning on "Read bank SMS" | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
@@ -534,7 +538,7 @@ src/
 | Routing | `expo-router` | Yes | Yes |
 | Database | `expo-sqlite`, `drizzle-orm`, `drizzle-kit` (dev) | Yes | Alpha, or memory fallback |
 | State | `zustand` | Yes | Yes |
-| Camera scan, decode from image | `expo-camera` (`CameraView`, `scanFromURLAsync`) | Yes | Check at scaffold, paste fallback |
+| Camera scan, decode from image | `expo-camera` (`CameraView`, `scanFromURLAsync`) | Yes | Check at scaffold, UPI link field fallback |
 | Pick image | `expo-image-picker` | Yes | Yes |
 | QR render and capture | `react-native-qrcode-svg`, `react-native-svg`, `react-native-view-shot` | Yes | Yes |
 | Share, files | `expo-sharing`, `expo-file-system` | Yes | Partial |
@@ -565,7 +569,7 @@ src/
 |-------|-------|-----------|
 | P0 | Scaffold Expo, TypeScript strict, Expo Router. Theme, motion and haptics tokens. Drizzle schema and first migration. Repos (SQLite and memory). Domain modules with unit tests: money, ledger, cycle, upiQr, categories, sms parse, sms match. | Web shows a themed empty Home. Domain tests pass. |
 | P1 | Onboarding, Home, Wallet detail with filters, Add expense, Edit wallet, Entry detail. | Create wallets, see the first credit, add expenses, filter entries by direction and date. |
-| P2 | Scan (camera, gallery, paste), Pay, not-enough sheet, launch UPI app, share QR, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: paste a UPI link, pay, simulate an SMS, see it confirm with a toast. |
+| P2 | Scan (camera, gallery, UPI link field), Pay, not-enough sheet, launch UPI app, share QR, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: enter a UPI link, pay, simulate an SMS, see it confirm with a toast. |
 | P3 | Settings, export, reset, archive and restore. | All settings rows work. |
 | P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
 | Later | Supabase sync, widgets, analytics, quarterly and half-yearly periods, iOS. | |

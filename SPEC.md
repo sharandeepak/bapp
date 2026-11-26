@@ -1,0 +1,576 @@
+# Wallets MVP spec
+
+A personal budget app that splits your UPI spending into category wallets (for example Food ₹1,000 and Entertainment ₹500 a month). You scan a merchant QR in this app first. The app picks the wallet, holds the amount, and opens your UPI app. When the bank's debit SMS arrives, the app marks the payment as paid on its own.
+
+The app holds no real money. It is a ledger of budget numbers. Your money stays in your bank.
+
+Status: ready to build. Visual design comes later from your inspiration; this spec fixes flow, data, screens, settings, theming, motion, haptics and permissions.
+
+## 1. Decisions
+
+### Settled
+
+| # | Decision |
+|---|----------|
+| D1 | Build with Expo (React Native, TypeScript). Android first. iOS later. |
+| D2 | No Android Studio. Develop in Cursor and preview with `npx expo start --web` in a browser. Real-phone builds come from Expo's cloud build (EAS). |
+| D3 | No device testing of UPI hand-off for now. |
+| D4 | No "pay with prefilled amount" link to UPI apps. NPCI blocks this for personal UPI IDs and small unverified shops. |
+| D5 | Primary hand-off: open your UPI app and scan the shop's QR there. Secondary: share the QR image. See section 4. |
+| D6 | No "Did you pay?" question. A matching bank SMS confirms the payment. With no match after 30 minutes, the payment is confirmed anyway and tagged "Not verified". See section 5. |
+| D7 | SMS reading is in phase 1. |
+| D8 | Local SQL database: `expo-sqlite` with Drizzle ORM. Schema is designed to move to Supabase (Postgres) later. See section 3. |
+| D9 | Monthly allowances only. Quarterly and half-yearly periods come later; the data model allows them. |
+| D10 | Widgets and analytics are out of the MVP. |
+| D11 | The app should feel like a polished iOS app: soft spring transitions, small animations, haptics on key actions. See section 9. |
+| D12 | Wallet detail lists that wallet's entries, filterable by money in or out and by date range. |
+
+### Assumed defaults (you did not answer these; change any before we build)
+
+| # | Default |
+|---|---------|
+| A1 | For you only. Installed as an APK, no Play Store release. |
+| A2 | Virtual ledger. A "hold" is a pending debit, not money moved. |
+| A3 | No login, no backend in the MVP. JSON export in settings. |
+| A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
+| A5 | Wallet is suggested from the QR's merchant category code only when the code is known. You can change it. The app remembers your pick per merchant UPI ID. |
+| A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. |
+| A7 | Every wallet is credited on the 1st of each month. The first month gets the full amount at the end of onboarding. |
+| A8 | Each wallet has its own "Unused money" setting: expire (default) or carry over. |
+| A9 | A negative balance always carries into next month, in both modes. |
+| A10 | Manual "Add expense" on each wallet for cash, card, or payments the SMS reader missed. |
+| A11 | Bank debit SMS that match no payment show in a "To review" list, where you assign them to a wallet or ignore them. |
+| A12 | Changing a wallet's monthly amount takes effect from the next month's credit. |
+
+## 2. Domain model
+
+All amounts are integers in paise (₹1 = 100). Display uses Indian grouping (`₹1,00,000`). Stored times are ISO 8601 in UTC. Periods use the device's local time zone.
+
+```ts
+type Paise = number; // integer
+
+type Wallet = {
+  id: string;                  // UUID
+  name: string;
+  icon: string;                // emoji for now
+  colorKey: WalletColorKey;
+  categoryTag: CategoryTag | null;
+  monthlyAmount: Paise;        // 0 for "Other"
+  unusedMoney: 'expire' | 'carry';
+  period: 'monthly';           // later: 'quarterly' | 'half_yearly'
+  isSystem: boolean;           // true only for "Other"
+  sortOrder: number;
+  archivedAt: string | null;
+};
+
+type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping';
+
+type EntryKind = 'credit' | 'expire' | 'debit' | 'adjust';
+type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
+type Verification = 'sms' | 'auto' | 'manual';
+// sms: matched a bank SMS. auto: no SMS within 30 min, confirmed anyway. manual: added by hand.
+
+type Entry = {
+  id: string;
+  walletId: string;
+  kind: EntryKind;
+  status: EntryStatus;
+  amount: Paise;               // positive, except 'adjust' which is signed
+  periodKey: string;           // "2026-12"
+  occurredAt: string;          // when the spend happened (manual entries can be earlier)
+  resolvedAt: string | null;
+  source: 'cycle' | 'qr' | 'manual' | 'sms';
+  verification: Verification | null;
+  merchantUpiId: string | null;
+  merchantName: string | null;
+  merchantMcc: string | null;
+  upiRef: string | null;       // from the bank SMS
+  smsId: string | null;
+  note: string | null;
+  overspend: boolean;
+};
+```
+
+### Balance rules
+
+- `available = credits - expires - debits(pending + confirmed) + adjusts`
+- Cancelled debits do not count.
+- A pending debit already reduces `available`, so two quick payments cannot both use the same money.
+- "Spent this month" = pending + confirmed debits in the current period.
+
+### Monthly cycle
+
+A pure function `runCycle(state, now)` runs when the app starts and each time it returns to the foreground. No background jobs.
+
+1. Work out the current `periodKey` from `now`.
+2. For each period after `lastCycleKey` up to the current one, in order, for each active wallet:
+   1. If `unusedMoney` is `expire` and the balance is above zero, add an `expire` entry for that balance.
+   2. Add a `credit` of `monthlyAmount`.
+3. Save `lastCycleKey`.
+
+It is idempotent. A unique index stops a second credit or expire for the same wallet and period (section 3). Skipped months are caught up in order. A negative balance is never expired.
+
+## 3. Database
+
+### Choice: `expo-sqlite` + Drizzle ORM
+
+- `expo-sqlite` is a real SQLite database on the phone. It runs in Expo Go and in custom builds.
+- Drizzle gives typed tables in TypeScript, typed queries, and SQL migration files generated by `drizzle-kit`. The app runs pending migrations at start (`useMigrations`).
+- Filters like "debits in Food between 1 and 15 Nov" are one indexed query. A JSON file would need loading everything into memory and rewriting the whole file on each save.
+
+Web preview: `expo-sqlite` on web is in alpha. It needs the `.wasm` asset added to Metro and two response headers (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: credentialless`). If that causes trouble during development, the web build swaps in an in-memory repository and data resets on refresh. The phone build is not affected.
+
+### Rules that keep a later Supabase move simple
+
+- Primary keys are UUID strings made on the device. No auto-increment IDs.
+- Money is an integer column (paise). Postgres type `bigint`.
+- Times are ISO 8601 UTC strings. Postgres type `timestamptz`.
+- Enums are text columns with a `CHECK`. No SQLite-only types.
+- Every table has `created_at`, `updated_at` and `deleted_at` (soft delete). A later sync pushes rows where `updated_at` is newer than the last sync.
+- Screens and domain code never import Drizzle. They call repository interfaces. Moving to Supabase means a new repository implementation and adding `user_id` with row-level security on the server.
+
+### Tables
+
+```
+wallets
+  id              text pk
+  name            text not null
+  icon            text not null
+  color_key       text not null
+  category_tag    text null        check in (food, groceries, entertainment, travel, shopping)
+  monthly_amount  integer not null check >= 0
+  unused_money    text not null    check in (expire, carry)
+  period          text not null    default 'monthly'
+  is_system       integer not null default 0
+  sort_order      integer not null
+  archived_at     text null
+  created_at, updated_at, deleted_at
+
+entries
+  id               text pk
+  wallet_id        text not null fk -> wallets.id
+  kind             text not null   check in (credit, expire, debit, adjust)
+  status           text not null   check in (pending, confirmed, cancelled)
+  amount           integer not null
+  period_key       text not null
+  occurred_at      text not null
+  resolved_at      text null
+  source           text not null   check in (cycle, qr, manual, sms)
+  verification     text null       check in (sms, auto, manual)
+  merchant_upi_id  text null
+  merchant_name    text null
+  merchant_mcc     text null
+  upi_ref          text null
+  sms_id           text null
+  note             text null
+  overspend        integer not null default 0
+  created_at, updated_at, deleted_at
+
+  index (wallet_id, occurred_at desc)       -- wallet detail list and filters
+  index (status, created_at)                -- pending holds for SMS matching
+  unique (wallet_id, kind, period_key) where kind in ('credit', 'expire')   -- cycle idempotency
+  unique (upi_ref) where upi_ref is not null                                -- one SMS, one entry
+
+merchant_memory
+  upi_id      text pk
+  wallet_id   text not null fk -> wallets.id
+  last_name   text not null
+  created_at, updated_at, deleted_at
+
+bank_sms
+  id              text pk          -- Android SMS id
+  received_at     text not null
+  sender          text not null
+  amount          integer not null
+  payee_upi_id    text null
+  payee_name      text null
+  upi_ref         text null
+  status          text not null    check in (matched, unassigned, assigned, ignored)
+  entry_id        text null fk -> entries.id
+  created_at, updated_at, deleted_at
+  -- Only parsed fields are stored. The SMS body is never saved.
+
+settings
+  key         text pk
+  value       text not null        -- JSON
+  updated_at  text not null
+```
+
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`.
+
+### Wallet entries query
+
+`listEntries({ walletId, direction, from, to, limit, cursor })`
+
+- `direction`: `all`, `in` (credit and positive adjust), `out` (debit, expire, negative adjust).
+- `from`, `to`: dates, inclusive, compared on `occurred_at`.
+- Cancelled debits are included and shown struck through.
+- Paged by `occurred_at` with a cursor, 50 rows a page.
+
+## 4. Paying a merchant (fewest steps)
+
+### Share vs scan again
+
+| | Scan again in UPI app (primary) | Share QR image (secondary) |
+|---|---|---|
+| Steps after our Pay button | UPI app opens, tap its scan button, point camera, enter amount, PIN | Pick the UPI app in the share sheet, the app reads the image, enter amount, PIN |
+| Works for every QR | Yes. It is the normal way people pay. | Not sure. Depends on each UPI app accepting a shared image as a payment QR. |
+| Limits | Normal UPI limits | NPCI caps "Share & Pay" at ₹2,000 for unverified merchants |
+| Opens the right app directly | Yes, we launch the chosen app | No. Expo cannot target one app in the share sheet, so you pick it each time. |
+
+Scan again is primary because it always works and needs no app choice in a share sheet. Share is a link under the main button.
+
+### Steps
+
+1. Home: tap Scan.
+2. Scan: the camera reads the QR. Also "Pick from gallery" and "Paste UPI link" (paste always shown on web).
+3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
+4. Tap "Pay ₹200 with GPay". The app:
+   1. creates a pending debit,
+   2. fires a light haptic,
+   3. shows "Scan the shop's QR in GPay" for about 1 second,
+   4. opens GPay.
+5. You scan, enter the PIN, and come back. No question is asked. The SMS matcher marks it paid (section 5).
+
+The UPI app name on the button is your preferred app. A small chevron next to it switches app for this payment.
+
+## 5. SMS auto-confirm
+
+### When it runs
+
+- When the app opens or returns to the foreground.
+- While the app is open and any payment is pending: every 5 seconds for up to 2 minutes, because the SMS often lands a few seconds after you return.
+- It reads SMS received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed). The first run after onboarding reads from `onboardedAt`.
+
+### Parsing
+
+`parseBankSms(sender, body, receivedAt)` returns a debit record or `null`.
+
+- The sender must look like a bank sender ID (for example `AX-HDFCBK`, `JD-ICICIT-S`). Personal numbers are skipped.
+- The body must say it is a debit ("debited", "sent", "paid", "Dr") and mention UPI.
+- It extracts amount (`Rs`, `Rs.`, `INR`, `₹`), payee UPI ID if present, payee name if present, and the UPI reference number (12 digits).
+- Parsing is pure and tested against sample SMS. Send your own bank's debit SMS with the account digits masked, and I'll add them as test cases.
+
+### Matching a pending payment
+
+A debit SMS matches a pending debit when all of these hold:
+
+1. The amount is exactly equal.
+2. The SMS arrived between 1 minute before and 30 minutes after the payment was started.
+3. If the SMS has a payee UPI ID, it equals the scanned UPI ID (case-insensitive). If the SMS has none, amount and time are enough.
+4. The SMS's UPI reference is not already used by another entry.
+
+If several pending payments match one SMS, the oldest pending payment wins. Each SMS confirms at most one payment.
+
+Bank SMS do not carry the merchant category code. The UPI ID is the strongest merchant check available, and many banks include it.
+
+### Outcomes
+
+| Case | Result |
+|------|--------|
+| SMS matches | Debit becomes `confirmed`, `verification: sms`, UPI reference saved. Toast "₹200 paid from Food. ₹440 left." Success haptic. |
+| No match within 30 minutes | Debit becomes `confirmed`, `verification: auto`, tagged "Not verified". No toast. |
+| Payment failed in the UPI app | No SMS comes. You tap Cancel on the pending banner, or later on the entry. Money returns to the wallet. |
+| Debit SMS with no pending payment | Saved as `unassigned` and shown in To review. |
+
+The "Not verified" fallback exists because some banks skip SMS for small UPI payments. For example, HDFC Bank stopped SMS alerts for UPI debits under ₹100 in 2024. Counting the spend when unsure keeps the budget on the safe side.
+
+### Pending banner
+
+While a payment is pending, Home and the wallet show a slim banner: "Waiting for bank SMS. ₹200 to Sharma Tea Stall." with a Cancel button. The banner goes away when the payment is confirmed.
+
+### Where it works
+
+| Build | SMS |
+|-------|-----|
+| Android custom build (EAS) | Real SMS through `react-native-get-sms-android` |
+| Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. |
+
+## 6. QR parsing and wallet suggestion
+
+`parseUpiQr(text): ParsedQr | ParseError`
+
+- Accept only `upi://pay?...` (case-insensitive scheme). Anything else returns `not_upi`.
+- Required: `pa` (UPI ID). Missing returns `missing_payee`.
+- Read `pa`, `pn` (URL-decoded), `mc`, `am`, `tn`, `tr`.
+- Keep the original string byte for byte for the share path. Rebuilding it can break a signed QR.
+- If `am` is present, prefill and lock the amount.
+- Above ₹1,00,000 shows "Amount above UPI limit" and blocks.
+
+Suggestion order:
+
+1. Merchant memory for this UPI ID (skipped if that wallet is archived).
+2. Category code to tag, then to the wallet with that tag.
+3. No suggestion. "Other" is selected.
+
+Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant code that hides the real category).
+
+| Tag | Codes |
+|-----|-------|
+| food | 5812, 5813, 5814 |
+| groceries | 5411, 5422, 5441, 5451, 5462, 5499 |
+| entertainment | 7832, 7841, 7922, 7929, 7991, 7996, 7999, 5815, 5816, 5817, 5818 |
+| travel | 4111, 4121, 4131, 5541, 5542, 4582, 3000 to 3299 |
+| shopping | 5311, 5651, 5691, 5732, 5999 |
+
+## 7. Flows
+
+### F1. Onboarding (first launch only)
+
+1. Welcome: what the app does, and that it holds no money.
+2. Create wallets: Food ₹1,000 and Entertainment ₹500 pre-filled. Each row: name, icon, colour, monthly amount, tag, expire or carry. "Other" shown and locked. At least one wallet besides "Other".
+3. Your UPI apps: pick from GPay, PhonePe, Paytm, CRED, BHIM and order them. The first is the preferred app.
+4. Permissions: camera, then SMS (Android custom build only) with a clear reason: "We read only bank debit SMS to mark payments as paid. Nothing leaves your phone." "Not now" is allowed for both.
+5. Done: run the first cycle, success haptic, go to Home.
+
+### F2. Pay
+
+As in section 4. The not-enough sheet appears between tapping Pay and opening the UPI app: "Not enough in Food. You're ₹160 short." Cancel or Pay anyway.
+
+### F3. To review (tab)
+
+- Unassigned bank debits: amount, payee, time, with "Assign to wallet" (opens a wallet picker, creates a confirmed debit with `verification: sms`) and "Ignore".
+- Badge with the count.
+- Empty state: "Nothing to review."
+
+### F4. Wallet detail
+
+- Header: name, icon, available balance, "₹360 of ₹1,000 spent this month", progress bar. Negative balance in the danger colour.
+- Pending banner if any payment from this wallet is pending.
+- Buttons: Add expense, Edit.
+- Filter bar:
+  - Direction: All, Money in, Money out.
+  - Date range: This month (default), Last month, Last 3 months, Custom (date range picker).
+- Summary for the filtered range: total in, total out.
+- Entries grouped by day, newest first. Each row: merchant or note, time, signed amount, tags for Pending, Not verified, Cancelled, Overspend.
+- Paged list, loads more on scroll.
+- Empty state for the filter: "No entries in this range."
+
+### F5. Entry detail
+
+Amount, merchant and UPI ID, wallet, time, status, verification, UPI reference.
+
+- Pending: Cancel.
+- Confirmed debit: "Move to another wallet", "Mark as refunded" (sets `cancelled`).
+- Manual entry: Delete, with confirm (soft delete).
+
+### F6. Add expense
+
+Amount, wallet (preselected from a wallet screen), note, date (today by default, any day in the current month). Saves a confirmed debit with `verification: manual`. Same not-enough sheet as F2.
+
+### F7. Edit wallet
+
+Same fields as onboarding. A changed monthly amount shows "Applies from 1 Jan". Archive (not for "Other") hides the wallet and stops credits. History stays.
+
+## 8. Screens and routes
+
+Expo Router file routes.
+
+| Route | Screen |
+|-------|--------|
+| `/onboarding/welcome` | Welcome |
+| `/onboarding/wallets` | Create wallets |
+| `/onboarding/upi-apps` | Pick and order UPI apps |
+| `/onboarding/permissions` | Camera and SMS |
+| `/(tabs)/index` | Home: total left, pending banner, wallet cards, Scan button, recent entries |
+| `/(tabs)/review` | To review |
+| `/(tabs)/settings` | Settings |
+| `/scan` | Scan (modal) |
+| `/pay` | Pay |
+| `/wallet/[id]` | Wallet detail with filters |
+| `/wallet/[id]/edit`, `/wallet/new` | Edit or create wallet |
+| `/entry/[id]` | Entry detail |
+| `/expense/new` | Add expense (modal) |
+
+Root layout: run migrations, then redirect to onboarding if `onboardedAt` is empty. Run `runCycle` and the SMS scan on start and on foreground.
+
+Every screen handles loading, empty and error (database error: message plus retry).
+
+### Settings
+
+| Section | Item | Behaviour |
+|---------|------|-----------|
+| Appearance | Theme | System (default), Light, Dark |
+| Appearance | Haptics | On (default) or off |
+| Wallets | Manage wallets | Reorder, add, edit, archive, restore |
+| Payments | UPI apps | Select, reorder, set preferred |
+| Payments | Read bank SMS | On or off. Shows permission state. Android custom build only. |
+| Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
+| Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
+| Data | Export | All tables as JSON, opens the share sheet |
+| Data | Reset app | Two-step confirm. Deletes the database and returns to onboarding. |
+| About | Version, "This app holds no money" | |
+
+## 9. Theming, motion and haptics
+
+### Theming (light and dark)
+
+- `ThemeProvider` reads the setting and the system scheme and exposes `useTheme()`.
+- Components never use raw colours.
+- Token names and starting values come from DESIGN_PROMPT.md ("Design language"). Final values come from the Claude Design output.
+- Tokens: `canvas`, `card`, `cardAlt`, `ink`, `onInk`, `text`, `textMuted`, `hairline`, `success`, `warning`, `danger`, and `wallet.{lavender, apricot, teal, lime, coral, sky, rose, sand}` with light and dark values.
+- Font: Poppins through `@expo-google-fonts/poppins` (Regular 400, Medium 500, SemiBold 600).
+- Spacing on a 4 pt grid: gutter 20, card padding 20, card gap 12, section gap 24. Radius: hero 28, card 24, tile 20, sheet 32, pill 999.
+
+### Motion
+
+All motion uses `react-native-reanimated`. Values live in `ui/theme/motion.ts`.
+
+| Token | Value | Use |
+|-------|-------|-----|
+| `duration.micro` | 120 ms | Press, chip, toggle |
+| `duration.standard` | 240 ms | Fades, colour, number count-up |
+| `duration.emphasis` | 360 ms | Checkmark, progress fill |
+| `spring.soft` | damping 18, stiffness 180 | Sheets, cards entering |
+| `spring.snappy` | damping 22, stiffness 320 | Press scale, chips |
+| `easing.standard` | cubic-bezier(0.2, 0, 0, 1) | Timed animations |
+
+- Screen push: iOS-style slide from the right (`animation: 'ios_from_right'`), back swipe on.
+- Scan and Add expense: slide up as sheets, swipe down to close.
+- Bottom sheets: spring up over a fading, blurred scrim. Drag to dismiss.
+- Press feedback: tappable cards and buttons scale to 0.97 with `spring.snappy`.
+- Balances count to the new value. Progress bars fill smoothly.
+- Lists: rows fade and rise 8 px, staggered 30 ms, at most 8 rows. New entries slide in at the top.
+- Filter change: list crossfades.
+- Scan: viewfinder corners pulse while searching and snap to the QR on detection.
+- SMS confirmed: pending banner collapses, balance counts down, toast slides in from the top for 2.5 s.
+- Theme change: crossfade.
+- Reduce motion on: slides, scales and springs become short crossfades. Count-ups jump.
+
+### Haptics
+
+Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Turned off by the Settings toggle.
+
+| Moment | Haptic |
+|--------|--------|
+| Chip, toggle, segmented control, filter, tab change, reorder step, keypad key | `selection` |
+| Primary button, Scan button, sheet snaps open | `impact light` |
+| QR detected, long-press to reorder | `impact medium` |
+| Payment confirmed by SMS, wallet created, onboarding done, export done | `notification success` |
+| Not enough balance sheet, "Pay anyway" | `notification warning` |
+| Invalid QR, database error | `notification error` |
+| Reset app, archive wallet | `impact heavy` |
+
+One haptic per action. Never on scroll or on a timer, except the SMS confirm, which happens without a tap. Fire it with the visual change.
+
+## 10. Permissions
+
+| Permission | Platform | When asked | If denied |
+|------------|----------|-----------|-----------|
+| Camera | Android, iOS, web | Onboarding, or first tap on Scan | Gallery and paste still work. Scan screen shows "Allow camera" with a link to system settings. |
+| Photos | System photo picker, no permission needed | | |
+| `READ_SMS` | Android custom build | Onboarding, or turning on "Read bank SMS" | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
+| Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
+| Notifications | Not used in MVP | | |
+
+Android may show a Play Protect warning when you install an APK that reads SMS. You accept it once.
+
+UPI app identifiers (to verify on a device):
+
+| App | Android package | URL scheme |
+|-----|-----------------|-----------|
+| GPay | `com.google.android.apps.nbu.paisa.user` | `tez://` |
+| PhonePe | `com.phonepe.app` | `phonepe://` |
+| Paytm | `net.one97.paytm` | `paytmmp://` |
+| CRED | `com.dreamplug.androidapp` | `credpay://` |
+| BHIM | `in.org.npci.upiapp` | `bhim://` |
+
+## 11. Architecture
+
+Business logic is plain TypeScript with no React, Expo or Drizzle imports, so it runs in unit tests and on web unchanged. Phone features and storage sit behind small interfaces.
+
+```
+app/                         Expo Router routes. Thin: read params, render a feature screen.
+drizzle/                     Generated SQL migrations
+src/
+  domain/                    Pure TS
+    money.ts                 paise helpers, formatINR, parseAmountInput
+    ledger.ts                balance, spentInPeriod, createHold, confirm, cancel
+    cycle.ts                 periodKey, runCycle
+    upiQr.ts                 parseUpiQr
+    categories.ts            code-to-tag table, suggestWallet
+    sms/parse.ts             parseBankSms
+    sms/match.ts             matchSmsToHolds, autoConfirmExpired
+  data/
+    schema.ts                Drizzle tables (section 3)
+    db.ts                    open database, run migrations
+    repos/                   interfaces: WalletRepo, EntryRepo, MerchantRepo, BankSmsRepo, SettingsRepo
+    sqlite/                  Drizzle implementations
+    memory/                  in-memory implementations for tests and web fallback
+  platform/                  Each folder: index.ts (interface), *.native.ts, *.web.ts
+    scanner/                 camera view, decodeFromImage(uri)
+    upiLauncher/             isInstalled(app), open(app)
+    sharer/                  shareImage(uri), shareFile(uri)
+    qrImage/                 renderQrToFile(text)
+    sms/                     readSince(time); fake reader with simulate() on web
+    haptics/                 selection(), impact(level), notify(kind)
+    clock/                   now(); fake clock in tests
+  services/                  Use cases that tie domain + repos + platform
+    payments.ts              startPayment, cancelPayment
+    smsSync.ts               scanAndMatch (runs on foreground and the 5 s poll)
+    cycleSync.ts             runCycle and save
+  store/                     Zustand: UI state and cached reads, calls services
+  ui/                        Reusable, presentational. Props in, callbacks out.
+    theme/                   tokens, motion, ThemeProvider, useTheme
+    Button, IconButton, Chip, SegmentedControl, Toggle, AmountInput, AmountText,
+    ProgressBar, Card, WalletCard, EntryRow, ListSection, FilterBar, DateRangePicker,
+    PendingBanner, Sheet, Toast, EmptyState, ErrorState, WalletForm, PressableScale
+  features/                  Screens composed from ui/ + store
+    onboarding/ home/ scan/ pay/ wallet/ entry/ review/ settings/ expense/
+```
+
+### Rules
+
+- `ui/` components never read the store or call platform code.
+- `features/` screens connect the store to `ui/`.
+- Domain functions take state and time as parameters. No `Date.now()` inside.
+- Platform code only through `src/platform/*/index.ts`. Storage only through `src/data/repos`.
+
+### Libraries
+
+| Need | Library | Expo Go | Web |
+|------|---------|---------|-----|
+| Routing | `expo-router` | Yes | Yes |
+| Database | `expo-sqlite`, `drizzle-orm`, `drizzle-kit` (dev) | Yes | Alpha, or memory fallback |
+| State | `zustand` | Yes | Yes |
+| Camera scan, decode from image | `expo-camera` (`CameraView`, `scanFromURLAsync`) | Yes | Check at scaffold, paste fallback |
+| Pick image | `expo-image-picker` | Yes | Yes |
+| QR render and capture | `react-native-qrcode-svg`, `react-native-svg`, `react-native-view-shot` | Yes | Yes |
+| Share, files | `expo-sharing`, `expo-file-system` | Yes | Partial |
+| Open UPI app | `expo-intent-launcher`, `Linking` | Yes | Message only |
+| SMS | `react-native-get-sms-android` | No | No |
+| IDs | `expo-crypto` `randomUUID` | Yes | Yes |
+| Animation | `react-native-reanimated` | Yes | Yes |
+| Gestures, sheets | `react-native-gesture-handler`, `@gorhom/bottom-sheet` | Yes | Yes |
+| Haptics | `expo-haptics` | Yes | No-op |
+| Blur | `expo-blur` | Yes | Partial |
+| Date picker | `react-native-ui-datepicker` | Yes | Yes |
+| Tests | `jest-expo`, `@testing-library/react-native` | | |
+
+## 12. Edge cases
+
+- Two pending payments with the same amount and no UPI ID in the SMS: the oldest is confirmed first. The second waits for its own SMS.
+- App closed during payment: the pending debit stays. The next open runs the SMS scan and the 30-minute auto-confirm.
+- SMS arrives after the payment was auto-confirmed: if it fits rules 1 to 4 for that entry, the entry's verification upgrades to `sms`. Otherwise it goes to To review.
+- Same SMS read twice: skipped by `bank_sms.id` and the unique `upi_ref`.
+- Clock moved backwards: `runCycle` never removes entries.
+- Wallet archived with merchant memory: suggestion skipped.
+- Manual expense dated last month: not allowed in MVP.
+- Database write fails: show an error banner with retry. Never drop an entry silently.
+
+## 13. Build order
+
+| Phase | Scope | Done when |
+|-------|-------|-----------|
+| P0 | Scaffold Expo, TypeScript strict, Expo Router. Theme, motion and haptics tokens. Drizzle schema and first migration. Repos (SQLite and memory). Domain modules with unit tests: money, ledger, cycle, upiQr, categories, sms parse, sms match. | Web shows a themed empty Home. Domain tests pass. |
+| P1 | Onboarding, Home, Wallet detail with filters, Add expense, Edit wallet, Entry detail. | Create wallets, see the first credit, add expenses, filter entries by direction and date. |
+| P2 | Scan (camera, gallery, paste), Pay, not-enough sheet, launch UPI app, share QR, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: paste a UPI link, pay, simulate an SMS, see it confirm with a toast. |
+| P3 | Settings, export, reset, archive and restore. | All settings rows work. |
+| P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
+| Later | Supabase sync, widgets, analytics, quarterly and half-yearly periods, iOS. | |
+
+## 14. Open questions
+
+1. Confirm or change assumed defaults A1 to A12.
+2. Send 3 or 4 of your bank's UPI debit SMS (account digits masked) for parser tests.
+3. P4 needs Expo's cloud build (EAS). That needs a free Expo account that you create, and an Android phone.

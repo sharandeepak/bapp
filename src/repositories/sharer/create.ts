@@ -1,7 +1,6 @@
 import type { SharerRepository } from './index';
-import { MemorySharerRepository } from './memory';
+import { NativeSharerRepository } from './native';
 
-/** The app's share sheet. PR4 swaps in the device version. */
 export function createSharerRepository(): SharerRepository {
-  return new MemorySharerRepository();
+  return new NativeSharerRepository();
 }

@@ -1,7 +1,6 @@
 import type { QrImageRepository } from './index';
-import { MemoryQrImageRepository } from './memory';
+import { NativeQrImageRepository } from './native';
 
-/** The app's QR renderer. PR4 swaps in the device version. */
 export function createQrImageRepository(): QrImageRepository {
-  return new MemoryQrImageRepository();
+  return new NativeQrImageRepository();
 }

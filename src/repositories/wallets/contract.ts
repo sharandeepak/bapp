@@ -1,4 +1,4 @@
-// Shared case tables for every WalletsRepository. PR3's sqlite.test.ts must run them too.
+// Shared case tables for every WalletsRepository. memory.test.ts and sqlite.test.ts both run them.
 import type { Wallet } from '@/types/ledger';
 
 import type { WalletsRepository } from './index';
@@ -60,6 +60,40 @@ export function describeWalletsContract(name: string, make: () => Promise<Wallet
       await repo.insert(wallet('b'), NOW);
       await repo.insert(wallet('a'), NOW);
       expect((await repo.list()).map((w) => w.id)).toEqual(['a', 'b']);
+    });
+
+    it.each<{ case: string; ids: string[]; expected: string[] }>([
+      { case: 'insertMany adds every wallet', ids: ['a', 'b'], expected: ['a', 'b', 'food', 'fun', 'other'] },
+      { case: 'insertMany with an empty list adds nothing', ids: [], expected: ['food', 'fun', 'other'] },
+    ])('$case', async ({ ids, expected }) => {
+      const repo = await seeded();
+      await repo.insertMany(ids.map((id) => wallet(id, { sortOrder: 0 })), NOW);
+      expect((await repo.list()).map((w) => w.id)).toEqual(expected);
+    });
+
+    it.each<{ case: string; ids: string[] }>([
+      { case: 'insertMany with a used id throws and writes nothing', ids: ['a', 'food'] },
+      { case: 'insertMany with the same id twice throws and writes nothing', ids: ['a', 'a'] },
+    ])('$case', async ({ ids }) => {
+      const repo = await seeded();
+      await expect(repo.insertMany(ids.map((id) => wallet(id)), NOW)).rejects.toThrow();
+      expect(await repo.get('a')).toBeNull();
+    });
+
+    it.each<{ case: string; ids: string[]; expected: string[] }>([
+      { case: 'setOrder sorts by position in the list', ids: ['other', 'fun', 'food'], expected: ['other', 'fun', 'food'] },
+      { case: 'setOrder with an empty list changes nothing', ids: [], expected: ['food', 'fun', 'other'] },
+      { case: 'setOrder can move an archived wallet', ids: ['old'], expected: ['food', 'fun', 'other'] },
+    ])('$case', async ({ ids, expected }) => {
+      const repo = await seeded();
+      await repo.setOrder(ids, NOW);
+      expect((await repo.list()).map((w) => w.id)).toEqual(expected);
+    });
+
+    it('setOrder with a missing id throws and writes nothing', async () => {
+      const repo = await seeded();
+      await expect(repo.setOrder(['fun', 'nope', 'food'], NOW)).rejects.toThrow();
+      expect((await repo.list()).map((w) => w.id)).toEqual(['food', 'fun', 'other']);
     });
 
     it('archive and restore through update', async () => {

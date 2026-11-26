@@ -12,7 +12,7 @@ const cursorOf = (e: Entry) => `${e.occurredAt}|${e.id}`;
 const newestFirst = (a: Entry, b: Entry) => (cursorOf(a) < cursorOf(b) ? 1 : cursorOf(a) > cursorOf(b) ? -1 : 0);
 
 /**
- * In-memory entries for unit tests and until the SQLite version lands. Same rules as SQLite:
+ * In-memory entries for unit tests. Same rules as SQLite:
  * soft-deleted rows are hidden from reads but still hold their `upiRef` and cycle slot.
  */
 export class MemoryEntriesRepository implements EntriesRepository {
@@ -64,6 +64,8 @@ export class MemoryEntriesRepository implements EntriesRepository {
       if (filter?.walletId && e.walletId !== filter.walletId) continue;
       if (filter?.from && e.occurredAt < filter.from) continue;
       if (filter?.to && e.occurredAt > filter.to) continue;
+      if (filter?.direction === 'in' && !isIn(e)) continue;
+      if (filter?.direction === 'out' && !isOut(e)) continue;
       const key = [e.walletId, e.kind, e.status, e.periodKey].join('|');
       const group = groups.get(key) ?? { walletId: e.walletId, kind: e.kind, status: e.status, periodKey: e.periodKey, amount: 0, count: 0 };
       group.amount += e.amount;

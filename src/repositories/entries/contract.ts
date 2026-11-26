@@ -1,0 +1,224 @@
+// Shared case tables for every EntriesRepository. memory.test.ts runs them now;
+// PR3's sqlite.test.ts must run the same tables so both versions behave alike.
+// SPEC.md section 3: wallet entries query, cycle idempotency, one SMS one entry.
+import type { Entry, EntryQuery, Wallet } from '@/types/ledger';
+
+import { DuplicateUpiRefError, type EntriesRepository } from './index';
+
+const NOW = '2026-12-20T04:30:00.000Z';
+
+export const WALLETS: Wallet[] = ['food', 'fun'].map((id, i) => ({
+  id, name: id, icon: '🍜', colorKey: 'lavender', categoryTag: null, monthlyAmount: 100000,
+  unusedMoney: 'expire', period: 'monthly', isSystem: false, sortOrder: i, archivedAt: null,
+}));
+
+export function entry(id: string, over: Partial<Entry> = {}): Entry {
+  return {
+    id, walletId: 'food', kind: 'debit', status: 'confirmed', amount: 1000, periodKey: '2026-12',
+    occurredAt: '2026-12-10T04:30:00.000Z', resolvedAt: null, source: 'manual', verification: 'manual',
+    merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null,
+    overspend: false, ...over,
+  };
+}
+
+const SEED: Entry[] = [
+  entry('credit', { kind: 'credit', amount: 100000, source: 'cycle', verification: null, occurredAt: '2026-12-01T00:00:00.000Z' }),
+  entry('d1', { occurredAt: '2026-12-05T04:30:00.000Z' }),
+  entry('d2', { occurredAt: '2026-12-10T04:30:00.000Z', status: 'pending' }),
+  entry('d3', { occurredAt: '2026-12-15T04:30:00.000Z', status: 'cancelled' }),
+  entry('plus', { kind: 'adjust', amount: 500, occurredAt: '2026-12-16T04:30:00.000Z' }),
+  entry('minus', { kind: 'adjust', amount: -300, occurredAt: '2026-12-17T04:30:00.000Z' }),
+  entry('exp', { kind: 'expire', amount: 2000, source: 'cycle', verification: null, occurredAt: '2026-12-01T00:00:00.000Z', periodKey: '2026-12' }),
+  entry('fun1', { walletId: 'fun', occurredAt: '2026-12-12T04:30:00.000Z' }),
+];
+
+/** `make` returns a repository whose wallets `WALLETS` already exist (SQLite needs them for the foreign key). */
+export function describeEntriesContract(name: string, make: () => Promise<EntriesRepository>) {
+  async function seeded() {
+    const repo = await make();
+    for (const e of SEED) await repo.insert(e, NOW);
+    return repo;
+  }
+
+  describe(`${name}: list`, () => {
+    it.each<{ case: string; query: Omit<EntryQuery, 'limit'>; expected: string[] }>([
+      { case: 'all for a wallet, newest first, cancelled included', query: { walletId: 'food', direction: 'all' }, expected: ['minus', 'plus', 'd3', 'd2', 'd1', 'exp', 'credit'] },
+      { case: 'money in: credit and positive adjust', query: { walletId: 'food', direction: 'in' }, expected: ['plus', 'credit'] },
+      { case: 'money out: debit, expire, negative adjust', query: { walletId: 'food', direction: 'out' }, expected: ['minus', 'd3', 'd2', 'd1', 'exp'] },
+      { case: 'every wallet when walletId is omitted', query: { direction: 'all', from: '2026-12-10T00:00:00.000Z', to: '2026-12-12T23:59:59.999Z' }, expected: ['fun1', 'd2'] },
+      { case: 'from and to are inclusive', query: { walletId: 'food', direction: 'all', from: '2026-12-05T04:30:00.000Z', to: '2026-12-10T04:30:00.000Z' }, expected: ['d2', 'd1'] },
+      { case: 'empty range', query: { walletId: 'food', direction: 'all', from: '2027-01-01T00:00:00.000Z' }, expected: [] },
+    ])('$case', async ({ query, expected }) => {
+      const repo = await seeded();
+      const page = await repo.list({ ...query, limit: 50 });
+      expect(page.items.map((e) => e.id)).toEqual(expected);
+      expect(page.nextCursor).toBeNull();
+    });
+
+    it('pages with a cursor and no gaps or repeats', async () => {
+      const repo = await seeded();
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = await repo.list({ walletId: 'food', direction: 'all', limit: 3, cursor });
+        ids.push(...page.items.map((e) => e.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(ids).toEqual(['minus', 'plus', 'd3', 'd2', 'd1', 'exp', 'credit']);
+    });
+
+    it('same occurredAt orders by id, newest id first', async () => {
+      const repo = await make();
+      await repo.insert(entry('a', { occurredAt: NOW }), NOW);
+      await repo.insert(entry('b', { occurredAt: NOW }), NOW);
+      const first = await repo.list({ direction: 'all', limit: 1 });
+      const second = await repo.list({ direction: 'all', limit: 1, cursor: first.nextCursor });
+      expect([...first.items, ...second.items].map((e) => e.id)).toEqual(['b', 'a']);
+    });
+
+    it.each<{ case: string; limit: number; ids: number; nextCursor: boolean }>([
+      { case: 'exactly one page of rows has no next cursor', limit: 7, ids: 7, nextCursor: false },
+      { case: 'one row past the page has a next cursor', limit: 6, ids: 6, nextCursor: true },
+    ])('$case', async ({ limit, ids, nextCursor }) => {
+      const repo = await seeded();
+      const page = await repo.list({ walletId: 'food', direction: 'all', limit });
+      expect(page.items).toHaveLength(ids);
+      expect(page.nextCursor !== null).toBe(nextCursor);
+    });
+
+    it('a page limit below 1 throws', async () => {
+      const repo = await seeded();
+      await expect(repo.list({ direction: 'all', limit: 0 })).rejects.toThrow();
+    });
+  });
+
+  describe(`${name}: totals`, () => {
+    it.each<{ case: string; filter?: { walletId?: string; from?: string; to?: string }; expected: { kind: string; status: string; amount: number; count: number }[] }>([
+      {
+        case: 'food grouped by kind and status',
+        filter: { walletId: 'food' },
+        expected: [
+          { kind: 'adjust', status: 'confirmed', amount: 200, count: 2 },
+          { kind: 'credit', status: 'confirmed', amount: 100000, count: 1 },
+          { kind: 'debit', status: 'cancelled', amount: 1000, count: 1 },
+          { kind: 'debit', status: 'confirmed', amount: 1000, count: 1 },
+          { kind: 'debit', status: 'pending', amount: 1000, count: 1 },
+          { kind: 'expire', status: 'confirmed', amount: 2000, count: 1 },
+        ],
+      },
+      { case: 'date range narrows', filter: { walletId: 'food', from: '2026-12-05T00:00:00.000Z', to: '2026-12-06T00:00:00.000Z' }, expected: [{ kind: 'debit', status: 'confirmed', amount: 1000, count: 1 }] },
+    ])('$case', async ({ filter, expected }) => {
+      const repo = await seeded();
+      const rows = (await repo.totals(filter)).map(({ kind, status, amount, count }) => ({ kind, status, amount, count }));
+      const sort = (a: { kind: string; status: string }, b: { kind: string; status: string }) => `${a.kind}${a.status}`.localeCompare(`${b.kind}${b.status}`);
+      expect(rows.sort(sort)).toEqual(expected);
+    });
+  });
+
+  describe(`${name}: writes`, () => {
+    it('listPending returns pending only, oldest first', async () => {
+      const repo = await seeded();
+      await repo.insert(entry('d0', { status: 'pending', occurredAt: '2026-12-01T05:00:00.000Z' }), NOW);
+      expect((await repo.listPending()).map((e) => e.id)).toEqual(['d0', 'd2']);
+    });
+
+    it('listPending breaks a time tie by id', async () => {
+      const repo = await make();
+      await repo.insert(entry('p2', { status: 'pending', occurredAt: NOW }), NOW);
+      await repo.insert(entry('p1', { status: 'pending', occurredAt: NOW }), NOW);
+      expect((await repo.listPending()).map((e) => e.id)).toEqual(['p1', 'p2']);
+    });
+
+    it('insertCycle skips a second credit for the same wallet and period', async () => {
+      const repo = await seeded();
+      const inserted = await repo.insertCycle(
+        [
+          entry('credit-again', { kind: 'credit', source: 'cycle', amount: 100000 }),
+          entry('credit-fun', { walletId: 'fun', kind: 'credit', source: 'cycle', amount: 50000 }),
+          entry('credit-jan', { kind: 'credit', source: 'cycle', amount: 100000, periodKey: '2027-01' }),
+        ],
+        NOW,
+      );
+      expect(inserted).toBe(2);
+      expect(await repo.get('credit-again')).toBeNull();
+    });
+
+    it('a debit in a period with a credit is not blocked by the cycle rule', async () => {
+      const repo = await seeded();
+      await expect(repo.insert(entry('d9'), NOW)).resolves.toBeUndefined();
+    });
+
+    it.each<{ case: string; second: 'insert' | 'update' }>([
+      { case: 'insert with a used UPI reference throws', second: 'insert' },
+      { case: 'update to a used UPI reference throws', second: 'update' },
+    ])('$case', async ({ second }) => {
+      const repo = await seeded();
+      await repo.update('d1', { upiRef: '612345678901' }, NOW);
+      const attempt = second === 'insert' ? repo.insert(entry('dup', { upiRef: '612345678901' }), NOW) : repo.update('d2', { upiRef: '612345678901' }, NOW);
+      await expect(attempt).rejects.toThrow(DuplicateUpiRefError);
+    });
+
+    it('update keeping its own UPI reference is allowed', async () => {
+      const repo = await seeded();
+      await repo.update('d1', { upiRef: '612345678901' }, NOW);
+      await expect(repo.update('d1', { upiRef: '612345678901', verification: 'sms' }, NOW)).resolves.toBeUndefined();
+    });
+
+    it.each<{ case: string; row: Entry }>([
+      { case: 'insert of a duplicate id throws', row: entry('d1') },
+      { case: 'insert of a second credit for the same wallet and period throws', row: entry('credit-again', { kind: 'credit', source: 'cycle', amount: 100000 }) },
+      { case: 'insert of a second expire for the same wallet and period throws', row: entry('exp-again', { kind: 'expire', source: 'cycle', amount: 100 }) },
+    ])('$case', async ({ row }) => {
+      const repo = await seeded();
+      await expect(repo.insert(row, NOW)).rejects.toThrow();
+    });
+
+    it.each<{ case: string; rows: Entry[] }>([
+      { case: 'insertCycle with a debit row throws and writes nothing', rows: [entry('credit-jan', { kind: 'credit', source: 'cycle', periodKey: '2027-01' }), entry('d9')] },
+      { case: 'insertCycle with a used id throws and writes nothing', rows: [entry('credit-jan', { kind: 'credit', source: 'cycle', periodKey: '2027-01' }), entry('d1', { kind: 'credit', source: 'cycle', walletId: 'fun', periodKey: '2027-01' })] },
+    ])('$case', async ({ rows }) => {
+      const repo = await seeded();
+      await expect(repo.insertCycle(rows, NOW)).rejects.toThrow();
+      expect(await repo.get('credit-jan')).toBeNull();
+    });
+
+    it('insertCycle with an empty list inserts nothing', async () => {
+      const repo = await seeded();
+      await expect(repo.insertCycle([], NOW)).resolves.toBe(0);
+    });
+
+    it.each<{ case: string; write: 'update' | 'softDelete' }>([
+      { case: 'update of a missing id throws', write: 'update' },
+      { case: 'softDelete of a missing id throws', write: 'softDelete' },
+    ])('$case', async ({ write }) => {
+      const repo = await seeded();
+      const attempt = write === 'update' ? repo.update('nope', { note: 'x' }, NOW) : repo.softDelete('nope', NOW);
+      await expect(attempt).rejects.toThrow();
+    });
+
+    it.each<{ case: string; row: Entry }>([
+      { case: 'a soft-deleted entry keeps its UPI reference', row: entry('dup', { upiRef: '612345678901' }) },
+      { case: 'a soft-deleted credit keeps its cycle slot', row: entry('credit-again', { kind: 'credit', source: 'cycle', amount: 100000 }) },
+    ])('$case', async ({ row }) => {
+      const repo = await seeded();
+      await repo.update('d1', { upiRef: '612345678901' }, NOW);
+      await repo.softDelete(row.kind === 'credit' ? 'credit' : 'd1', NOW);
+      await expect(repo.insert(row, NOW)).rejects.toThrow();
+    });
+
+    it('update patches only the given fields', async () => {
+      const repo = await seeded();
+      await repo.update('d2', { status: 'confirmed', verification: 'sms', resolvedAt: NOW }, NOW);
+      expect(await repo.get('d2')).toEqual(entry('d2', { occurredAt: '2026-12-10T04:30:00.000Z', status: 'confirmed', verification: 'sms', resolvedAt: NOW }));
+    });
+
+    it('soft-deleted entries disappear from get, list and totals', async () => {
+      const repo = await seeded();
+      await repo.softDelete('d1', NOW);
+      expect(await repo.get('d1')).toBeNull();
+      expect((await repo.list({ walletId: 'food', direction: 'out', limit: 50 })).items.map((e) => e.id)).not.toContain('d1');
+      const confirmedDebits = (await repo.totals({ walletId: 'food' })).filter((t) => t.kind === 'debit' && t.status === 'confirmed');
+      expect(confirmedDebits).toEqual([]);
+    });
+  });
+}

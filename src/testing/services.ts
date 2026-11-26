@@ -1,0 +1,48 @@
+// Test helper: every repository as an in-memory fake, and services built on them.
+import { LocalAuthRepository } from '@/repositories/auth/local';
+import { MemoryBankSmsRepository } from '@/repositories/bank-sms/memory';
+import { MemoryCameraRepository } from '@/repositories/camera/memory';
+import { MemoryClipboardRepository } from '@/repositories/clipboard/memory';
+import { MemoryEntriesRepository } from '@/repositories/entries/memory';
+import { MemoryFilesRepository } from '@/repositories/files/memory';
+import { MemoryHapticsRepository } from '@/repositories/haptics/memory';
+import { MemoryMaintenanceRepository } from '@/repositories/maintenance/memory';
+import { MemoryMerchantsRepository } from '@/repositories/merchants/memory';
+import { MemoryQrImageRepository } from '@/repositories/qr-image/memory';
+import { MemorySettingsRepository } from '@/repositories/settings/memory';
+import { MemorySharerRepository } from '@/repositories/sharer/memory';
+import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryUpiAppsRepository } from '@/repositories/upi-apps/memory';
+import { MemoryWalletsRepository } from '@/repositories/wallets/memory';
+
+import { fixedClock } from '@/services/clock';
+import { sequentialIds } from '@/services/ids';
+import { createServices } from '@/services';
+
+export function memoryRepositories() {
+  const entries = new MemoryEntriesRepository();
+  return {
+    auth: new LocalAuthRepository(),
+    settings: new MemorySettingsRepository(),
+    wallets: new MemoryWalletsRepository(),
+    entries,
+    merchants: new MemoryMerchantsRepository(),
+    bankSms: new MemoryBankSmsRepository(entries),
+    maintenance: new MemoryMaintenanceRepository(),
+    smsInbox: new MemorySmsInboxRepository(),
+    upiApps: new MemoryUpiAppsRepository(),
+    sharer: new MemorySharerRepository(),
+    qrImage: new MemoryQrImageRepository(),
+    camera: new MemoryCameraRepository(),
+    clipboard: new MemoryClipboardRepository(),
+    files: new MemoryFilesRepository(),
+    haptics: new MemoryHapticsRepository(),
+  };
+}
+
+/** Services on memory repositories with a fixed clock and sequential ids. Returns both for assertions. */
+export function testServices(now = '2026-12-01T04:30:00.000Z') {
+  const repos = memoryRepositories();
+  const services = createServices(repos, { clock: fixedClock(now), ids: sequentialIds() });
+  return { repos, services };
+}

@@ -14,11 +14,17 @@ Each file belongs to one layer. `eslint.config.js` enforces the import fences, s
 | `src/hooks/` | React glue: call a service, hold loading, error and ready state. | services via `useServices()` |
 | `src/services/` | Business logic in plain TypeScript. Time comes from a `Clock`. | repository interfaces |
 | `src/repositories/<name>/` | Database queries and every third-party or device call. `index.ts` is the interface; `sqlite.ts`, `memory.ts`, `native.ts` or `web.ts` implement it. | Drizzle, Expo modules |
-| `src/providers/app-provider.tsx` | Composition root: opens the DB, runs migrations, wires repositories into services. | everything |
+| `src/providers/` | Composition root: opens the DB, runs migrations, wires repositories into services (`repositories.ts`). | everything |
+| `src/lib/` | Pure helpers every layer may use: money formatting and parsing, period keys. | `src/types/` only |
+| `src/types/` | Domain types from SPEC.md section 2 and 3. | nothing |
+| `src/testing/` | Test helpers: memory repositories and services with a fixed clock. Test files only. | everything |
 
 Path-scoped rules in `.claude/rules/` load when you touch each layer.
 
 ## Decisions
+
+- Cloud-ready seams. Repository methods are one atomic write each, so a Supabase version maps each to one server call. `AuthRepository` returns the local device user today; a cloud sign-in is a new implementation. IDs come from an `IdGenerator`, time from a `Clock`. `wallets`, `entries` and `merchant_memory` sync later; `bank_sms` and `settings` stay on the device.
+- Each repository folder has `create.ts` (and `create.web.ts` when web differs) that picks the implementation. `src/providers/repositories.ts` and `src/services/index.ts` list every repository and service once; parallel PRs swap implementations inside their own folders and never edit those two files.
 
 - Drizzle ORM on `expo-sqlite`. Sequelize needs Node database drivers and cannot run in React Native. Repository interfaces keep the ORM swappable: a move to Supabase or another ORM is a new `<name>/<impl>.ts` per repository with no service changes.
 - Money is integer paise. Times are ISO 8601 UTC strings. Keys are UUID strings.

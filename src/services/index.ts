@@ -1,19 +1,85 @@
+// Service registry. Every repository and service is listed here once, in PR1, so parallel PRs
+// only edit their own service and repository files. Add a field here only through the coordinator.
+import type { AuthRepository } from '@/repositories/auth';
+import type { BankSmsRepository } from '@/repositories/bank-sms';
+import type { CameraRepository } from '@/repositories/camera';
+import type { ClipboardRepository } from '@/repositories/clipboard';
+import type { EntriesRepository } from '@/repositories/entries';
+import type { FilesRepository } from '@/repositories/files';
+import type { HapticsRepository } from '@/repositories/haptics';
+import type { MaintenanceRepository } from '@/repositories/maintenance';
+import type { MerchantsRepository } from '@/repositories/merchants';
+import type { QrImageRepository } from '@/repositories/qr-image';
 import type { SettingsRepository } from '@/repositories/settings';
+import type { SharerRepository } from '@/repositories/sharer';
+import type { SmsInboxRepository } from '@/repositories/sms-inbox';
+import type { UpiAppsRepository } from '@/repositories/upi-apps';
+import type { WalletsRepository } from '@/repositories/wallets';
 
+import { AuthService } from './auth-service';
 import type { Clock } from './clock';
+import { CycleService } from './cycle-service';
+import { DataService } from './data-service';
+import { HapticsService } from './haptics-service';
+import type { IdGenerator } from './ids';
+import { LedgerService } from './ledger-service';
+import { PaymentService } from './payment-service';
 import { SettingsService } from './settings-service';
+import { SmsService } from './sms-service';
+import { WalletService } from './wallet-service';
 
 export type Repositories = {
+  auth: AuthRepository;
   settings: SettingsRepository;
+  wallets: WalletsRepository;
+  entries: EntriesRepository;
+  merchants: MerchantsRepository;
+  bankSms: BankSmsRepository;
+  maintenance: MaintenanceRepository;
+  smsInbox: SmsInboxRepository;
+  upiApps: UpiAppsRepository;
+  sharer: SharerRepository;
+  qrImage: QrImageRepository;
+  camera: CameraRepository;
+  clipboard: ClipboardRepository;
+  files: FilesRepository;
+  haptics: HapticsRepository;
+};
+
+export type ServiceDeps = {
+  clock: Clock;
+  ids: IdGenerator;
+  /** Shared services a use case may call, such as settings for `lastCycleKey`. */
+  settings: SettingsService;
+  haptics: HapticsService;
 };
 
 export type Services = {
+  auth: AuthService;
   settings: SettingsService;
+  haptics: HapticsService;
+  wallets: WalletService;
+  ledger: LedgerService;
+  cycle: CycleService;
+  payments: PaymentService;
+  sms: SmsService;
+  data: DataService;
 };
 
 /** Builds every service from repository interfaces. Pass memory repositories in tests. */
-export function createServices(repos: Repositories, clock: Clock): Services {
+export function createServices(repos: Repositories, base: { clock: Clock; ids: IdGenerator }): Services {
+  const settings = new SettingsService(repos.settings, base.clock);
+  const haptics = new HapticsService(repos.haptics, settings);
+  const deps: ServiceDeps = { ...base, settings, haptics };
   return {
-    settings: new SettingsService(repos.settings, clock),
+    auth: new AuthService(repos.auth),
+    settings,
+    haptics,
+    wallets: new WalletService(repos, deps),
+    ledger: new LedgerService(repos, deps),
+    cycle: new CycleService(repos, deps),
+    payments: new PaymentService(repos, deps),
+    sms: new SmsService(repos, deps),
+    data: new DataService(repos, deps),
   };
 }

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 8099;
+// Parallel worktrees each set their own E2E_PORT, so one never reuses another's dev server.
+const PORT = Number(process.env.E2E_PORT ?? 8099);
 
 // E2E runs the Expo web build in a phone-sized browser. Each test gets a fresh browser
 // context, so each test starts with an empty database.

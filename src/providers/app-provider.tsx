@@ -7,9 +7,11 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StartupError } from '@/components/startup-error';
 import migrations from '@/drizzle/migrations';
 import { type AppDb, openDb } from '@/repositories/db/client';
-import { SqliteSettingsRepository } from '@/repositories/settings/sqlite';
 import { createServices } from '@/services';
 import { systemClock } from '@/services/clock';
+
+import { uuidIds } from './ids';
+import { createRepositories } from './repositories';
 
 import { ServicesContext } from './services-context';
 
@@ -32,7 +34,7 @@ function MigratedApp({ db, children }: Props & { db: AppDb }) {
   const { success, error } = useMigrations(db, migrations);
   // Identity must stay stable: hooks list services as effect dependencies.
   const services = useMemo(
-    () => createServices({ settings: new SqliteSettingsRepository(db) }, systemClock),
+    () => createServices(createRepositories(db), { clock: systemClock, ids: uuidIds }),
     [db],
   );
 

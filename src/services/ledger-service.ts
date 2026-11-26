@@ -1,12 +1,270 @@
+// SPEC.md section 3 (wallet entries query), F4 (wallet detail), F5 (entry detail), F6 (add expense),
+// section 5 (pending banner), design/README.md (Activity tab across wallets).
+import { dayEnd, dayKeyOf, dayStart, periodEnd, periodKeyOf, periodStart, previousPeriodKey } from '@/lib/period';
+import { ENTRY_PAGE_SIZE, type Entry, type EntryDirection, type Page, type Paise, type Wallet } from '@/types/ledger';
+
+import { walletBalance } from './balance';
 import type { Repositories, ServiceDeps } from './index';
 
+export type LedgerErrorCode = 'invalid' | 'not-found' | 'not-allowed';
+
+/** A ledger rule was broken. `message` is written for the screen. */
+export class LedgerError extends Error {
+  constructor(
+    readonly code: LedgerErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'LedgerError';
+  }
+}
+
+const ENTRY_NOT_FOUND = "This entry doesn't exist any more.";
+const WALLET_NOT_FOUND = "This wallet doesn't exist any more.";
+const NOTE_LIMIT = 100;
+const HOUR = 60 * 60 * 1000;
+
+/** SPEC.md F4 date filter. Custom days are local "2026-12-05", both inclusive. */
+export type DateRange =
+  | { preset: 'this-month' }
+  | { preset: 'last-month' }
+  | { preset: 'last-3-months' }
+  | { preset: 'custom'; from: string; to: string };
+
+export type EntryFilter = {
+  /** Omit for every wallet (the Activity tab). */
+  walletId?: string;
+  direction: EntryDirection;
+  range: DateRange;
+};
+
+export type EntryTag = 'pending' | 'verified' | 'not-verified' | 'cancelled' | 'overspend';
+
+/** An entry with what a row shows: the signed amount and its status tags. */
+export type EntryRow = Entry & { signedAmount: Paise; tags: EntryTag[] };
+
+export type EntryActions = { canCancel: boolean; canRefund: boolean; canMove: boolean; canDelete: boolean };
+
+export type EntryDetail = { entry: EntryRow; wallet: Wallet; actions: EntryActions };
+
+export type FlowTotals = { in: Paise; out: Paise };
+
+export type AddExpenseInput = {
+  walletId: string;
+  amount: Paise;
+  note?: string | null;
+  /** Local day "2026-12-05". Today when omitted. */
+  day?: string | null;
+  /** A6: record the spend even when the wallet does not have enough. */
+  payAnyway?: boolean;
+};
+
+export type AddExpenseResult =
+  | { status: 'added'; entry: EntryRow }
+  /** Nothing was saved. Ask "Pay anyway", then call again with `payAnyway`. */
+  | { status: 'not-enough'; available: Paise; shortfall: Paise };
+
+/** Inclusive ISO bounds for a date filter, in the device's time zone. Throws `LedgerError('invalid')`. */
+export function rangeBounds(range: DateRange, now: string): { from: string; to: string } {
+  const current = periodKeyOf(now);
+  switch (range.preset) {
+    case 'this-month':
+      return { from: periodStart(current), to: periodEnd(current) };
+    case 'last-month': {
+      const last = previousPeriodKey(current);
+      return { from: periodStart(last), to: periodEnd(last) };
+    }
+    case 'last-3-months':
+      return { from: periodStart(previousPeriodKey(previousPeriodKey(current))), to: periodEnd(current) };
+    case 'custom': {
+      let bounds: { from: string; to: string };
+      try {
+        bounds = { from: dayStart(range.from), to: dayEnd(range.to) };
+      } catch {
+        throw new LedgerError('invalid', 'Pick a valid date range.');
+      }
+      if (bounds.from > bounds.to) throw new LedgerError('invalid', 'The start date is after the end date.');
+      return bounds;
+    }
+  }
+}
+
+/** Credits add, debits and expires subtract, adjusts keep their sign. */
+export function signedAmount(entry: Entry): Paise {
+  if (entry.kind === 'credit' || entry.kind === 'adjust') return entry.amount;
+  return -entry.amount;
+}
+
+/** SPEC.md F4 row tags: Pending, Not verified, Cancelled, Overspend; design adds Verified. */
+export function entryTags(entry: Entry): EntryTag[] {
+  if (entry.status === 'cancelled') return ['cancelled'];
+  const tags: EntryTag[] = [];
+  if (entry.status === 'pending') tags.push('pending');
+  else if (entry.verification === 'sms') tags.push('verified');
+  else if (entry.verification === 'auto') tags.push('not-verified');
+  if (entry.overspend) tags.push('overspend');
+  return tags;
+}
+
+/** SPEC.md F5: pending can be cancelled; a confirmed debit moved or refunded; a manual entry deleted. */
+export function entryActions(entry: Entry): EntryActions {
+  const debit = entry.kind === 'debit';
+  const confirmed = debit && entry.status === 'confirmed';
+  return {
+    canCancel: debit && entry.status === 'pending',
+    canRefund: confirmed,
+    canMove: confirmed,
+    canDelete: entry.source === 'manual',
+  };
+}
+
+const toRow = (entry: Entry): EntryRow => ({ ...entry, signedAmount: signedAmount(entry), tags: entryTags(entry) });
+
 /**
- * Balances, entry lists, add expense, cancel, refund, move, delete.
- * SPEC.md sections 2, 3 (entries query), F4, F5, F6. Built in PR3.
+ * Entry lists, flow totals, add expense, cancel, refund, move and delete.
+ * Every write emits `entries-changed` with the wallets it touched.
  */
 export class LedgerService {
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
   ) {}
+
+  /** SPEC.md section 3: newest first, cancelled included, 50 a page. Pass `nextCursor` for the next page. */
+  async listEntries(filter: EntryFilter, cursor: string | null = null): Promise<Page<EntryRow>> {
+    const bounds = rangeBounds(filter.range, this.deps.clock.now());
+    const page = await this.repos.entries.list({ walletId: filter.walletId, direction: filter.direction, ...bounds, limit: ENTRY_PAGE_SIZE, cursor });
+    return { items: page.items.map(toRow), nextCursor: page.nextCursor };
+  }
+
+  /**
+   * SPEC.md F4 summary: total in and total out for the filter's wallet and range. The direction is
+   * ignored, so the summary shows both. Cancelled entries never count.
+   */
+  async flowTotals(filter: Omit<EntryFilter, 'direction'> & { direction?: EntryDirection }): Promise<FlowTotals> {
+    const bounds = rangeBounds(filter.range, this.deps.clock.now());
+    const [ins, outs] = await Promise.all([
+      this.repos.entries.totals({ walletId: filter.walletId, ...bounds, direction: 'in' }),
+      this.repos.entries.totals({ walletId: filter.walletId, ...bounds, direction: 'out' }),
+    ]);
+    const sum = (rows: typeof ins) => rows.filter((t) => t.status !== 'cancelled').reduce((total, t) => total + Math.abs(t.amount), 0);
+    return { in: sum(ins), out: sum(outs) };
+  }
+
+  /** SPEC.md F5. Throws `LedgerError('not-found')`. */
+  async getEntry(id: string): Promise<EntryDetail> {
+    const entry = await this.mustGetEntry(id);
+    const wallet = await this.repos.wallets.get(entry.walletId);
+    if (!wallet) throw new LedgerError('not-found', WALLET_NOT_FOUND);
+    return { entry: toRow(entry), wallet, actions: entryActions(entry) };
+  }
+
+  /** Pending payments, oldest first, for the pending banner. One wallet when `walletId` is given. */
+  async listPending(walletId?: string): Promise<EntryRow[]> {
+    const pending = await this.repos.entries.listPending();
+    return pending.filter((e) => !walletId || e.walletId === walletId).map(toRow);
+  }
+
+  /**
+   * SPEC.md F6: a confirmed manual debit, today or any earlier day this month. A wallet with a
+   * monthly amount that has too little returns `not-enough` unless `payAnyway`, which records an overspend (A6).
+   */
+  async addExpense(input: AddExpenseInput): Promise<AddExpenseResult> {
+    if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new LedgerError('invalid', 'Enter an amount.');
+    const note = input.note?.trim() || null;
+    if (note && note.length > NOTE_LIMIT) throw new LedgerError('invalid', `Keep the note to ${NOTE_LIMIT} characters.`);
+    const now = this.deps.clock.now();
+    const today = dayKeyOf(now);
+    const day = input.day ?? today;
+    const occurredAt = day === today ? now : this.noonOf(day, now);
+
+    const wallet = await this.repos.wallets.get(input.walletId);
+    if (!wallet) throw new LedgerError('not-found', WALLET_NOT_FOUND);
+    if (wallet.archivedAt !== null) throw new LedgerError('not-allowed', 'This wallet is archived.');
+
+    const periodKey = periodKeyOf(now);
+    const hasLimit = wallet.monthlyAmount > 0;
+    const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
+    const overspend = hasLimit && input.amount > available;
+    if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall: input.amount - Math.max(available, 0) };
+
+    const entry: Entry = {
+      id: this.deps.ids.next(),
+      walletId: wallet.id,
+      kind: 'debit',
+      status: 'confirmed',
+      amount: input.amount,
+      periodKey,
+      occurredAt,
+      resolvedAt: now,
+      source: 'manual',
+      verification: 'manual',
+      merchantUpiId: null,
+      merchantName: null,
+      merchantMcc: null,
+      upiRef: null,
+      smsId: null,
+      note,
+      overspend,
+    };
+    await this.repos.entries.insert(entry, now);
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [wallet.id] });
+    return { status: 'added', entry: toRow(entry) };
+  }
+
+  /** SPEC.md section 5: payment failed in the UPI app. The money returns to the wallet. */
+  async cancelPending(id: string): Promise<void> {
+    const entry = await this.mustGetEntry(id);
+    if (!entryActions(entry).canCancel) throw new LedgerError('not-allowed', 'Only a pending payment can be cancelled.');
+    const now = this.deps.clock.now();
+    await this.repos.entries.update(id, { status: 'cancelled', resolvedAt: now }, now);
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
+  }
+
+  /** SPEC.md F5: a refunded payment becomes cancelled, so it no longer counts. */
+  async markRefunded(id: string): Promise<void> {
+    const entry = await this.mustGetEntry(id);
+    if (!entryActions(entry).canRefund) throw new LedgerError('not-allowed', 'Only a paid expense can be marked as refunded.');
+    await this.repos.entries.update(id, { status: 'cancelled' }, this.deps.clock.now());
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
+  }
+
+  /** SPEC.md F5: move a confirmed debit to another active wallet. Its period stays. */
+  async moveToWallet(id: string, walletId: string): Promise<void> {
+    const entry = await this.mustGetEntry(id);
+    if (!entryActions(entry).canMove) throw new LedgerError('not-allowed', 'Only a paid expense can be moved.');
+    const target = await this.repos.wallets.get(walletId);
+    if (!target) throw new LedgerError('not-found', WALLET_NOT_FOUND);
+    if (target.archivedAt !== null) throw new LedgerError('not-allowed', 'That wallet is archived.');
+    if (target.id === entry.walletId) throw new LedgerError('not-allowed', "It's already in that wallet.");
+    await this.repos.entries.update(id, { walletId }, this.deps.clock.now());
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId, walletId] });
+  }
+
+  /** SPEC.md F5: soft-deletes an entry added by hand. */
+  async deleteManual(id: string): Promise<void> {
+    const entry = await this.mustGetEntry(id);
+    if (!entryActions(entry).canDelete) throw new LedgerError('not-allowed', 'Only an expense you added by hand can be deleted.');
+    await this.repos.entries.softDelete(id, this.deps.clock.now());
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
+  }
+
+  private async mustGetEntry(id: string): Promise<Entry> {
+    const entry = await this.repos.entries.get(id);
+    if (!entry) throw new LedgerError('not-found', ENTRY_NOT_FOUND);
+    return entry;
+  }
+
+  /** Local noon of an earlier day this month, so a back-dated expense shows a neutral time. */
+  private noonOf(day: string, now: string): string {
+    let start: string;
+    try {
+      start = dayStart(day);
+    } catch {
+      throw new LedgerError('invalid', 'Pick a valid date.');
+    }
+    if (periodKeyOf(start) !== periodKeyOf(now)) throw new LedgerError('invalid', 'Pick a day in this month.');
+    if (day > dayKeyOf(now)) throw new LedgerError('invalid', 'Pick today or an earlier day.');
+    return new Date(Date.parse(start) + 12 * HOUR).toISOString();
+  }
 }

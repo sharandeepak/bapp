@@ -1,9 +1,9 @@
 import type { Db } from '@/repositories/db/types';
 
 import type { EntriesRepository } from './index';
-import { MemoryEntriesRepository } from './memory';
+import { SqliteEntriesRepository } from './sqlite';
 
-/** The app's entries repository. PR3 swaps in the SQLite version. */
-export function createEntriesRepository(_db: Db): EntriesRepository {
-  return new MemoryEntriesRepository();
+/** The app's entries repository. */
+export function createEntriesRepository(db: Db): EntriesRepository {
+  return new SqliteEntriesRepository(db);
 }

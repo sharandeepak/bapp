@@ -1,11 +1,14 @@
-import type { Entry, EntryQuery, EntryTotal, Page } from '@/types/ledger';
+import type { Entry, EntryDirection, EntryQuery, EntryTotal, Page } from '@/types/ledger';
 
 export type EntryPatch = Partial<
   Pick<Entry, 'walletId' | 'status' | 'resolvedAt' | 'verification' | 'upiRef' | 'smsId' | 'note' | 'overspend'>
 >;
 
-/** Inclusive ISO 8601 bounds on `occurredAt`. Omit a field for no bound. */
-export type TotalsFilter = { walletId?: string; from?: string; to?: string };
+/**
+ * Inclusive ISO 8601 bounds on `occurredAt`. Omit a field for no bound.
+ * `direction` uses the same in and out split as `list` (omit for every entry).
+ */
+export type TotalsFilter = { walletId?: string; from?: string; to?: string; direction?: EntryDirection };
 
 /**
  * SPEC.md section 5, rule 4: the UPI reference is already used by another entry.

@@ -9,6 +9,13 @@ export interface WalletsRepository {
   get(id: string): Promise<Wallet | null>;
   /** Throws when the id exists. */
   insert(wallet: Wallet, now: string): Promise<void>;
+  /** Inserts every wallet in one transaction (onboarding). Throws, and writes nothing, when any id exists. */
+  insertMany(wallets: Wallet[], now: string): Promise<void>;
   /** Throws when the id is missing. */
   update(id: string, patch: WalletPatch, now: string): Promise<void>;
+  /**
+   * Sets `sortOrder` to each id's index in `ids`, in one transaction. Wallets not listed keep theirs.
+   * Throws, and writes nothing, when an id is missing.
+   */
+  setOrder(ids: string[], now: string): Promise<void>;
 }

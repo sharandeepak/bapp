@@ -1,9 +1,9 @@
-// Shared case tables for every EntriesRepository. memory.test.ts runs them now;
-// PR3's sqlite.test.ts must run the same tables so both versions behave alike.
+// Shared case tables for every EntriesRepository. memory.test.ts and sqlite.test.ts both run them,
+// so both versions behave alike.
 // SPEC.md section 3: wallet entries query, cycle idempotency, one SMS one entry.
 import type { Entry, EntryQuery, Wallet } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository } from './index';
+import { DuplicateUpiRefError, type EntriesRepository, type TotalsFilter } from './index';
 
 const NOW = '2026-12-20T04:30:00.000Z';
 
@@ -93,7 +93,7 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
   });
 
   describe(`${name}: totals`, () => {
-    it.each<{ case: string; filter?: { walletId?: string; from?: string; to?: string }; expected: { kind: string; status: string; amount: number; count: number }[] }>([
+    it.each<{ case: string; filter?: TotalsFilter; expected: { kind: string; status: string; amount: number; count: number }[] }>([
       {
         case: 'food grouped by kind and status',
         filter: { walletId: 'food' },
@@ -106,6 +106,27 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
           { kind: 'expire', status: 'confirmed', amount: 2000, count: 1 },
         ],
       },
+      {
+        case: 'money in splits a signed adjust by sign',
+        filter: { walletId: 'food', direction: 'in' },
+        expected: [
+          { kind: 'adjust', status: 'confirmed', amount: 500, count: 1 },
+          { kind: 'credit', status: 'confirmed', amount: 100000, count: 1 },
+        ],
+      },
+      {
+        case: 'money out keeps cancelled debits for the service to drop',
+        filter: { walletId: 'food', direction: 'out' },
+        expected: [
+          { kind: 'adjust', status: 'confirmed', amount: -300, count: 1 },
+          { kind: 'debit', status: 'cancelled', amount: 1000, count: 1 },
+          { kind: 'debit', status: 'confirmed', amount: 1000, count: 1 },
+          { kind: 'debit', status: 'pending', amount: 1000, count: 1 },
+          { kind: 'expire', status: 'confirmed', amount: 2000, count: 1 },
+        ],
+      },
+      { case: 'every wallet when walletId is omitted', filter: { from: '2026-12-12T00:00:00.000Z', to: '2026-12-12T23:59:59.999Z' }, expected: [{ kind: 'debit', status: 'confirmed', amount: 1000, count: 1 }] },
+      { case: 'empty range has no groups', filter: { from: '2027-01-01T00:00:00.000Z' }, expected: [] },
       { case: 'date range narrows', filter: { walletId: 'food', from: '2026-12-05T00:00:00.000Z', to: '2026-12-06T00:00:00.000Z' }, expected: [{ kind: 'debit', status: 'confirmed', amount: 1000, count: 1 }] },
     ])('$case', async ({ filter, expected }) => {
       const repo = await seeded();

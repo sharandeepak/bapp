@@ -1,7 +1,7 @@
 import type { FilesRepository } from './index';
-import { MemoryFilesRepository } from './memory';
+import { NativeFilesRepository } from './native';
 
-/** The app's file writer. PR7 swaps in the device version. */
+/** The app's file writer: the cache directory on the phone. */
 export function createFilesRepository(): FilesRepository {
-  return new MemoryFilesRepository();
+  return new NativeFilesRepository();
 }

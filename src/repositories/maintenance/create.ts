@@ -1,9 +1,9 @@
 import type { Db } from '@/repositories/db/types';
 
 import type { MaintenanceRepository } from './index';
-import { MemoryMaintenanceRepository } from './memory';
+import { SqliteMaintenanceRepository } from './sqlite';
 
-/** The app's export and reset. PR7 swaps in the SQLite version. */
-export function createMaintenanceRepository(_db: Db): MaintenanceRepository {
-  return new MemoryMaintenanceRepository();
+/** The app's export and reset. */
+export function createMaintenanceRepository(db: Db): MaintenanceRepository {
+  return new SqliteMaintenanceRepository(db);
 }

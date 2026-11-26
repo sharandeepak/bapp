@@ -1,18 +1,5 @@
-// Built in PR7
-import { PlaceholderScreen } from '@/screens/placeholder';
-
-export function OnboardingWelcome() {
-  return <PlaceholderScreen title="Spend with a plan." testID="onboarding-welcome-screen" />;
-}
-
-export function OnboardingWallets() {
-  return <PlaceholderScreen title="Your wallets" testID="onboarding-wallets-screen" />;
-}
-
-export function OnboardingUpiApps() {
-  return <PlaceholderScreen title="Your UPI apps" testID="onboarding-upi-apps-screen" />;
-}
-
-export function OnboardingPermissions() {
-  return <PlaceholderScreen title="Permissions" testID="onboarding-permissions-screen" />;
-}
+// Onboarding, SPEC.md F1 and design `onb-1` to `onb-4`.
+export { OnboardingPermissions } from './permissions';
+export { OnboardingUpiApps } from './upi-apps';
+export { OnboardingWallets } from './wallets';
+export { OnboardingWelcome } from './welcome';

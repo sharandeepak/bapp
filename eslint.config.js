@@ -1,0 +1,76 @@
+// https://docs.expo.dev/guides/using-eslint/
+// Layer boundaries from CLAUDE.md are enforced here. Fix the code, do not loosen a rule.
+const { defineConfig } = require('eslint/config');
+const expoConfig = require('eslint-config-expo/flat');
+
+const UI_LAYERS = ['@/screens', '@/screens/*', '@/components', '@/components/*', '@/app', '@/app/*'];
+
+const banGroups = (groups) => ({
+  'no-restricted-imports': ['error', { patterns: groups.map(([group, message]) => ({ group, message })) }],
+});
+
+module.exports = defineConfig([
+  expoConfig,
+  { ignores: ['dist/*', 'drizzle/*', 'playwright-report/*', 'test-results/*', '.expo/*'] },
+
+  // UI: routes, screens, components. Render only. Data comes from hooks.
+  {
+    files: ['src/app/**', 'src/screens/**', 'src/components/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: ['Image', 'Button', 'Switch', 'Modal', 'Animated', 'TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'],
+              message: 'Use the Expo equivalent: expo-image, @expo/ui Button/Switch/BottomSheet, react-native-reanimated, or Pressable with a Reanimated press scale.',
+            },
+          ],
+          patterns: [
+            { group: ['@/services', '@/services/*'], message: 'UI must not call services. Use a hook from @/hooks.' },
+            { group: ['@/repositories', '@/repositories/*', 'drizzle-orm', 'drizzle-orm/*', 'expo-sqlite'], message: 'UI must not touch storage. Use a hook from @/hooks.' },
+          ],
+        },
+      ],
+    },
+  },
+
+  // Hooks: React glue between UI and services.
+  {
+    files: ['src/hooks/**'],
+    rules: banGroups([
+      [['@/repositories', '@/repositories/*', 'drizzle-orm', 'drizzle-orm/*', 'expo-sqlite'], 'Hooks call services, never repositories.'],
+      [UI_LAYERS, 'Hooks must not import UI.'],
+    ]),
+  },
+
+  // Services: business logic. Plain TypeScript, no React, Expo, or ORM.
+  {
+    files: ['src/services/**'],
+    ignores: ['src/services/**/*.test.ts'],
+    rules: {
+      ...banGroups([
+        [['react', 'react-native', 'react-native-*', 'expo', 'expo-*', '@expo/*'], 'Services are plain TypeScript. Move device or UI code to a repository or hook.'],
+        [['drizzle-orm', 'drizzle-orm/*', 'better-sqlite3'], 'Services must not query the database. Add a repository method.'],
+        [['@/repositories/*/*'], 'Import the repository interface (@/repositories/<name>), not an implementation.'],
+        [['@/hooks', '@/hooks/*', '@/providers', '@/providers/*', ...UI_LAYERS], 'Services must not import React layers.'],
+      ]),
+      'no-restricted-syntax': [
+        'error',
+        { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: 'Take the time from a Clock parameter.' },
+        { selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']", message: 'Take the time from a Clock parameter.' },
+      ],
+    },
+  },
+  { files: ['src/services/clock.ts'], rules: { 'no-restricted-syntax': 'off' } },
+
+  // Repositories: database queries and third-party or device calls. No UI, no business rules.
+  {
+    files: ['src/repositories/**'],
+    rules: banGroups([
+      [['react', 'react-native'], 'Repositories hold no UI.'],
+      [['@/services', '@/services/*', '@/hooks', '@/hooks/*', '@/providers', '@/providers/*', ...UI_LAYERS], 'Repositories must not depend on services or React layers.'],
+    ]),
+  },
+]);

@@ -25,6 +25,11 @@ export interface BankSmsRepository {
    */
   assign(smsId: string, entry: Entry, now: string): Promise<void>;
   update(id: string, patch: BankSmsPatch, now: string): Promise<void>;
+  /**
+   * SPEC.md section 12, same SMS read twice: saved SMS whose id is in `ids` or whose UPI reference
+   * is in `upiRefs`, ordered by id. One lookup for a whole inbox read.
+   */
+  listSeen(ids: string[], upiRefs: string[]): Promise<BankSms[]>;
   /** Newest `receivedAt` first, then `id`. */
   listByStatus(status: BankSmsStatus): Promise<BankSms[]>;
 }

@@ -90,7 +90,7 @@ describe('nextResetStep', () => {
 describe('DataService.reset', () => {
   it('clears every table, restores every default and tells open screens', async () => {
     const { repos, services } = testServices(NOW);
-    const stored: Partial<Settings> = { theme: 'dark', tileStyle: 'vivid', haptics: false, upiApps: ['gpay'], preferredUpiApp: 'gpay', onboardedAt: NOW, lastCycleKey: '2026-11', smsEnabled: true, lastSmsScanAt: NOW };
+    const stored: Partial<Settings> = { theme: 'dark', tileStyle: 'vivid', haptics: false, upiApps: ['gpay'], preferredUpiApp: 'gpay', onboardedAt: NOW, lastCycleKey: '2026-11', smsEnabled: true, lastSmsScanAt: NOW, scanCamera: 'front' };
     for (const [key, value] of Object.entries(stored)) await services.settings.set(key as keyof Settings, value as never);
     const changedKeys: string[] = [];
     services.settings.subscribe((key) => changedKeys.push(key));

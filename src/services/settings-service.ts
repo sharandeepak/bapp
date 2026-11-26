@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastCycleKey: null,
   smsEnabled: false,
   lastSmsScanAt: null,
+  scanCamera: 'back',
 };
 
 type Listener = (key: SettingKey) => void;

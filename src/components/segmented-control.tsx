@@ -1,10 +1,10 @@
 // Segmented control from the design system: 52 high, 4 inner padding, 2 or 3 options. The
-// ink pill slides to the selected option on the snappy spring; with Reduce Motion it fades in.
+// ink pill glides to the selected option in 200 ms with no bounce; with Reduce Motion it fades in.
 // Custom-built: the universal @expo/ui layer has no segmented control (Picker is a menu or
 // wheel), and its platform segmented pickers have no web version or ink pill.
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { Surface } from '@/components/button';
 import { motion, useTheme } from '@/theme';
@@ -39,11 +39,11 @@ export function SegmentedControl<T extends string>({ options, value, onChange, s
 
   useEffect(() => {
     // The first layout (and any resize) places the pill without a slide; only a new
-    // selection springs. Otherwise a control opening on its 2nd option slides in from the left.
+    // selection glides. Otherwise a control opening on its 2nd option slides in from the left.
     const resized = laidOutSegment.get() !== segment;
     laidOutSegment.set(segment);
     const target = index * segment;
-    x.set(reduceMotion || resized ? target : withSpring(target, motion.spring.snappy));
+    x.set(reduceMotion || resized ? target : withTiming(target, motion.select));
   }, [index, segment, reduceMotion, x, laidOutSegment]);
 
   const pillStyle = useAnimatedStyle(() => ({

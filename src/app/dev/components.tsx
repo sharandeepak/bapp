@@ -197,7 +197,7 @@ const noop = () => {};
 
 function ButtonsSection() {
   return (
-    <Section title="Buttons · default, disabled (press to see 97%)">
+    <Section title="Buttons · default, disabled (press to see 98.5%)">
       <PrimaryPill label="Pay anyway" onPress={noop} />
       <PrimaryPill label="Pay anyway" onPress={noop} disabled />
       <PrimaryPill
@@ -246,8 +246,8 @@ function SegmentedSection() {
         accessibilityLabel="Direction"
         options={[
           { value: 'all', label: 'All' },
-          { value: 'in', label: 'Money in' },
-          { value: 'out', label: 'Money out' },
+          { value: 'in', label: 'Credit' },
+          { value: 'out', label: 'Debit' },
         ]}
         value={three}
         onChange={setThree}

@@ -28,10 +28,10 @@ test.describe('Wallets', () => {
     await expect(page.getByTestId('detail-summary')).toHaveText('In ₹1,000. Out ₹120.');
 
     // Direction filter.
-    await detail.getByRole('tab', { name: 'Money in' }).click();
+    await detail.getByRole('tab', { name: 'Credit' }).click();
     await expect(detail.getByText('Coffee')).toHaveCount(0);
     await expect(detail.getByText('Monthly top-up')).toBeVisible();
-    await detail.getByRole('tab', { name: 'Money out' }).click();
+    await detail.getByRole('tab', { name: 'Debit' }).click();
     await expect(detail.getByText('Coffee')).toBeVisible();
     await expect(detail.getByText('Monthly top-up')).toHaveCount(0);
 

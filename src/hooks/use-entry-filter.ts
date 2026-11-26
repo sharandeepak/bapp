@@ -25,8 +25,8 @@ const FROM_PRESET: Record<Exclude<RangePreset, 'custom'>, DateRange> = {
 
 export const DIRECTION_OPTIONS: readonly { value: EntryDirection; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'in', label: 'Money in' },
-  { value: 'out', label: 'Money out' },
+  { value: 'in', label: 'Credit' },
+  { value: 'out', label: 'Debit' },
 ];
 
 /**

@@ -1,9 +1,9 @@
 // Checkbox from the design system: a 20 square with radius 6. Checked is ink with an onInk
-// check that pops in on the snappy spring; unchecked is a muted 1.5 border. The whole row,
+// check that fades in over 120 ms; unchecked is a muted 1.5 border. The whole row,
 // label included, is the 44 touch target.
 // Custom-built: @expo/ui Checkbox renders the platform's own box, not this ink square.
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { CheckIcon } from '@/components/icons';
 import { motion, useTheme } from '@/theme';
@@ -20,7 +20,8 @@ type Props = {
   testID?: string;
 };
 
-const CHECK_IN = ZoomIn.springify().damping(motion.spring.snappy.damping).stiffness(motion.spring.snappy.stiffness);
+// The check fades in; a zoom read as a jolt on every tap.
+const CHECK_IN = FadeIn.duration(motion.duration.micro);
 
 export function Checkbox({ checked, onChange, label, accessibilityLabel, disabled, boxSize = 20, testID }: Props) {
   const { colors, type, size, radii, reduceMotion } = useTheme();

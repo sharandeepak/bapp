@@ -1,6 +1,7 @@
 // UPI app pieces from `onb-3` and `pay-apps`:
-// - UpiAppLogo: a white logo circle. The design's letter marks are placeholders; pass `logo`
-//   (an expo-image source) once the official logos are in the app.
+// - UpiAppLogo: the app's logo in a circle. Logos live in assets/images/upi: Google Pay,
+//   PhonePe, Paytm and BHIM are public-domain SVGs from Wikimedia Commons, cropped to the mark;
+//   CRED is its white shield on black. An unknown app falls back to its letter mark.
 // - UpiAppRow: drag handle, 44 logo, name, optional "Default" tag and a checkbox. The row
 //   toggles the app; the handle is where a reorder list starts its drag.
 // - UpiAppPicker: a row of 56 logo circles with names; the selected one is ringed in ink.
@@ -17,9 +18,24 @@ import { fontFamily, tint, useTheme } from '@/theme';
 export type UpiAppDisplay = {
   id: string;
   name: string;
-  /** Letter mark until real logos land: "G", "Pe", "P", "C", "B". */
+  /** Letter mark for an app with no logo file: "G", "Pe", "P", "C", "B". */
   short: string;
-  logo?: ImageSource;
+};
+
+type Logo = {
+  source: ImageSource;
+  /** Share of the circle the logo fills. Wordmarks need more width than square marks. */
+  scale: number;
+  /** CRED's mark is white, so it sits on black like its app icon. */
+  dark?: boolean;
+};
+
+const LOGOS: Record<string, Logo> = {
+  gpay: { source: require('../../assets/images/upi/gpay.svg'), scale: 0.58 },
+  phonepe: { source: require('../../assets/images/upi/phonepe.svg'), scale: 0.72 },
+  paytm: { source: require('../../assets/images/upi/paytm.svg'), scale: 0.74 },
+  cred: { source: require('../../assets/images/upi/cred.png'), scale: 0.62, dark: true },
+  bhim: { source: require('../../assets/images/upi/bhim.svg'), scale: 0.72 },
 };
 
 const LOGO_RING_ALPHA = 0.08;
@@ -27,6 +43,7 @@ const GRIP_WIDTH = 24;
 
 export function UpiAppLogo({ app, size }: { app: UpiAppDisplay; size: number }) {
   const { colors } = useTheme();
+  const logo = LOGOS[app.id];
   return (
     <View
       style={[
@@ -35,13 +52,13 @@ export function UpiAppLogo({ app, size }: { app: UpiAppDisplay; size: number }) 
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: fixedWhite(colors),
+          backgroundColor: logo?.dark ? colors.logoDark : fixedWhite(colors),
           borderColor: tint(colors.summary, LOGO_RING_ALPHA),
         },
       ]}
     >
-      {app.logo ? (
-        <Image source={app.logo} style={{ width: size * 0.6, height: size * 0.6 }} contentFit="contain" accessible={false} />
+      {logo ? (
+        <Image source={logo.source} style={{ width: size * logo.scale, height: size * logo.scale }} contentFit="contain" accessible={false} />
       ) : (
         <Text style={{ fontFamily: fontFamily.semiBold, fontSize: size >= 56 ? 17 : 15, color: colors.summary }}>{app.short}</Text>
       )}

@@ -78,6 +78,9 @@ function RootStack() {
           <Stack.Screen name="wallet/new" />
           <Stack.Screen name="entry/[id]" options={sheet} />
           <Stack.Screen name="expense/new" options={sheet} />
+          <Stack.Screen name="settings/wallets" />
+          <Stack.Screen name="settings/archived" />
+          <Stack.Screen name="settings/upi-apps" />
         </Stack.Protected>
       </Stack>
     </>

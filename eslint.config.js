@@ -11,7 +11,7 @@ const banGroups = (groups) => ({
 
 module.exports = defineConfig([
   expoConfig,
-  { ignores: ['dist/*', 'drizzle/*', 'playwright-report/*', 'test-results/*', '.expo/*'] },
+  { ignores: ['dist/*', 'drizzle/*', 'playwright-report/*', 'test-results/*', '.expo/*', '.claude/worktrees/*'] },
 
   // UI: routes, screens, components. Render only. Data comes from hooks.
   {

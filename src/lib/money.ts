@@ -29,6 +29,16 @@ export function formatINR(paise: Paise): string {
 }
 
 /**
+ * Paise as plain typed rupees for an input field, the inverse of `parseAmountInput`:
+ * 100000 -> "1000", 100050 -> "1000.50". No symbol or grouping. Throws on a fraction of a paisa or a negative.
+ */
+export function amountInputOf(paise: Paise): string {
+  if (!Number.isSafeInteger(paise) || paise < 0) throw new Error(`Money input must be whole non-negative paise, got ${paise}`);
+  const rest = paise % 100;
+  return rest === 0 ? String((paise - rest) / 100) : `${(paise - rest) / 100}.${String(rest).padStart(2, '0')}`;
+}
+
+/**
  * Parses typed rupees into paise. Accepts "200", "200.5", "200.50", "1,000", "₹ 1,000".
  * Returns null for empty, non-numeric, negative, more than two decimal places, spaces inside the
  * number, or a value too large to hold exactly.

@@ -4,7 +4,7 @@ import { nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
 import { CATEGORY_TAGS, WALLET_COLOR_KEYS, type Paise, type PeriodKey, type Wallet, type WalletInput } from '@/types/ledger';
 import { UPI_APP_IDS, type UpiAppId } from '@/types/settings';
 
-import { balancesByWallet } from './balance';
+import { balancesByWallet, spendCountsByWallet } from './balance';
 import { CycleService } from './cycle-service';
 import type { Repositories, ServiceDeps } from './index';
 
@@ -31,6 +31,8 @@ export type WalletView = Wallet & {
   available: Paise;
   /** Pending + confirmed debits in the current period ("₹360 of ₹1,000 spent this month"). */
   spentThisPeriod: Paise;
+  /** How many pending and confirmed debits this period ("9 spends"). */
+  spendsThisPeriod: number;
   /** Pending debits, any period. */
   pending: Paise;
   /** Spent this period over the monthly amount, 0 to 1, for the progress bar. Null with no monthly amount. */
@@ -127,7 +129,7 @@ export class WalletService {
     if (!wallet) throw new WalletError('not-found', NOT_FOUND);
     const periodKey = periodKeyOf(this.deps.clock.now());
     const totals = await this.repos.entries.totals({ walletId: id });
-    return this.view(wallet, balancesByWallet(totals, periodKey).get(id));
+    return this.view(wallet, balancesByWallet(totals, periodKey).get(id), spendCountsByWallet(totals, periodKey).get(id));
   }
 
   /**
@@ -245,10 +247,11 @@ export class WalletService {
   private async views(includeArchived: boolean, periodKey: PeriodKey): Promise<WalletView[]> {
     const [wallets, totals] = await Promise.all([this.repos.wallets.list({ includeArchived }), this.repos.entries.totals()]);
     const balances = balancesByWallet(totals, periodKey);
-    return wallets.map((w) => this.view(w, balances.get(w.id)));
+    const spends = spendCountsByWallet(totals, periodKey);
+    return wallets.map((w) => this.view(w, balances.get(w.id), spends.get(w.id)));
   }
 
-  private view(wallet: Wallet, balance: { available: Paise; spentInPeriod: Paise; pending: Paise } | undefined): WalletView {
+  private view(wallet: Wallet, balance: { available: Paise; spentInPeriod: Paise; pending: Paise } | undefined, spends = 0): WalletView {
     const available = balance?.available ?? 0;
     const spentThisPeriod = balance?.spentInPeriod ?? 0;
     const hasLimit = wallet.monthlyAmount > 0;
@@ -256,6 +259,7 @@ export class WalletService {
       ...wallet,
       available,
       spentThisPeriod,
+      spendsThisPeriod: spends,
       pending: balance?.pending ?? 0,
       spentShare: hasLimit ? Math.min(1, spentThisPeriod / wallet.monthlyAmount) : null,
       hasLimit,

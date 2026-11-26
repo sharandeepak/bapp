@@ -43,3 +43,16 @@ export function balancesByWallet(totals: EntryTotal[], periodKey: PeriodKey): Ma
   }
   return result;
 }
+
+/**
+ * design/README.md "9 spends": pending and confirmed debits in `periodKey`, counted per wallet.
+ * Wallets with no spends are left out.
+ */
+export function spendCountsByWallet(totals: EntryTotal[], periodKey: PeriodKey): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const t of totals) {
+    if (t.kind !== 'debit' || t.status === 'cancelled' || t.periodKey !== periodKey) continue;
+    result.set(t.walletId, (result.get(t.walletId) ?? 0) + t.count);
+  }
+  return result;
+}

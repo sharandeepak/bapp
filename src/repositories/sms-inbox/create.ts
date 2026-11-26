@@ -1,7 +1,13 @@
 import type { SmsInboxRepository } from './index';
 import { MemorySmsInboxRepository } from './memory';
 
-/** The app's SMS inbox. PR5 adds the web fake; PR10 adds the real Android reader. */
+let shared: MemorySmsInboxRepository | null = null;
+
+/**
+ * The app's SMS inbox. A fake on every platform until PR10 adds the real Android reader.
+ * One shared instance, so the web "Simulate bank SMS" panel pushes into the same inbox the scan reads.
+ */
 export function createSmsInboxRepository(): SmsInboxRepository {
-  return new MemorySmsInboxRepository();
+  shared ??= new MemorySmsInboxRepository();
+  return shared;
 }

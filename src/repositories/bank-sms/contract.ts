@@ -60,6 +60,20 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect(await repos.sms.get(id)).toEqual(expected);
     });
 
+    it.each<{ case: string; ids: string[]; upiRefs: string[]; expected: string[] }>([
+      { case: 'listSeen finds a saved SMS by id', ids: ['s2'], upiRefs: [], expected: ['s2'] },
+      { case: 'listSeen finds a saved SMS by UPI reference', ids: [], upiRefs: [REF], expected: ['s1'] },
+      { case: 'listSeen matches id or reference, one row each, by id', ids: ['s1', 's2', 'nope'], upiRefs: [REF], expected: ['s1', 's2'] },
+      { case: 'listSeen of unknown ids and references is empty', ids: ['nope'], upiRefs: ['699999999999'], expected: [] },
+      { case: 'listSeen of nothing is empty', ids: [], upiRefs: [], expected: [] },
+      { case: 'listSeen splits long lists into batches', ids: Array.from({ length: 1200 }, (_, i) => `x${i}`).concat('s2'), upiRefs: [], expected: ['s2'] },
+    ])('$case', async ({ ids, upiRefs, expected }) => {
+      const repos = await seeded();
+      await repos.sms.insert(sms('s1'), NOW);
+      await repos.sms.insert(sms('s2', { upiRef: null }), NOW);
+      expect((await repos.sms.listSeen(ids, upiRefs)).map((s) => s.id)).toEqual(expected);
+    });
+
     it('update of a missing id throws', async () => {
       const repos = await seeded();
       await expect(repos.sms.update('nope', { status: 'ignored' }, NOW)).rejects.toThrow();

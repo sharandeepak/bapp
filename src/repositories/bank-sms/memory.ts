@@ -51,6 +51,15 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     this.rows.set(id, { ...row, ...patch });
   }
 
+  async listSeen(ids: string[], upiRefs: string[]): Promise<BankSms[]> {
+    const idSet = new Set(ids);
+    const refSet = new Set(upiRefs);
+    return [...this.rows.values()]
+      .filter((s) => idSet.has(s.id) || (s.upiRef !== null && refSet.has(s.upiRef)))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((s) => ({ ...s }));
+  }
+
   async listByStatus(status: BankSmsStatus): Promise<BankSms[]> {
     return [...this.rows.values()]
       .filter((s) => s.status === status)

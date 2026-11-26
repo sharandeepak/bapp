@@ -1,11 +1,138 @@
-// Runs app-wide jobs while the person is onboarded: the monthly cycle and the SMS scan,
-// on start and on foreground (SPEC.md section 8, root layout). Renders nothing yet.
-// PR9 adds the "payment confirmed" toast and the error banner with retry here.
+// Runs app-wide jobs while the person is onboarded: the monthly cycle and the SMS scan, on
+// start and on foreground (SPEC.md section 8, root layout). Over every screen it shows:
+// - the "₹200 paid from Food. ₹440 left." toast with a success haptic when an SMS confirms a
+//   payment (SPEC.md section 5, design key `confirmed`),
+// - an error banner with retry when the cycle or the SMS scan fails (SPEC.md section 12),
+// - on web in development, the "Simulate bank SMS" panel (SPEC.md section 5, where it works).
+import { usePathname } from 'expo-router';
+import { useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeInUp, FadeOut } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { PrimaryPill, SecondaryPill } from '@/components/button';
+import { displayINR } from '@/components/format';
+import { AlertIcon } from '@/components/icons';
+import { Toast, type ToastMessage } from '@/components/toast';
+import { useAppEvents } from '@/hooks/use-app-events';
 import { useCycleOnForeground } from '@/hooks/use-cycle-on-foreground';
+import { usePendingEntries } from '@/hooks/use-entries';
+import { useHaptics } from '@/hooks/use-haptics';
+import { useSmsSimulator } from '@/hooks/use-sms-simulator';
 import { useSmsSync } from '@/hooks/use-sms-sync';
+import { useWalletList } from '@/hooks/use-wallets';
+import { motion, navClearance, tint, useTheme } from '@/theme';
+
+const DANGER_TINT = 0.16;
+const ICON_CIRCLE = 32;
 
 export function AppLifecycle() {
-  useCycleOnForeground();
-  useSmsSync();
-  return null;
+  const cycle = useCycleOnForeground();
+  const sync = useSmsSync();
+  const toast = usePaymentConfirmedToast();
+
+  const failures = [
+    cycle.error ? { key: 'cycle', text: "Couldn't update this month's wallets.", retry: cycle.retry } : null,
+    sync.state.status === 'error' ? { key: 'sms', text: "Couldn't check bank SMS.", retry: sync.retry } : null,
+  ].filter((f) => f !== null);
+
+  return (
+    <>
+      {failures.length > 0 ? <ErrorBanner text={failures.map((f) => f.text).join(' ')} onRetry={() => failures.forEach((f) => f.retry())} /> : null}
+      {__DEV__ && Platform.OS === 'web' ? <SmsSimulatorPanel /> : null}
+      <Toast toast={toast.message} onHide={toast.hide} testID="payment-toast" />
+    </>
+  );
 }
+
+/** One toast per confirmed payment. Pending debits already count in `available`, so the list's balance is the one after this payment. */
+function usePaymentConfirmedToast() {
+  const haptics = useHaptics();
+  const wallets = useWalletList();
+  const [message, setMessage] = useState<ToastMessage | null>(null);
+
+  useAppEvents((event) => {
+    if (event.type !== 'payment-confirmed') return;
+    const { entry } = event;
+    const wallet = wallets.state.status === 'ready' ? wallets.state.data.find((w) => w.id === entry.walletId) : undefined;
+    const paid = `${displayINR(entry.amount)} paid`;
+    const text = !wallet ? `${paid}.` : wallet.hasLimit ? `${paid} from ${wallet.name}. ${displayINR(wallet.available)} left.` : `${paid} from ${wallet.name}.`;
+    setMessage({ id: entry.id, text, kind: 'success' });
+    void haptics.notify('success');
+  });
+
+  return { message, hide: () => setMessage(null) };
+}
+
+function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { colors, type, spacing, radii, shadows, reduceMotion } = useTheme();
+  const insets = useSafeAreaInsets();
+  const entering = reduceMotion ? FadeIn.duration(motion.duration.reducedFade) : FadeInUp.duration(motion.duration.standard);
+
+  return (
+    <Animated.View
+      entering={entering}
+      exiting={FadeOut.duration(reduceMotion ? motion.duration.reducedFade : motion.duration.standard)}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      testID="app-error-banner"
+      style={[
+        styles.banner,
+        shadows.floating,
+        { top: insets.top + 8, left: spacing.gutter, right: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.pill },
+      ]}
+    >
+      <View style={[styles.icon, { backgroundColor: tint(colors.danger, DANGER_TINT) }]}>
+        <AlertIcon color={colors.dangerInk} size={18} />
+      </View>
+      <Text style={[type.label, styles.grow, { color: colors.text }]}>{text}</Text>
+      <SecondaryPill label="Try again" surface="card" onPress={onRetry} testID="app-error-retry" />
+    </Animated.View>
+  );
+}
+
+/** Full-screen routes with their own footer buttons: the panel would cover them. */
+const NO_PANEL_ROUTES = ['/scan', '/pay'];
+
+/**
+ * Web dev panel: sends a sample bank debit SMS for the oldest pending payment into the fake
+ * inbox and runs the matcher, so the confirm toast can be seen without a phone.
+ */
+function SmsSimulatorPanel() {
+  const { colors, type, spacing, radii, shadows } = useTheme();
+  const pathname = usePathname();
+  const simulator = useSmsSimulator();
+  const pending = usePendingEntries();
+  const oldest = pending.state.status === 'ready' ? pending.state.data[0] : undefined;
+  if (!simulator.available || !oldest || NO_PANEL_ROUTES.includes(pathname)) return null;
+
+  const failed = simulator.state.status === 'error' ? simulator.state.error.message : null;
+  const busy = simulator.state.status === 'loading';
+  const payee = oldest.merchantName ?? oldest.merchantUpiId ?? 'the merchant';
+
+  return (
+    <View
+      testID="sms-simulator"
+      style={[styles.panel, shadows.floating, { bottom: navClearance + 12, left: spacing.gutter, right: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.card }]}
+    >
+      <Text style={[type.micro, { color: colors.textMuted }]}>DEV · WEB ONLY</Text>
+      <Text style={[type.label, { color: colors.text }]}>
+        Pending: {displayINR(oldest.amount)} to {payee}
+      </Text>
+      {failed ? <Text style={[type.label, { color: colors.dangerInk }]}>{failed}</Text> : null}
+      <PrimaryPill
+        label={busy ? 'Sending…' : 'Simulate bank SMS'}
+        disabled={busy}
+        onPress={() => void simulator.simulateFor(oldest.id).catch(() => undefined)}
+        testID="sms-simulate"
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  banner: { position: 'absolute', zIndex: 55, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingLeft: 8, paddingRight: 6 },
+  icon: { width: ICON_CIRCLE, height: ICON_CIRCLE, borderRadius: ICON_CIRCLE / 2, alignItems: 'center', justifyContent: 'center' },
+  grow: { flex: 1 },
+  panel: { position: 'absolute', zIndex: 40, padding: 12, gap: 8 },
+});

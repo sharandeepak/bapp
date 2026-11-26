@@ -40,7 +40,15 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Wallets uses the camera to scan shop UPI QR codes.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-sharing",
+      "./plugins/with-upi-queries"
     ],
     "experiments": {
       "typedRoutes": true,

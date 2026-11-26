@@ -1,13 +1,13 @@
 import { expect, test } from './fixtures';
 
 test.describe('App start', () => {
-  test('runs migrations and shows Home with data read from the database', async ({ page }) => {
+  test('runs migrations and lands a fresh database on onboarding welcome', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.getByTestId('home-screen')).toBeVisible();
-    await expect(page.getByText('This app holds no money.')).toBeVisible();
-    // Proves the path screen -> hook -> service -> repository -> SQLite works.
-    await expect(page.getByText('Theme: system')).toBeVisible();
+    // The root layout reads `onboardedAt` through hook, service, repository and SQLite.
+    // A fresh database has none, so the app redirects to onboarding.
+    await expect(page.getByTestId('onboarding-welcome-screen')).toBeVisible();
+    await expect(page).toHaveURL(/\/onboarding\/welcome$/);
     await expect(page.getByTestId('startup-error')).toHaveCount(0);
   });
 

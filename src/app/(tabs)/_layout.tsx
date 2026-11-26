@@ -1,0 +1,46 @@
+import { router } from 'expo-router';
+import { type BottomTabBarProps, Tabs } from 'expo-router/js-tabs';
+
+import { FloatingNav, type NavTab } from '@/components/floating-nav';
+
+const ROUTE_FOR_TAB: Record<NavTab, string> = {
+  home: 'index',
+  review: 'review',
+  activity: 'activity',
+  settings: 'settings',
+};
+
+export default function TabsLayout() {
+  return (
+    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} />}>
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="review" />
+      <Tabs.Screen name="activity" />
+      <Tabs.Screen name="settings" />
+    </Tabs>
+  );
+}
+
+/** Adapts the tab navigator to FloatingNav's props. */
+function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  const activeRoute = state.routes[state.index]?.name;
+  const activeTab = (Object.keys(ROUTE_FOR_TAB) as NavTab[]).find((tab) => ROUTE_FOR_TAB[tab] === activeRoute) ?? 'home';
+
+  const onTabPress = (tab: NavTab) => {
+    const route = state.routes.find((r) => r.name === ROUTE_FOR_TAB[tab]);
+    if (!route) return;
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (tab !== activeTab && !event.defaultPrevented) navigateToTab(route.key);
+  };
+
+  return (
+    <FloatingNav
+      activeTab={activeTab}
+      // PR9 passes the unmatched-debit count from its review hook.
+      reviewCount={0}
+      bottomInset={insets.bottom}
+      onTabPress={onTabPress}
+      onScanPress={() => router.push('/scan')}
+    />
+  );
+}

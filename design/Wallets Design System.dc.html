@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E4E4E7;font-family:Poppins,system-ui,sans-serif;color:#1B1B1D;-webkit-font-smoothing:antialiased}
+button,input{font-family:inherit}
+input::placeholder{color:var(--muted)}
+a{color:#1B1B1D;text-decoration:none}a:hover{opacity:.7}
+[data-wt=light]{--canvas:#F0F0F0;--card:#FFFFFF;--alt:#F4F4F5;--ink:#1B1B1D;--onink:#FFFFFF;--text:#1B1B1D;--muted:#8C8C92;--line:#E6E6E8;--dash:#C9C9CE;--ok:#3BAA8B;--warn:#F2A93B;--bad:#E5604D;--okink:#23806A;--warnink:#9A5B0C;--badink:#C4412D;--sum:#1B1B1D;--sumline:#1B1B1D;--sumtext:#FFFFFF;--summuted:#9A9AA2;--sumpill:#FFFFFF;--sumpilltext:#1B1B1D;--nav:#1B1B1D;--navon:#FFFFFF;--navontext:#1B1B1D;--navidle:#2E2E33;--navidleicon:#D4D4D8;--sheet:#FFFFFF;--shadow:0 12px 32px rgba(0,0,0,.12);--lav:#8B7CF6;--apr:#FFC97A;--teal:#3BAA8B;--lime:#D7EE7A;--coral:#FF8F7A;--sky:#7CC4F6;--rose:#F59AC0;--sand:#CDBA9A}
+[data-wt=dark]{--canvas:#0F0F11;--card:#1A1A1E;--alt:#25252B;--ink:#F2F2F3;--onink:#111113;--text:#F2F2F3;--muted:#8A8A92;--line:#2C2C33;--dash:#3A3A42;--ok:#4CC29F;--warn:#F6B95A;--bad:#EE7562;--okink:#4CC29F;--warnink:#F6B95A;--badink:#F08070;--sum:#1F1F24;--sumline:#2C2C33;--sumtext:#F2F2F3;--summuted:#8A8A92;--sumpill:#F2F2F3;--sumpilltext:#111113;--nav:#F2F2F3;--navon:#111113;--navontext:#F2F2F3;--navidle:#DCDCE0;--navidleicon:#2A2A30;--sheet:#1F1F24;--shadow:none;--lav:#9D90FF;--apr:#FFD394;--teal:#4CC29F;--lime:#DDF28E;--coral:#FFA08D;--sky:#8FCFFA;--rose:#F8ACCB;--sand:#D6C6AA}
+@keyframes wBlink{0%,50%{opacity:1}51%,100%{opacity:0}}
+@keyframes wSpin{to{transform:rotate(360deg)}}
+</style>
+</helmet>
+<div style="padding:64px 72px 96px;display:flex;flex-direction:column;gap:72px;width:max-content">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="ds-back" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></g></symbol>
+<symbol id="ds-kebab" viewBox="0 0 24 24"><g style="fill:currentColor;stroke:currentColor;stroke-width:1"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></g></symbol>
+<symbol id="ds-scan" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"></path></g></symbol>
+<symbol id="ds-plus" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M5 12h14M12 5v14"></path></g></symbol>
+<symbol id="ds-check" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M20 6 9 17l-5-5"></path></g></symbol>
+<symbol id="ds-lock" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></g></symbol>
+<symbol id="ds-smile" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"></path></g></symbol>
+<symbol id="ds-chevd" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m6 9 6 6 6-6"></path></g></symbol>
+<symbol id="ds-home" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></g></symbol>
+<symbol id="ds-inbox" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M22 12h-6l-2 3h-4l-2-3H2"></path><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></g></symbol>
+<symbol id="ds-gear" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></g></symbol>
+<symbol id="ds-alert" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4M12 17h.01"></path></g></symbol>
+<symbol id="ds-qr" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="3" width="6" height="6" rx="1.5"></rect><rect x="15" y="3" width="6" height="6" rx="1.5"></rect><rect x="3" y="15" width="6" height="6" rx="1.5"></rect><path d="M15 15h2.5v2.5M21 15v.01M15 21h.01M18 21h3v-3M12 3v4M12 11v1h-1M3 12h4M12 16v5M16 12h5"></path></g></symbol>
+<symbol id="ds-list" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"></path></g></symbol>
+<symbol id="ds-reset" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></g></symbol>
+</svg>
+
+<div style="display:flex;flex-direction:column;gap:10px;max-width:760px">
+  <div style="font:600 40px/44px Poppins;letter-spacing:-.8px">Wallets · design system</div>
+  <div style="font:400 17px/26px Poppins;color:#5C5C63">Calm, soft, mostly monochrome. Grey canvas, white cards, near-black ink for what matters, wallet accents only on that wallet's own surfaces. Every token below is a CSS variable; dark mode swaps the values, not the names.</div>
+  <div style="display:flex;gap:10px;margin-top:8px">
+    <a href="WalletsApp.dc.html" style="height:44px;padding:0 20px;border-radius:999px;background:#1B1B1D;color:#FFFFFF;display:flex;align-items:center;font:500 15px/1 Poppins">Open prototype</a>
+    <a href="Wallets Screens.dc.html" style="height:44px;padding:0 20px;border-radius:999px;background:#FFFFFF;display:flex;align-items:center;font:500 15px/1 Poppins">All screens</a>
+  </div>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:24px">
+  <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Colour</div>
+  <div style="display:flex;gap:32px;align-items:flex-start">
+    <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+      <div data-wt="{{ t.key }}" style="width:620px;background:var(--canvas);color:var(--text);border-radius:28px;padding:28px;display:flex;flex-direction:column;gap:20px">
+        <div style="font:500 17px/22px Poppins">{{ t.label }}</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+          <sc-for list="{{ t.core }}" as="c" hint-placeholder-count="11">
+            <div style="background:var(--card);border-radius:20px;padding:8px 8px 12px;display:flex;flex-direction:column;gap:8px">
+              <div style="height:56px;border-radius:14px;background:{{ c.v }};box-shadow:inset 0 0 0 1px var(--line)"></div>
+              <div style="padding:0 4px"><div style="font:500 13px/18px Poppins">{{ c.name }}</div><div style="font:400 11px/14px ui-monospace,Menlo,monospace;color:var(--muted)">{{ c.hex }}</div><div style="font:400 11px/14px Poppins;color:var(--muted);margin-top:2px">{{ c.use }}</div></div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="font:500 13px/18px Poppins;color:var(--muted)">Wallet accents · only on that wallet's tile, ring segment, progress fill and hero</div>
+        <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:8px">
+          <sc-for list="{{ t.acc }}" as="a" hint-placeholder-count="8">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="height:64px;border-radius:999px;background:{{ a.v }};color:{{ a.on }};display:grid;place-items:center;font:500 13px/1 Poppins">Aa</div>
+              <div style="font:500 11px/14px Poppins;text-align:center">{{ a.name }}</div>
+              <div style="font:400 10px/12px ui-monospace,Menlo,monospace;color:var(--muted);text-align:center">{{ a.hex }}</div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</section>
+
+<section style="display:flex;gap:32px;align-items:flex-start">
+  <div style="width:620px;display:flex;flex-direction:column;gap:20px">
+    <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Type · Poppins</div>
+    <div style="background:#FFFFFF;border-radius:28px;padding:8px 28px">
+      <sc-for list="{{ type }}" as="ty" hint-placeholder-count="8">
+        <div style="display:flex;align-items:center;gap:20px;padding:16px 0;border-bottom:1px solid #E6E6E8">
+          <div style="width:150px;flex:none"><div style="font:500 13px/18px Poppins">{{ ty.role }}</div><div style="font:400 11px/14px ui-monospace,Menlo,monospace;color:#8C8C92">{{ ty.spec }}</div></div>
+          <div style="flex:1;font-family:Poppins;font-size:{{ ty.size }};line-height:{{ ty.lh }};font-weight:{{ ty.w }};letter-spacing:{{ ty.ls }};color:{{ ty.color }}">{{ ty.sample }}</div>
+        </div>
+      </sc-for>
+      <div style="padding:14px 0;font:400 13px/18px Poppins;color:#8C8C92">Balances use Medium, never Bold. SemiBold only for the greeting and onboarding headlines. Indian grouping (₹1,00,000), no paise when zero, minus as “−₹60”.</div>
+    </div>
+  </div>
+  <div style="width:620px;display:flex;flex-direction:column;gap:20px">
+    <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Shape, space, depth</div>
+    <div style="background:#FFFFFF;border-radius:28px;padding:28px;display:flex;flex-direction:column;gap:24px">
+      <div style="display:flex;gap:14px;align-items:flex-end">
+        <sc-for list="{{ radii }}" as="r" hint-placeholder-count="5">
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+            <div style="width:{{ r.w }};height:64px;border-radius:{{ r.r }};background:#F0F0F0"></div>
+            <div style="font:500 11px/14px Poppins;text-align:center">{{ r.name }}</div>
+            <div style="font:400 11px/14px ui-monospace,Menlo,monospace;color:#8C8C92">{{ r.r }}</div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font:400 13px/18px Poppins">
+        <sc-for list="{{ space }}" as="sp" hint-placeholder-count="6"><div style="display:flex;justify-content:space-between;border-bottom:1px solid #E6E6E8;padding:6px 0"><span>{{ sp.k }}</span><span style="font-family:ui-monospace,Menlo,monospace;color:#8C8C92">{{ sp.v }}</span></div></sc-for>
+      </div>
+      <div style="display:flex;gap:14px">
+        <div style="flex:1;background:#F0F0F0;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="font:500 13px/18px Poppins">Notch</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="height:40px;border-radius:16px;background:#FFFFFF"></div>
+            <div style="position:relative;height:40px;border-radius:16px;background:#FFFFFF"><span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:#F0F0F0;border-radius:0 0 14px 14px / 0 0 10px 10px"></span></div>
+          </div>
+          <div style="font:400 11px/14px Poppins;color:#8C8C92">28 × 10 concave cut, top-centre of 2nd+ stacked card</div>
+        </div>
+        <div style="flex:1;background:#F0F0F0;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="font:500 13px/18px Poppins">Cut-out corner</div>
+          <div style="position:relative;height:88px;border-radius:20px;background:#8B7CF6">
+            <div style="position:absolute;right:0;bottom:0;padding:6px 0 0 6px;background:#F0F0F0;border-top-left-radius:26px">
+              <span style="position:absolute;top:-14px;right:0;width:14px;height:14px;background:radial-gradient(circle at 0 0, transparent 13.5px, #F0F0F0 14px)"></span>
+              <span style="position:absolute;bottom:0;left:-14px;width:14px;height:14px;background:radial-gradient(circle at 0 0, transparent 13.5px, #F0F0F0 14px)"></span>
+              <span style="display:block;height:36px;width:84px;border-radius:999px;background:#1B1B1D"></span>
+            </div>
+          </div>
+          <div style="font:400 11px/14px Poppins;color:#8C8C92">Canvas scoop, r 34, inverse corners r 20</div>
+        </div>
+        <div style="flex:1;background:#F0F0F0;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="font:500 13px/18px Poppins">Peeking layer</div>
+          <div style="position:relative;height:88px;margin-top:0">
+            <div style="position:absolute;top:0;left:18px;right:8px;height:40px;border-radius:16px;background:color-mix(in srgb, #8B7CF6 45%, #F0F0F0)"></div>
+            <div style="position:absolute;top:12px;left:0;right:0;bottom:0;border-radius:20px;background:#8B7CF6"></div>
+          </div>
+          <div style="font:400 11px/14px Poppins;color:#8C8C92">45% tint, 14 px above, offset right</div>
+        </div>
+      </div>
+      <div style="font:400 13px/18px Poppins;color:#5C5C63">Light cards have no shadow. Only the floating nav, sheets and toasts get 0 12 32 at 12% black. Dark mode drops shadows and steps surfaces up: canvas → card → cardAlt → sheet.</div>
+    </div>
+  </div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:24px">
+  <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Components</div>
+  <div style="display:flex;gap:32px;align-items:flex-start">
+    <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+      <div data-wt="{{ t.key }}" style="width:620px;background:var(--canvas);color:var(--text);border-radius:28px;padding:28px;display:flex;flex-direction:column;gap:28px">
+        <div style="font:500 17px/22px Poppins">{{ t.label }}</div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Buttons · default / pressed (97%) / disabled</div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <span style="flex:1;height:56px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;font:500 16px/1 Poppins">Pay anyway</span>
+            <span style="flex:1;height:56px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;font:500 16px/1 Poppins;transform:scale(.97);filter:brightness(.92)">Pay anyway</span>
+            <span style="flex:1;height:56px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;font:500 16px/1 Poppins;opacity:.35">Pay anyway</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <span style="height:44px;padding:0 18px;border-radius:999px;background:var(--card);display:grid;place-items:center;font:500 15px/1 Poppins">Change</span>
+            <span style="height:44px;padding:0 18px;border-radius:999px;background:var(--card);display:grid;place-items:center;font:500 15px/1 Poppins;transform:scale(.97);filter:brightness(.95)">Change</span>
+            <span style="height:44px;padding:0 18px;border-radius:999px;background:var(--card);color:var(--muted);display:grid;place-items:center;font:500 15px/1 Poppins;opacity:.5">Change</span>
+            <span style="font:500 15px/22px Poppins;color:var(--ink);padding:0 8px">Share QR instead</span>
+            <span style="font:500 15px/22px Poppins;color:var(--badink)">Archive wallet</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <span style="width:48px;height:48px;border-radius:999px;background:var(--card);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-back"></use></svg></span>
+            <span style="width:48px;height:48px;border-radius:999px;background:var(--card);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-kebab"></use></svg></span>
+            <span style="width:48px;height:48px;border-radius:999px;background:var(--card);display:grid;place-items:center;transform:scale(.94)"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-gear"></use></svg></span>
+            <span style="padding:8px;border-radius:999px;background:var(--card);display:flex;gap:8px"><span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-scan"></use></svg></span><span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">🍜</span></span>
+            <span style="font:400 11px/14px Poppins;color:var(--muted);max-width:140px">48 circles. White on canvas, cardAlt on cards. Wallets use emoji.</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Segmented · 2 and 3 options, ink pill slides on the snappy spring</div>
+          <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px">
+            <div style="position:relative;height:52px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:1fr 1fr"><span style="position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 2);border-radius:999px;background:var(--ink)"></span><span style="position:relative;display:grid;place-items:center;font:500 15px/1 Poppins;color:var(--onink)">Expire</span><span style="position:relative;display:grid;place-items:center;font:500 15px/1 Poppins">Carry over</span></div>
+            <div style="position:relative;height:52px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:repeat(3,1fr)"><span style="position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 3);border-radius:999px;background:var(--ink)"></span><span style="position:relative;display:grid;place-items:center;font:500 15px/1 Poppins;color:var(--onink)">All</span><span style="position:relative;display:grid;place-items:center;font:500 15px/1 Poppins">Money in</span><span style="position:relative;display:grid;place-items:center;font:500 15px/1 Poppins">Money out</span></div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Chips, toggle, checkbox</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span style="height:40px;border-radius:999px;padding:0 14px 0 12px;display:flex;align-items:center;gap:8px;background:var(--ink);color:var(--onink);font:500 13px/1 Poppins"><span style="font-size:16px">🍜</span>Food<span style="width:8px;height:8px;border-radius:999px;background:var(--lav)"></span></span>
+            <span style="height:40px;border-radius:999px;padding:0 14px 0 12px;display:flex;align-items:center;gap:8px;background:var(--card);font:500 13px/1 Poppins"><span style="font-size:16px">🎬</span>Entertainment<span style="width:8px;height:8px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--apr)"></span></span>
+            <span style="height:40px;border-radius:999px;padding:0 12px 0 16px;display:flex;align-items:center;gap:6px;background:var(--card);font:500 13px/1 Poppins">This month<svg width="16" height="16" viewBox="0 0 24 24"><use href="#ds-chevd"></use></svg></span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:5px 9px;border-radius:999px;background:var(--card)">12 spends</span>
+          </div>
+          <div style="display:flex;gap:20px;align-items:center">
+            <span style="width:48px;height:30px;border-radius:999px;background:var(--ink);padding:3px"><span style="display:block;width:24px;height:24px;border-radius:999px;background:var(--onink);transform:translateX(18px)"></span></span>
+            <span style="width:48px;height:30px;border-radius:999px;background:var(--line);padding:3px"><span style="display:block;width:24px;height:24px;border-radius:999px;background:#FFFFFF"></span></span>
+            <span style="width:48px;height:30px;border-radius:999px;background:var(--line);padding:3px;opacity:.4"><span style="display:block;width:24px;height:24px;border-radius:999px;background:#FFFFFF"></span></span>
+            <span style="display:flex;align-items:center;gap:8px;font:400 13px/18px Poppins"><span style="width:20px;height:20px;border-radius:6px;background:var(--ink);color:var(--onink);display:grid;place-items:center"><svg width="13" height="13" viewBox="0 0 24 24"><use href="#ds-check"></use></svg></span>Checked</span>
+            <span style="display:flex;align-items:center;gap:8px;font:400 13px/18px Poppins"><span style="width:20px;height:20px;border-radius:6px;border:1.5px solid var(--muted)"></span>Unchecked</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Inputs · amount (editing / locked / error), text pill</div>
+          <div style="background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;gap:24px;align-items:flex-start">
+              <div style="display:flex;align-items:center"><span style="font:500 40px/44px Poppins;letter-spacing:-.8px">₹200</span><span style="width:2px;height:36px;border-radius:2px;background:var(--text);margin-left:4px;animation:wBlink 1s steps(1) infinite"></span></div>
+              <div><div style="display:flex;align-items:center;gap:10px"><span style="font:500 40px/44px Poppins;letter-spacing:-.8px">₹350</span><span style="width:32px;height:32px;border-radius:999px;background:var(--alt);color:var(--muted);display:grid;place-items:center"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#ds-lock"></use></svg></span></div><div style="font:400 13px/18px Poppins;color:var(--muted)">Amount set by the shop</div></div>
+              <div><div style="font:500 40px/44px Poppins;letter-spacing:-.8px;color:var(--muted)">₹0</div><div style="font:400 13px/18px Poppins;color:var(--badink)">Enter an amount</div></div>
+            </div>
+            <div style="display:flex;align-items:center;height:52px;border-radius:999px;background:var(--alt);padding:0 8px 0 20px"><span style="flex:1;font:400 15px/22px Poppins;color:var(--muted)">Add a note</span><span style="width:36px;height:36px;display:grid;place-items:center;color:var(--muted)"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#ds-smile"></use></svg></span></div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Status tags</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb, var(--warn) 22%, transparent);color:var(--warnink)">Pending</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:2px 8px;border-radius:999px;border:1px solid var(--warn);color:var(--warnink)">Not verified</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb, var(--ok) 16%, transparent);color:var(--okink)">Verified</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:var(--card);color:var(--muted)">Cancelled</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb, var(--bad) 16%, transparent);color:var(--badink)">Overspend</span>
+            <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb, var(--warn) 22%, transparent);color:var(--warnink)">Low</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Pending banner, merchant card, entry rows</div>
+          <div style="display:flex;align-items:center;gap:12px;background:var(--card);border-radius:999px;padding:8px 8px 8px 18px">
+            <span style="width:18px;height:18px;flex:none;border-radius:999px;border:2px solid color-mix(in srgb, var(--warn) 30%, transparent);border-top-color:var(--warn);animation:wSpin 900ms linear infinite"></span>
+            <div style="flex:1;font:400 13px/18px Poppins">Waiting for bank SMS. ₹200 to Sharma Tea Stall.</div>
+            <span style="height:44px;padding:0 18px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 15px/1 Poppins">Cancel</span>
+          </div>
+          <div style="background:var(--card);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;align-items:center;justify-content:space-between"><div style="font:500 17px/22px Poppins">Paying</div><span style="height:44px;padding:0 18px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 15px/1 Poppins">Change wallet</span></div>
+            <div style="display:flex;align-items:center;gap:12px"><span style="width:48px;height:48px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 15px/1 Poppins">ST</span><div><div style="font:500 15px/22px Poppins">Sharma Tea Stall</div><div style="font:400 13px/18px Poppins;color:var(--muted)">sharmatea@ybl</div></div></div>
+          </div>
+          <div style="position:relative;background:var(--card);border-radius:24px;padding:8px 20px">
+            <span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span>
+            <sc-for list="{{ rows }}" as="e" hint-placeholder-count="3">
+              <div style="display:flex;align-items:center;gap:12px;padding:10px 0">
+                <span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">{{ e.emoji }}</span>
+                <div style="flex:1;min-width:0"><div style="font:400 15px/22px Poppins">{{ e.title }}</div><div style="font:400 13px/18px Poppins;color:var(--muted)">{{ e.meta }}</div></div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div style="font:500 17px/22px Poppins;color:{{ e.color }};text-decoration:{{ e.strike }}">{{ e.amt }}</div><span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:2px 8px;border-radius:999px;background:{{ e.bg }};color:{{ e.fg }};border:1px solid {{ e.bd }}">{{ e.tag }}</span></div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Wallet tiles · normal / low / overspent, with notch on row 2</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+            <sc-for list="{{ tiles }}" as="w" hint-placeholder-count="3">
+              <div style="position:relative;background:var(--card);border-radius:20px;padding:16px">
+                <sc-if value="{{ w.notch }}"><span style="position:absolute;top:0;left:50%;margin-left:-14px;width:28px;height:10px;background:var(--canvas);border-radius:0 0 14px 14px / 0 0 10px 10px"></span></sc-if>
+                <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="width:44px;height:44px;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:20px">{{ w.emoji }}</span><span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:5px 9px;border-radius:999px;background:var(--alt);white-space:nowrap">{{ w.chip }}</span></div>
+                <div style="font:400 13px/18px Poppins;color:var(--muted);margin-top:18px">{{ w.name }}</div>
+                <div style="display:flex;align-items:center;gap:6px;margin-top:2px"><span style="font:500 17px/22px Poppins;color:{{ w.color }}">{{ w.amt }}</span><sc-if value="{{ w.hasTag }}"><span style="font:500 11px/14px Poppins;padding:2px 8px;border-radius:999px;background:{{ w.tBg }};color:{{ w.tFg }}">{{ w.tag }}</span></sc-if></div>
+                <div style="height:8px;border-radius:999px;background:{{ w.track }};margin-top:12px;overflow:hidden"><div style="height:100%;width:{{ w.fill }};background:{{ w.bg }};border-radius:999px"></div></div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Wallet hero · accent, peeking layer, cut-out corner</div>
+          <div style="position:relative;margin-top:14px">
+            <div style="position:absolute;top:-14px;left:26px;right:12px;height:60px;border-radius:24px;background:color-mix(in srgb, var(--lav) 45%, var(--canvas))"></div>
+            <div style="position:relative;background:var(--lav);color:#FFFFFF;border-radius:28px;padding:20px">
+              <div style="font:400 13px/18px Poppins;opacity:.85">Left this month</div>
+              <div style="font:500 40px/44px Poppins;letter-spacing:-.8px;margin-top:4px">₹640</div>
+              <div style="font:400 13px/18px Poppins;opacity:.85">₹360 of ₹1,000 spent</div>
+              <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.3);margin-top:16px"><div style="height:100%;width:64%;border-radius:999px;background:#FFFFFF"></div></div>
+              <div style="height:52px;margin-top:12px;display:flex;align-items:center;font:400 13px/18px Poppins;opacity:.85">Resets 1 Dec</div>
+              <div style="position:absolute;right:0;bottom:0;padding:8px 0 0 8px;background:var(--canvas);border-top-left-radius:34px">
+                <span style="position:absolute;top:-20px;right:0;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+                <span style="position:absolute;bottom:0;left:-20px;width:20px;height:20px;background:radial-gradient(circle at 0 0, transparent 19.5px, var(--canvas) 20px)"></span>
+                <span style="height:52px;border-radius:999px;background:var(--ink);color:var(--onink);padding:0 22px 0 8px;display:flex;align-items:center;gap:10px;font:500 16px/1 Poppins;white-space:nowrap"><span style="width:36px;height:36px;border-radius:999px;background:var(--onink);color:var(--ink);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#ds-plus"></use></svg></span>Add expense</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Floating nav, toast, UPI app picker</div>
+          <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <div style="position:relative;width:350px;padding-top:24px">
+              <div style="height:64px;padding:8px;border-radius:999px;background:var(--nav);box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr);align-items:center">
+                <div style="display:flex;justify-content:space-evenly">
+                  <span style="width:56px;height:48px;border-radius:999px;background:var(--navon);color:var(--navontext);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10px/12px Poppins"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-home"></use></svg>Home</span>
+                  <span style="position:relative;width:56px;height:48px;color:var(--navidleicon);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10px/12px Poppins"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-inbox"></use></svg>Review<span style="position:absolute;top:2px;right:6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bad);color:#FFFFFF;font:500 11px/18px Poppins;text-align:center;box-shadow:0 0 0 2px var(--nav)">2</span></span>
+                </div>
+                <span></span>
+                <div style="display:flex;justify-content:space-evenly">
+                  <span style="width:56px;height:48px;color:var(--navidleicon);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10px/12px Poppins"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-list"></use></svg>Activity</span>
+                  <span style="width:56px;height:48px;color:var(--navidleicon);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10px/12px Poppins"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-gear"></use></svg>Settings</span>
+                </div>
+              </div>
+              <span style="position:absolute;left:50%;bottom:12px;margin-left:-38px;width:76px;height:76px;border-radius:999px;background:var(--navon);color:var(--navontext);box-shadow:0 0 0 6px var(--canvas), 0 12px 28px rgba(0,0,0,.22);display:grid;place-items:center"><svg width="32" height="32" viewBox="0 0 24 24"><use href="#ds-qr"></use></svg></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;padding:8px 18px 8px 8px;border-radius:999px;background:var(--ink);color:var(--onink);box-shadow:var(--shadow)"><span style="width:32px;height:32px;border-radius:999px;background:var(--ok);color:#FFFFFF;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#ds-check"></use></svg></span><span style="font:500 13px/18px Poppins">₹200 paid from Food. ₹440 left.</span></div>
+          </div>
+          <div style="background:var(--sheet);border-radius:24px;padding:18px 20px;display:flex;justify-content:space-between">
+            <sc-for list="{{ apps }}" as="a" hint-placeholder-count="5">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:8px;font:400 13px/18px Poppins"><span style="width:56px;height:56px;border-radius:999px;background:#FFFFFF;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);outline:{{ a.outline }};outline-offset:3px;display:grid;place-items:center;font:600 17px/1 Poppins;color:{{ a.color }}">{{ a.short }}</span>{{ a.name }}</div>
+            </sc-for>
+          </div>
+          <div style="font:400 11px/14px Poppins;color:var(--muted)">UPI logos are placeholders (letter marks). Swap in the official app logos; they are the only full-colour icons.</div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Empty and error states</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div style="background:var(--card);border-radius:24px;padding:24px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px">
+              <span style="width:56px;height:56px;border-radius:999px;background:var(--alt);color:var(--okink);display:grid;place-items:center;margin-bottom:6px"><svg width="24" height="24" viewBox="0 0 24 24"><use href="#ds-check"></use></svg></span>
+              <div style="font:500 17px/22px Poppins">Nothing to review</div>
+              <div style="font:400 13px/18px Poppins;color:var(--muted)">Unmatched bank debits show up here.</div>
+            </div>
+            <div style="background:var(--card);border-radius:24px;padding:24px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px">
+              <span style="width:56px;height:56px;border-radius:999px;background:color-mix(in srgb, var(--bad) 14%, transparent);color:var(--badink);display:grid;place-items:center;margin-bottom:6px"><svg width="24" height="24" viewBox="0 0 24 24"><use href="#ds-alert"></use></svg></span>
+              <div style="font:500 17px/22px Poppins">Couldn't save</div>
+              <div style="font:400 13px/18px Poppins;color:var(--muted)">Your changes are still here.</div>
+              <span style="margin-top:8px;height:44px;padding:0 18px;border-radius:999px;background:var(--alt);display:flex;align-items:center;gap:8px;font:500 15px/1 Poppins"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#ds-reset"></use></svg>Try again</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="font:500 13px/18px Poppins;color:var(--muted)">Bottom sheet · 32 top radius, grab handle, scrim with 6 px blur</div>
+          <div style="position:relative;height:220px;border-radius:24px;overflow:hidden;background:var(--canvas)">
+            <div style="position:absolute;inset:0;background:repeating-linear-gradient(0deg, var(--card) 0 40px, var(--canvas) 40px 52px);opacity:.6"></div>
+            <div style="position:absolute;inset:0;background:rgba(20,20,24,.28);backdrop-filter:blur(6px)"></div>
+            <div style="position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:32px 32px 0 0;padding:10px 20px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:8px">
+              <div style="width:40px;height:5px;border-radius:999px;background:var(--line);margin-bottom:10px"></div>
+              <span style="width:48px;height:48px;border-radius:999px;background:color-mix(in srgb, var(--warn) 20%, transparent);color:var(--warnink);display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#ds-alert"></use></svg></span>
+              <div style="font:500 17px/22px Poppins">Not enough in Food</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</section>
+
+<section style="display:flex;gap:32px;align-items:flex-start">
+  <div style="width:620px;display:flex;flex-direction:column;gap:20px">
+    <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Motion</div>
+    <div style="background:#FFFFFF;border-radius:28px;padding:8px 28px">
+      <sc-for list="{{ motion }}" as="m" hint-placeholder-count="12">
+        <div style="display:flex;gap:20px;padding:12px 0;border-bottom:1px solid #E6E6E8;font:400 13px/18px Poppins"><span style="width:190px;flex:none;font-weight:500">{{ m.k }}</span><span style="color:#5C5C63">{{ m.v }}</span></div>
+      </sc-for>
+      <div style="padding:14px 0;font:400 13px/18px Poppins;color:#8C8C92">Reduce motion: everything above becomes a 160 ms crossfade, counts jump to the final value.</div>
+    </div>
+  </div>
+  <div style="width:620px;display:flex;flex-direction:column;gap:20px">
+    <div style="font:600 28px/34px Poppins;letter-spacing:-.4px">Haptics</div>
+    <div style="background:#FFFFFF;border-radius:28px;padding:8px 28px">
+      <sc-for list="{{ haptics }}" as="h" hint-placeholder-count="7">
+        <div style="display:flex;gap:20px;padding:12px 0;border-bottom:1px solid #E6E6E8;font:400 13px/18px Poppins"><span style="width:130px;flex:none"><span style="font:500 11px/14px Poppins;padding:3px 9px;border-radius:999px;background:{{ h.bg }};color:{{ h.fg }}">{{ h.k }}</span></span><span style="color:#5C5C63">{{ h.v }}</span></div>
+      </sc-for>
+    </div>
+  </div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals(){
+    const core = [
+      ['canvas','#F0F0F0','#0F0F11','Screen background'],['card','#FFFFFF','#1A1A1E','Cards, header buttons'],['cardAlt','#F4F4F5','#25252B','Inputs, chips, icon circles'],['ink','#1B1B1D','#F2F2F3','Primary pills, nav, active'],
+      ['onInk','#FFFFFF','#111113','Text on ink'],['textMuted','#8C8C92','#8A8A92','Labels, meta'],['hairline','#E6E6E8','#2C2C33','Dividers, tracks'],['summary','#1B1B1D','#1F1F24','Summary card'],
+      ['success','#3BAA8B','#4CC29F','Verified, credits'],['warning','#F2A93B','#F6B95A','Pending, low'],['danger','#E5604D','#EE7562','Overspend, destructive'],['sheet','#FFFFFF','#1F1F24','Bottom sheets'],
+    ];
+    const vmap = {canvas:'canvas',card:'card',cardAlt:'alt',ink:'ink',onInk:'onink',textMuted:'muted',hairline:'line',summary:'sum',success:'ok',warning:'warn',danger:'bad',sheet:'sheet'};
+    const acc = [['lavender','lav','#8B7CF6','#9D90FF','#FFFFFF'],['apricot','apr','#FFC97A','#FFD394','#1B1B1D'],['teal','teal','#3BAA8B','#4CC29F','#FFFFFF'],['lime','lime','#D7EE7A','#DDF28E','#1B1B1D'],['coral','coral','#FF8F7A','#FFA08D','#1B1B1D'],['sky','sky','#7CC4F6','#8FCFFA','#1B1B1D'],['rose','rose','#F59AC0','#F8ACCB','#1B1B1D'],['sand','sand','#CDBA9A','#D6C6AA','#1B1B1D']];
+    const themes = ['light','dark'].map(k=>({key:k,label:k==='light'?'Light':'Dark',
+      core:core.map(([n,l,d,u])=>({name:n,hex:k==='light'?l:d,use:u,v:`var(--${vmap[n]})`})),
+      acc:acc.map(([n,v,l,d,on])=>({name:n,hex:k==='light'?l:d,v:`var(--${v})`,on}))}));
+    const type = [
+      ['Display','40/44 · 500 · −0.8','40px','44px','500','-0.8px','₹2,910'],
+      ['Greeting','30/36 · 600 · −0.5','30px','36px','600','-0.5px','Hello Aarav!'],
+      ['Screen title','20/26 · 500 · −0.2','20px','26px','500','-0.2px','Food'],
+      ['Card title','17/22 · 500','17px','22px','500','0','Recent'],
+      ['Amount','17/22 · 500','17px','22px','500','0','₹200'],
+      ['Body','15/22 · 400','15px','22px','400','0','Sharma Tea Stall'],
+      ['Label, meta','13/18 · 400 · muted','13px','18px','400','0','10:24 am, 26 Nov'],
+      ['Micro','11/14 · 500 · +0.2','11px','14px','500','0.2px','12 spends'],
+    ].map(([role,spec,size,lh,w,ls,sample])=>({role,spec,size,lh,w,ls,sample,color:role==='Label, meta'?'#8C8C92':'#1B1B1D'}));
+    const radii = [['Hero','28px','96px'],['Card','24px','88px'],['Tile','20px','80px'],['Sheet top','32px','96px'],['Interactive','999px','120px']].map(([name,r,w])=>({name,r,w}));
+    const space = [['Grid','4 pt'],['Screen gutter','20'],['Card padding','20'],['Gap between cards','12'],['Gap between sections','24'],['Icon button','48 · icon 22'],['Primary pill','56 · 16 Medium'],['Secondary pill','44'],['Segmented','52'],['Progress bar','8'],['Floating nav','64 · 16 from bottom'],['Line icons','1.5 stroke, round']].map(([k,v])=>({k,v}));
+    const mix=(c,p)=>`color-mix(in srgb, ${c} ${p}%, transparent)`;
+    const rows = [
+      {emoji:'🍜',title:'Sharma Tea Stall',meta:'10:24 am, 26 Nov',amt:'₹200',tag:'Pending',bg:mix('var(--warn)',22),fg:'var(--warnink)',bd:'transparent',color:'var(--text)',strike:'none'},
+      {emoji:'🎬',title:'PVR Cinemas',meta:'8:45 pm, 25 Nov',amt:'₹380',tag:'Not verified',bg:'transparent',fg:'var(--warnink)',bd:'var(--warn)',color:'var(--text)',strike:'none'},
+      {emoji:'🍜',title:'Sharma Tea Stall',meta:'4:15 pm, 25 Nov',amt:'₹60',tag:'Cancelled',bg:'var(--alt)',fg:'var(--muted)',bd:'transparent',color:'var(--muted)',strike:'line-through'},
+    ];
+    const tiles = [
+      {emoji:'🍜',name:'Food',chip:'9 spends',amt:'₹640',color:'var(--text)',hasTag:false,fill:'64%',bg:'var(--lav)',track:'var(--line)',notch:false},
+      {emoji:'🎬',name:'Entertainment',chip:'4 spends',amt:'₹120',color:'var(--text)',hasTag:true,tag:'Low',tBg:mix('var(--warn)',22),tFg:'var(--warnink)',fill:'24%',bg:'var(--apr)',track:'var(--line)',notch:true},
+      {emoji:'🚕',name:'Travel',chip:'15 spends',amt:'−₹60',color:'var(--badink)',hasTag:true,tag:'Overspent',tBg:mix('var(--bad)',16),tFg:'var(--badink)',fill:'0%',bg:'var(--sky)',track:mix('var(--bad)',24),notch:true},
+    ];
+    const apps = [['GPay','G','#1A73E8'],['PhonePe','Pe','#5F259F'],['Paytm','P','#00A3E0'],['CRED','C','#1B1B1D'],['BHIM','B','#E8710A']].map(([name,short,color],i)=>({name,short,color,outline:i===0?'2px solid var(--ink)':'2px solid transparent'}));
+    const motion = [
+      ['Tokens','micro 120 · standard 240 · emphasis 360 ms · ease cubic-bezier(0.2, 0, 0, 1)'],
+      ['Springs','soft (damping 18, stiffness 180) for sheets and cards · snappy (22, 320) for presses and segment pill'],
+      ['Screen push','Slides in from the right; previous screen shifts back 20% and dims. Edge swipe goes back.'],
+      ['Scan, Add expense','Slide up as sheets; swipe down to close.'],
+      ['Sheets','Spring up (soft) over a fading scrim with 6 px blur.'],
+      ['Press','Cards, tiles and pills scale to 97% and spring back; circle buttons 94%.'],
+      ['Segmented','Ink pill slides to the new option on the snappy spring.'],
+      ['Balances','Count to new values over standard 240 ms.'],
+      ['Progress, ring','Bars and ring segments ease to new lengths over emphasis 360 ms.'],
+      ['Lists','Rows fade in and rise 8 px, 30 ms stagger, at most 8. Filter changes crossfade.'],
+      ['Scan corners','Breathe (scale 1 → 0.93, 1.8 s) while searching; snap onto the QR on detection.'],
+      ['SMS confirmed','Banner collapses (360) → amount counts (240) → toast drops, leaves after 2.5 s.'],
+      ['Theme','Whole app crossfades (240).'],
+    ].map(([k,v])=>({k,v}));
+    const haptics = [
+      ['Selection','Chips, toggles, segments, filters, tabs, keypad keys',mix('#1B1B1D',8),'#1B1B1D'],
+      ['Light','Primary pills, Scan & pay, Pay with GPay, sheet opening',mix('#1B1B1D',8),'#1B1B1D'],
+      ['Medium','QR detected, long-press to reorder','#5C5C63','#FFFFFF'],
+      ['Success','Payment confirmed by SMS, wallet created, onboarding finished',mix('#3BAA8B',16),'#23806A'],
+      ['Warning','Not-enough sheet, Pay anyway',mix('#F2A93B',22),'#9A5B0C'],
+      ['Error','Invalid QR, save failed',mix('#E5604D',16),'#C4412D'],
+      ['Heavy','Reset app, archive wallet','#1B1B1D','#FFFFFF'],
+    ].map(([k,v,bg,fg])=>({k,v,bg,fg}));
+    return {themes,type,radii,space,rows,tiles,apps,motion,haptics};
+  }
+}
+</script>
+</body>
+</html>

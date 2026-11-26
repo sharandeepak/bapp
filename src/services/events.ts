@@ -1,0 +1,31 @@
+// In-process change feed. Services emit after a successful write; hooks subscribe and re-read,
+// so a payment confirmed by SMS updates Home without the screen knowing who wrote it.
+import type { Entry } from '@/types/ledger';
+
+export type AppEvent =
+  /** Entries were added or changed in these wallets. */
+  | { type: 'entries-changed'; walletIds: string[] }
+  /** A wallet was created, edited, archived, restored or reordered. */
+  | { type: 'wallets-changed' }
+  /** A pending payment was confirmed by a bank SMS (SPEC.md section 5: toast and success haptic). */
+  | { type: 'payment-confirmed'; entry: Entry }
+  /** Bank SMS waiting in To review changed. */
+  | { type: 'review-changed' };
+
+type Listener = (event: AppEvent) => void;
+
+export class AppEvents {
+  private readonly listeners = new Set<Listener>();
+
+  emit(event: AppEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+
+  /** Returns the unsubscribe function. */
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+}

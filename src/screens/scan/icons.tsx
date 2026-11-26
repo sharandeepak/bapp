@@ -36,6 +36,12 @@ export const LinkIcon = (p: IconProps) => (
   </Line>
 );
 
+export const ArrowRightIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Path d="M5 12h14M13 6l6 6-6 6" />
+  </Line>
+);
+
 export const CameraIcon = (p: IconProps) => (
   <Line {...p}>
     <Path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />

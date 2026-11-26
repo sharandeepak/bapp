@@ -3,7 +3,7 @@ import * as Linking from 'expo-linking';
 
 import type { UpiAppId } from '@/types/settings';
 
-import { UPI_APP_TARGETS } from './apps';
+import { GENERIC_PAY_PREFIX, UPI_APP_TARGETS } from './apps';
 import type { UpiAppsRepository } from './index';
 
 /**
@@ -34,5 +34,15 @@ export class NativeUpiAppsRepository implements UpiAppsRepository {
         () => false,
       );
     }
+  }
+
+  async openPayment(app: UpiAppId, query: string): Promise<boolean> {
+    const { payPrefix } = UPI_APP_TARGETS[app];
+    const urls = payPrefix === GENERIC_PAY_PREFIX ? [payPrefix] : [payPrefix, GENERIC_PAY_PREFIX];
+    for (const prefix of urls) {
+      // openURL rejects when no installed app answers the link.
+      if (await Linking.openURL(`${prefix}${query}`).then(() => true, () => false)) return true;
+    }
+    return false;
   }
 }

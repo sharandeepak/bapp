@@ -3,10 +3,10 @@
 // grab handle (40 x 5, hairline) and a blurred scrim (6 px blur under the scrim colour) that
 // fades in behind it. Render it as the last child of the screen root so the scrim covers the
 // screen. The sheet springs up and drags to dismiss natively.
-import { BottomSheet, Host, type SnapPoint } from '@expo/ui';
+import { BottomSheet, Host, RNHostView, type SnapPoint } from '@expo/ui';
 import { BlurView } from 'expo-blur';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -27,9 +27,19 @@ type Props = {
 const BLUR_INTENSITY = 30;
 const HANDLE_W = 40;
 const HANDLE_H = 5;
+/** Material 3 caps a modal bottom sheet at 640 dp wide, so hosted content stops there too. */
+const ANDROID_SHEET_MAX_W = 640;
+/**
+ * Native sheets size to the hosted view in both axes, so it takes an explicit width. Web's dialog
+ * sets the width itself: there the hosted view fills it and only the height follows the content
+ * (`matchContents: true` would make it `fit-content` wide and shrink grids and pills).
+ */
+const MATCH_CONTENTS = Platform.OS === 'web' ? { vertical: true } : true;
 
 export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, children, testID }: Props) {
   const { colors, type, spacing, scheme } = useTheme();
+  const { width } = useWindowDimensions();
+  const hostedWidth = Platform.OS === 'web' ? undefined : Platform.OS === 'android' ? Math.min(width, ANDROID_SHEET_MAX_W) : width;
   return (
     <>
       <Scrim visible={isPresented} />
@@ -45,18 +55,23 @@ export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, chi
           scrimColor="transparent"
           testID={testID}
         >
-          <View style={[styles.content, { paddingHorizontal: spacing.gutter }]}>
-            <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.handle, { backgroundColor: colors.hairline }]} />
-            {title ? (
-              <View style={styles.titles}>
-                <Text accessibilityRole="header" style={[type.screenTitle, { color: colors.text }]}>
-                  {title}
-                </Text>
-                {subtitle ? <Text style={[type.label, { color: colors.textMuted }]}>{subtitle}</Text> : null}
-              </View>
-            ) : null}
-            {children}
-          </View>
+          {/* The sheet body is Compose on Android and SwiftUI on iOS. React Native views inside it
+              render only through RNHostView; without it the sheet opens empty. matchContents sizes
+              the native sheet to this view, which takes the window width explicitly. */}
+          <RNHostView matchContents={MATCH_CONTENTS}>
+            <View style={[styles.content, { width: hostedWidth, paddingHorizontal: spacing.gutter }]}>
+              <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.handle, { backgroundColor: colors.hairline }]} />
+              {title ? (
+                <View style={styles.titles}>
+                  <Text accessibilityRole="header" style={[type.screenTitle, { color: colors.text }]}>
+                    {title}
+                  </Text>
+                  {subtitle ? <Text style={[type.label, { color: colors.textMuted }]}>{subtitle}</Text> : null}
+                </View>
+              ) : null}
+              {children}
+            </View>
+          </RNHostView>
         </BottomSheet>
       </Host>
     </>

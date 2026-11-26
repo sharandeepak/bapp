@@ -1,20 +1,19 @@
 import { expect, test } from './fixtures';
 import { seedApp } from './seed';
 
-// SPEC.md section 4 (scan, pay) and section 5 (SMS auto-confirm) on web: paste a UPI link, pay
+// SPEC.md section 4 (scan, pay) and section 5 (SMS auto-confirm) on web: enter a UPI link, pay
 // with the pending hold, then the web dev panel's simulated bank SMS confirms it.
 const LINK = 'upi://pay?pa=sharmatea@ybl&pn=Sharma%20Tea%20Stall&mc=5812';
 
 test.describe('Scan, pay and SMS confirm', () => {
-  test('pastes a UPI link, pays from Food and confirms by a simulated bank SMS', async ({ page, context }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  test('enters a UPI link, pays from Food and confirms by a simulated bank SMS', async ({ page }) => {
     await seedApp(page);
 
-    // Scan: paste the link from the clipboard.
+    // Scan: enter the link in the link field and submit it.
     await page.getByRole('button', { name: 'Scan and pay' }).click();
     await expect(page.getByTestId('scan-screen')).toBeVisible();
-    await page.evaluate((link) => navigator.clipboard.writeText(link), LINK);
-    await page.getByTestId('scan-paste').click();
+    await page.getByTestId('scan-link-input').fill(LINK);
+    await page.getByTestId('scan-link-submit').click();
 
     // Pay: the merchant code 5812 suggests Food.
     await expect(page.getByTestId('pay-screen')).toBeVisible();

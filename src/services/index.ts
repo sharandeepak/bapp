@@ -3,7 +3,6 @@
 import type { AuthRepository } from '@/repositories/auth';
 import type { BankSmsRepository } from '@/repositories/bank-sms';
 import type { CameraRepository } from '@/repositories/camera';
-import type { ClipboardRepository } from '@/repositories/clipboard';
 import type { EntriesRepository } from '@/repositories/entries';
 import type { FilesRepository } from '@/repositories/files';
 import type { HapticsRepository } from '@/repositories/haptics';
@@ -42,7 +41,6 @@ export type Repositories = {
   sharer: SharerRepository;
   qrImage: QrImageRepository;
   camera: CameraRepository;
-  clipboard: ClipboardRepository;
   files: FilesRepository;
   haptics: HapticsRepository;
 };

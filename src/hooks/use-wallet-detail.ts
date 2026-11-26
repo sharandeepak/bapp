@@ -2,7 +2,7 @@ import { dayKeyOf, nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period'
 import { shortDateOf } from '@/lib/labels';
 import type { WalletColorKey } from '@/types/ledger';
 
-import { entryListState, entryRowView, groupByDay, leftShare, money, pendingText } from './entry-view';
+import { entryListState, entryRowView, groupByDay, leftShare, money, pendingText, walletNeighbours } from './entry-view';
 import { useAction } from './use-action';
 import { useEntries, usePendingEntries } from './use-entries';
 import { useEntryFilter } from './use-entry-filter';
@@ -26,6 +26,8 @@ export type WalletHeaderView = {
   noLimit: boolean;
   /** "Resets 1 Dec". */
   resetLabel: string;
+  /** The previous active wallet's id, for a swipe up on the hero card. Wraps around. */
+  previousId: string | null;
   /** The next active wallet, shown on the peeking layer. */
   next: { id: string; emoji: string; name: string; accent: WalletColorKey; amountLabel: string } | null;
 };
@@ -59,8 +61,7 @@ export function useWalletDetail(walletId: string) {
   else if (wallet.state.status === 'ready') {
     const w = wallet.state.data;
     const active = list.state.status === 'ready' ? list.state.data : [];
-    const index = active.findIndex((a) => a.id === w.id);
-    const nextWallet = active.length > 1 && index >= 0 ? active[(index + 1) % active.length] : undefined;
+    const { previous: previousWallet, next: nextWallet } = walletNeighbours(active, w.id);
     header = {
       status: 'ready',
       view: {
@@ -76,6 +77,7 @@ export function useWalletDetail(walletId: string) {
         progress: leftShare(w),
         noLimit: !w.hasLimit,
         resetLabel: `Resets ${shortDateOf(periodStart(nextPeriodKey(periodKeyOf(now))))}`,
+        previousId: previousWallet?.id ?? null,
         next: nextWallet
           ? {
               id: nextWallet.id,

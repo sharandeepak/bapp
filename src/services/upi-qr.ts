@@ -80,3 +80,56 @@ export function parseUpiQr(text: string): QrParseResult {
     },
   };
 }
+
+/** Paise as UPI's `am`: rupees with two decimals, "200.00". */
+function amountParam(amount: Paise): string {
+  return `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`;
+}
+
+/** A whole surrogate pair, or a lone half of one. A lone half makes `encodeURIComponent` throw. */
+const SURROGATES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
+
+/** Drops half an emoji (cut by a length limit) and keeps whole ones. */
+function wellFormed(text: string): string {
+  return text.replace(SURROGATES, (unit) => (unit.length === 2 ? unit : ''));
+}
+
+/** `value` is null for a pair written without `=`, which goes out unchanged. */
+type Pair = { name: string; key: string; value: string | null };
+
+/**
+ * SPEC.md section 4, "Prefilled": the query string handed to the UPI app so it opens with the
+ * payee and amount filled in. Every pair from the scanned QR is kept as written. Each `am` that
+ * already equals `amount` stays untouched, so a signed, shop-set QR goes out byte for byte; any
+ * other `am` (empty, zero, a second one) is set in place, and one is added when there is none.
+ * `cu=INR` is added when missing or set in place when empty. `note` becomes `tn` only when the
+ * shop set none (absent or blank). Null when `raw` is not a `upi://pay` link. Throws when
+ * `amount` is not positive whole paise.
+ */
+export function prefillQuery(raw: string, amount: Paise, note: string): string | null {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('Payment amount must be positive whole paise');
+  const match = UPI_PAY.exec(raw);
+  if (!match) return null;
+
+  const pairs: Pair[] = (match[1] ?? '')
+    .split('&')
+    .filter((part) => part !== '')
+    .map((part) => {
+      const eq = part.indexOf('=');
+      const key = eq === -1 ? part : part.slice(0, eq);
+      return { key, name: decode(key).toLowerCase(), value: eq === -1 ? null : part.slice(eq + 1) };
+    });
+  const blank = (pair: Pair) => decode(pair.value ?? '').trim() === '';
+  /** Sets every `name` pair that `keep` rejects, in place. Adds one when there is none. */
+  const ensure = (name: string, value: string, keep: (pair: Pair) => boolean) => {
+    const found = pairs.filter((pair) => pair.name === name);
+    if (found.length === 0) pairs.push({ name, key: name, value });
+    for (const pair of found) if (!keep(pair)) pair.value = value;
+  };
+
+  ensure('am', amountParam(amount), (pair) => parseAmount(decode(pair.value ?? '')) === amount);
+  ensure('cu', 'INR', (pair) => !blank(pair));
+  const text = wellFormed(note).trim();
+  if (text !== '' && pairs.every((pair) => pair.name !== 'tn' || blank(pair))) ensure('tn', encodeURIComponent(text), () => false);
+  return pairs.map((pair) => (pair.value === null ? pair.key : `${pair.key}=${pair.value}`)).join('&');
+}

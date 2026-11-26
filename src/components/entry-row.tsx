@@ -1,6 +1,7 @@
 // Entry row from the design system ("entry rows") and the `detail` and `activity` lists: a
 // 44 icon circle (emoji, merchant initials, or the success arrow for money in), title, meta
-// line ("10:24 am, 26 Nov"), the amount ("+₹1,000" in, "₹200" out) and an optional tag.
+// line ("10:24 am, 26 Nov"), the amount ("+₹1,000" in green, "−₹200" out in danger ink) and an
+// optional tag.
 // Cancelled entries show the amount muted and struck through.
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -33,7 +34,7 @@ export function EntryRow({ leading, title, meta, amount, direction, tag, onPress
   const { colors, type } = useTheme();
   const cancelled = tag === 'cancelled';
   const amountText = directedINR(amount, direction);
-  const amountColor = cancelled ? colors.textMuted : direction === 'in' ? colors.successInk : colors.text;
+  const amountColor = cancelled ? colors.textMuted : direction === 'in' ? colors.successInk : colors.dangerInk;
   const label = [title, meta, direction === 'in' ? `${amountText} in` : amountText, tag ? statusTagLabel(tag) : null].filter(Boolean).join(', ');
 
   const content = (

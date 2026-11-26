@@ -17,6 +17,7 @@ import {
   rowTag,
   spendsLabel,
   verifyLine,
+  walletNeighbours,
   walletTileView,
   type EntryRowView,
 } from './entry-view';
@@ -158,6 +159,23 @@ describe('pendingText', () => {
     { case: 'neither', over: { amount: 20050, merchantName: null, merchantUpiId: null }, expected: 'Waiting for bank SMS. ₹200.50 pending.' },
   ])('$case', ({ over, expected }) => {
     expect(pendingText(row({ status: 'pending', ...over }))).toBe(expected);
+  });
+});
+
+// SPEC.md F4, design `detail`: swipe the hero to the next (down) or previous (up) active wallet, wrapping around.
+describe('walletNeighbours', () => {
+  const ids = (...list: string[]) => list.map((id) => ({ id }));
+  it.each<{ case: string; active: { id: string }[]; id: string; expected: { previous: string | null; next: string | null } }>([
+    { case: 'no active wallets', active: [], id: 'food', expected: { previous: null, next: null } },
+    { case: 'the only wallet has no neighbours', active: ids('food'), id: 'food', expected: { previous: null, next: null } },
+    { case: 'two wallets point at each other', active: ids('food', 'travel'), id: 'food', expected: { previous: 'travel', next: 'travel' } },
+    { case: 'middle wallet', active: ids('food', 'travel', 'fun'), id: 'travel', expected: { previous: 'food', next: 'fun' } },
+    { case: 'first wraps back to the last', active: ids('food', 'travel', 'fun'), id: 'food', expected: { previous: 'fun', next: 'travel' } },
+    { case: 'last wraps on to the first', active: ids('food', 'travel', 'fun'), id: 'fun', expected: { previous: 'travel', next: 'food' } },
+    { case: 'an archived wallet is not in the list', active: ids('food', 'travel'), id: 'old', expected: { previous: null, next: null } },
+  ])('$case', ({ active, id, expected }) => {
+    const result = walletNeighbours(active, id);
+    expect({ previous: result.previous?.id ?? null, next: result.next?.id ?? null }).toEqual(expected);
   });
 });
 

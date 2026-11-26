@@ -1,5 +1,6 @@
-// `pay-opening` (SPEC.md section 4 step 4.3): "Scan the shop's QR in GPay" over the blurred Pay
-// screen for about a second while the hook opens the app. When the app cannot open, the same
+// `pay-opening` (SPEC.md section 4 step 4.3): "Opening GPay with ₹200 filled in" (Prefilled) or
+// "Scan the shop's QR in GPay" (Scan again) over the blurred Pay screen for about a second while
+// the hook opens the app. When the app cannot open, the same
 // overlay says "Open GPay yourself and scan the QR" and offers the way back Home; the pending
 // hold is already saved, so the SMS matcher can still confirm it.
 import { BlurView } from 'expo-blur';
@@ -8,6 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { PrimaryPill } from '@/components/button';
+import { displayINR } from '@/components/format';
 import { UpiAppLogo } from '@/components/upi-app';
 import type { PayView } from '@/hooks/use-pay';
 import { motion, tint, useTheme } from '@/theme';
@@ -33,9 +35,11 @@ export function OpeningOverlay({ view, onDone }: Props) {
   const app = phase.name === 'opening' ? phase.app : view.app;
   const message =
     phase.name === 'opening'
-      ? appName
-        ? `Scan the shop's QR in ${appName}`
-        : 'Opening your UPI app'
+      ? phase.prefill
+        ? `Opening ${appName ?? 'your UPI app'} with ${displayINR(phase.prefill.amount)} filled in`
+        : appName
+          ? `Scan the shop's QR in ${appName}`
+          : 'Opening your UPI app'
       : phase.name === 'open-failed'
         ? phase.message
         : `Open ${appName ?? 'your UPI app'} yourself and scan the QR`;

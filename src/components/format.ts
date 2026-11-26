@@ -10,9 +10,9 @@ export function displayINR(paise: Paise): string {
   return formatINR(paise).replace('-', MINUS);
 }
 
-/** Money in shows a leading plus ("+₹1,000"); money out shows the plain amount ("₹200"). */
+/** Money in shows a leading plus ("+₹1,000"); money out shows the design's minus ("−₹200"). */
 export function directedINR(paise: Paise, direction: 'in' | 'out'): string {
-  return direction === 'in' ? `+${displayINR(Math.abs(paise))}` : displayINR(Math.abs(paise));
+  return `${direction === 'in' ? '+' : MINUS}${displayINR(Math.abs(paise))}`;
 }
 
 /**

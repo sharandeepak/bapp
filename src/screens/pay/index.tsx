@@ -1,7 +1,9 @@
 // Pay (SPEC.md section 4 steps 3 and 4, F2; design keys `pay`, `pay-locked`, `pay-notenough`,
 // `pay-apps`, `pay-opening`). Merchant card, amount, wallet chips, what's left, note and
-// "Remember", then "Pay ₹200 with GPay". The hook writes the pending hold and opens the app;
-// this screen renders each phase and goes Home once the hand-off is done.
+// "Remember", then "Pay ₹200 with GPay", which opens the app with the payee and amount filled in.
+// Under it, "Scan in GPay instead" opens the app to scan the shop's QR there, and "Share QR
+// instead". The hook writes the pending hold and opens the app; this screen renders each phase
+// and goes Home once the hand-off is done.
 import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
@@ -32,6 +34,11 @@ import { appDisplay } from './upi-app-display';
 type Props = { raw: string };
 
 type OpenSheet = 'wallets' | 'apps' | null;
+
+/** Scroll padding under the last field before the footer has measured itself. */
+const FOOTER_FALLBACK = 170;
+/** Space between the last field and the top of the footer. */
+const FOOTER_CLEARANCE = 20;
 
 export function Pay({ raw }: Props) {
   const { colors, type, spacing } = useTheme();
@@ -156,6 +163,10 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
   const saving = view.phase.name === 'saving';
   const amountLabel = view.amount.value !== null && view.amount.value > 0 ? `Pay ${displayINR(view.amount.value)}` : 'Pay';
   const payLabel = view.appName ? `${amountLabel} with ${view.appName}` : amountLabel;
+  const scanLabel = `Scan in ${view.appName ?? 'your UPI app'} instead`;
+  // The footer floats over the form and grows when its links wrap to two lines (always on a
+  // 360-wide phone), so the form's bottom padding follows the footer's measured height.
+  const [footerHeight, setFooterHeight] = useState(0);
 
   return (
     <>
@@ -165,7 +176,7 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           styles.content,
           {
             paddingHorizontal: spacing.gutter,
-            paddingBottom: 170 + insets.bottom,
+            paddingBottom: footerHeight > 0 ? footerHeight + FOOTER_CLEARANCE : FOOTER_FALLBACK + insets.bottom,
           },
         ]}
       >
@@ -249,6 +260,7 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
       </ScrollView>
 
       <View
+        onLayout={(event) => setFooterHeight(Math.ceil(event.nativeEvent.layout.height))}
         style={[
           styles.footer,
           {
@@ -279,7 +291,10 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           }
           testID="pay-button"
         />
-        {view.canShare ? <TextLink label="Share QR instead" onPress={() => void pay.shareInstead()} disabled={!view.canPay || saving} testID="pay-share" /> : null}
+        <View style={styles.links}>
+          <TextLink label={scanLabel} onPress={() => void pay.scanInstead()} disabled={!view.canPay || saving} testID="pay-scan" />
+          {view.canShare ? <TextLink label="Share QR instead" onPress={() => void pay.shareInstead()} disabled={!view.canPay || saving} testID="pay-share" /> : null}
+        </View>
       </View>
     </>
   );
@@ -319,4 +334,5 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     gap: 4,
   },
+  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8 },
 });

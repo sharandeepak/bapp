@@ -8,7 +8,7 @@ import type { UpiAppId } from '@/types/settings';
 import { walletBalance } from './balance';
 import { suggestWallet, type WalletSuggestion } from './categories';
 import type { Repositories, ServiceDeps } from './index';
-import { parseUpiQr, type QrParseResult } from './upi-qr';
+import { parseUpiQr, prefillQuery, type QrParseResult } from './upi-qr';
 
 /** Display names for the hand-off copy ("Pay ₹200 with GPay", "Open GPay yourself"). */
 export const UPI_APP_NAMES: Record<UpiAppId, string> = {
@@ -81,7 +81,11 @@ export type StartPaymentResult =
   /** The pending debit exists. `memorySaved` is false when remember was off or its write failed. */
   | { status: 'held'; entryId: string; memorySaved: boolean };
 
-export type HandOffResult = { opened: true; app: UpiAppId } | { opened: false; app: UpiAppId | null; message: string };
+/** `prefilled`: the app opened on its payment screen with the amount filled in, not on its home screen. */
+export type HandOffResult = { opened: true; app: UpiAppId; prefilled: boolean } | { opened: false; app: UpiAppId | null; message: string };
+
+/** What the "Prefilled" hand-off fills in. `amount` is the held amount. */
+export type PrefillInput = { qr: ParsedQr; amount: Paise; note: string };
 
 export type ScanResult =
   | { status: 'parsed'; qr: ParsedQr }
@@ -89,9 +93,7 @@ export type ScanResult =
   /** The photo picker was closed without a pick. */
   | { status: 'cancelled' }
   /** The picked image has no readable QR. */
-  | { status: 'no-qr' }
-  /** The clipboard holds no text. */
-  | { status: 'empty' };
+  | { status: 'no-qr' };
 
 function toScan(result: QrParseResult): ScanResult {
   return result.ok ? { status: 'parsed', qr: result.qr } : { status: 'invalid', error: result.error };
@@ -116,10 +118,9 @@ export class PaymentService {
     return toScan(parseUpiQr(text));
   }
 
-  /** "Paste UPI link". Surrounding whitespace from a copy is dropped; the link itself is kept as is. */
-  async pasteFromClipboard(): Promise<ScanResult> {
-    const text = (await this.repos.clipboard.readText())?.trim() ?? '';
-    return text === '' ? { status: 'empty' } : this.scanText(text);
+  /** A UPI link typed or pasted into the Scan screen's field. Surrounding whitespace is dropped; the link itself is kept as is. */
+  scanLink(text: string): ScanResult {
+    return this.scanText(text.trim());
   }
 
   /** "Pick from gallery": pick a photo and decode its first QR. */
@@ -221,12 +222,18 @@ export class PaymentService {
 
   /**
    * SPEC.md section 4 step 4.4: open the app chosen for this payment, else the preferred app, else
-   * the first listed. When it cannot open, the screen shows `message` (section 10).
+   * the first listed. With `prefill` ("Prefilled") the app opens on its payment screen with the
+   * payee and amount filled in; when it refuses the link, the app opens as for "Scan again". When
+   * it cannot open at all, the screen shows `message` (section 10).
    */
-  async openUpiApp(choice?: UpiAppId): Promise<HandOffResult> {
+  async openUpiApp(choice?: UpiAppId, prefill?: PrefillInput): Promise<HandOffResult> {
     const app = choice ?? (await this.deps.settings.get('preferredUpiApp')) ?? (await this.deps.settings.get('upiApps'))[0] ?? null;
     if (app === null) return { opened: false, app: null, message: 'Open your UPI app and scan the QR' };
-    if (await this.repos.upiApps.open(app)) return { opened: true, app };
+    if (prefill) {
+      const query = prefillQuery(prefill.qr.raw, prefill.amount, prefill.note);
+      if (query !== null && (await this.repos.upiApps.openPayment(app, query))) return { opened: true, app, prefilled: true };
+    }
+    if (await this.repos.upiApps.open(app)) return { opened: true, app, prefilled: false };
     return { opened: false, app, message: `Open ${UPI_APP_NAMES[app]} yourself and scan the QR` };
   }
 

@@ -10,10 +10,10 @@ import { useServices } from './use-services';
 import { useSetting } from './use-setting';
 import { useSettingWriter } from './use-settings';
 
-export type ScanError = QrParseError | 'no_qr' | 'clipboard_empty' | 'failed';
+export type ScanError = QrParseError | 'no_qr' | 'failed';
 
 export type ScanState =
-  /** Waiting for the camera, a paste or a gallery pick. */
+  /** Waiting for the camera, a typed link or a gallery pick. */
   | { status: 'idle' }
   | { status: 'loading' }
   /** A valid UPI QR. Navigate to Pay with `qr.raw`. */
@@ -24,11 +24,10 @@ export type CameraPermissionState = { status: 'loading' } | { status: 'ready'; v
 
 const OTHER_MESSAGES: Record<Exclude<ScanError, QrParseError | 'failed'>, string> = {
   no_qr: 'No QR found in this photo',
-  clipboard_empty: 'Copy a UPI link first',
 };
 
 /**
- * SPEC.md section 4 step 2: the Scan screen's three sources (camera, gallery, paste) and the camera
+ * SPEC.md section 4 step 2: the Scan screen's three sources (camera, gallery, typed or pasted link) and the camera
  * permission. PR9 renders `CameraView` and passes each barcode string to `onScanned`.
  * Haptics (section 9): QR detected is medium impact, an invalid QR is an error notification.
  */
@@ -66,9 +65,6 @@ export function useScan() {
         setState({ status: 'error', error: 'no_qr', message: OTHER_MESSAGES.no_qr });
         void haptics.notify('error');
         return;
-      case 'empty':
-        setState({ status: 'error', error: 'clipboard_empty', message: OTHER_MESSAGES.clipboard_empty });
-        return;
       case 'cancelled':
         setState({ status: 'idle' });
         return;
@@ -89,9 +85,6 @@ export function useScan() {
     }
   };
 
-  /** "Paste UPI link". */
-  const paste = () => run(() => payments.pasteFromClipboard());
-
   /** "Pick from gallery": opens the photo picker and decodes the first QR in the picked image. */
   const pickFromGallery = () => run(() => payments.scanImage());
 
@@ -100,6 +93,16 @@ export function useScan() {
     if (busy.current || state.status === 'ready' || data === lastScanned.current) return;
     lastScanned.current = data;
     show(payments.scanText(data));
+  };
+
+  /**
+   * The typed or pasted UPI link. A fresh attempt each time, even when it repeats the last string,
+   * and it replaces a result already showing. Whitespace around the link is dropped by the service.
+   */
+  const submitLink = (text: string) => {
+    if (busy.current) return;
+    lastScanned.current = null;
+    show(payments.scanLink(text));
   };
 
   /** Back to scanning, for "Scan again" after an error or when returning from Pay. */
@@ -116,7 +119,7 @@ export function useScan() {
     }
   };
 
-  return { state, permission, requestPermission, paste, pickFromGallery, onScanned, reset };
+  return { state, permission, requestPermission, pickFromGallery, onScanned, submitLink, reset };
 }
 
 /**

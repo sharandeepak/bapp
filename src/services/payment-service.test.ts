@@ -331,9 +331,9 @@ describe('PaymentService.startPayment', () => {
 // SPEC.md section 4 step 4.4 and section 10: open the UPI app, or tell the person to open it
 describe('PaymentService.openUpiApp', () => {
   it.each<{ case: string; installed: UpiAppId[]; apps: UpiAppId[]; preferred: UpiAppId | null; choose: UpiAppId | undefined; expected: HandOffResult; opened: UpiAppId[] }>([
-    { case: 'opens the preferred app', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: undefined, expected: { opened: true, app: 'gpay' }, opened: ['gpay'] },
-    { case: 'the app chosen for this payment wins', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: 'phonepe', expected: { opened: true, app: 'phonepe' }, opened: ['phonepe'] },
-    { case: 'no preferred app uses the first listed', installed: ['paytm'], apps: ['paytm', 'gpay'], preferred: null, choose: undefined, expected: { opened: true, app: 'paytm' }, opened: ['paytm'] },
+    { case: 'opens the preferred app', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: undefined, expected: { opened: true, app: 'gpay', prefilled: false }, opened: ['gpay'] },
+    { case: 'the app chosen for this payment wins', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: 'phonepe', expected: { opened: true, app: 'phonepe', prefilled: false }, opened: ['phonepe'] },
+    { case: 'no preferred app uses the first listed', installed: ['paytm'], apps: ['paytm', 'gpay'], preferred: null, choose: undefined, expected: { opened: true, app: 'paytm', prefilled: false }, opened: ['paytm'] },
     {
       case: 'app that cannot open says to open it yourself',
       installed: [],
@@ -355,6 +355,63 @@ describe('PaymentService.openUpiApp', () => {
 
     expect(await services.payments.openUpiApp(choose)).toEqual(expected);
     expect(upi.opened).toEqual(opened);
+    expect(upi.prefilled).toEqual([]);
+  });
+});
+
+// SPEC.md section 4, "Prefilled": open the UPI app with the payee and amount filled in, else fall back to scanning
+describe('PaymentService.openUpiApp with prefill', () => {
+  const TEA_QUERY = 'pa=Tea@OKAXIS&pn=Tea%20Stall&mc=5812&am=200.00&cu=INR';
+  it.each<{
+    case: string;
+    installed: UpiAppId[];
+    prefillWorks: boolean;
+    qr: ParsedQr;
+    amount: number;
+    note: string;
+    expected: HandOffResult;
+    prefilled: { app: UpiAppId; query: string }[];
+    opened: UpiAppId[];
+    /** Null: no app chosen for this payment. */
+    choose?: UpiAppId | null;
+    preferred?: UpiAppId | null;
+    apps?: UpiAppId[];
+  }>([
+    { case: 'opens GPay with the amount filled in', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [{ app: 'gpay', query: TEA_QUERY }], opened: [] },
+    { case: 'the note goes along as tn', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: 'Chai', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [{ app: 'gpay', query: `${TEA_QUERY}&tn=Chai` }], opened: [] },
+    {
+      case: "shop-set amount goes out as the shop wrote it",
+      installed: ['gpay'],
+      prefillWorks: true,
+      qr: LOCKED,
+      amount: 15000,
+      note: '',
+      expected: { opened: true, app: 'gpay', prefilled: true },
+      prefilled: [{ app: 'gpay', query: 'pa=shop@ybl&pn=Shop&am=150.00&mc=0000&cu=INR' }],
+      opened: [],
+    },
+    { case: 'payment link refused falls back to opening the app to scan', installed: ['gpay'], prefillWorks: false, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: ['gpay'] },
+    { case: 'app missing says to open it yourself', installed: [], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: false, app: 'gpay', message: 'Open GPay yourself and scan the QR' }, prefilled: [], opened: [] },
+    { case: 'no app chosen prefills the preferred app', installed: ['gpay', 'phonepe'], prefillWorks: true, choose: null, preferred: 'phonepe', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'phonepe', prefilled: true }, prefilled: [{ app: 'phonepe', query: TEA_QUERY }], opened: [] },
+    { case: 'no UPI app set up says to open one', installed: ['gpay'], prefillWorks: true, choose: null, apps: [], qr: TEA, amount: 20000, note: '', expected: { opened: false, app: null, message: 'Open your UPI app and scan the QR' }, prefilled: [], opened: [] },
+  ])('$case', async ({ installed, prefillWorks, choose = 'gpay', preferred = null, apps = ['gpay'], qr, amount, note, expected, prefilled, opened }) => {
+    const t = testServices(NOW);
+    const upi = new MemoryUpiAppsRepository(installed, prefillWorks);
+    t.repos.upiApps = upi;
+    await t.services.settings.set('upiApps', apps);
+    await t.services.settings.set('preferredUpiApp', preferred);
+
+    expect(await t.services.payments.openUpiApp(choose ?? undefined, { qr, amount, note })).toEqual(expected);
+    expect(upi.prefilled).toEqual(prefilled);
+    expect(upi.opened).toEqual(opened);
+    // The hold is made once, by startPayment. Opening the app writes no entry.
+    expect((await t.repos.entries.listPending())).toEqual([]);
+  });
+
+  it('an amount that is not positive whole paise is an error, not a silent scan', async () => {
+    const t = testServices(NOW);
+    t.repos.upiApps = new MemoryUpiAppsRepository(['gpay']);
+    await expect(t.services.payments.openUpiApp('gpay', { qr: TEA, amount: 0, note: '' })).rejects.toThrow('Payment amount must be positive whole paise');
   });
 });
 
@@ -371,7 +428,7 @@ describe('PaymentService.shareQr', () => {
   });
 });
 
-// SPEC.md section 4 step 2: camera, gallery and paste all end in a parsed QR or an error
+// SPEC.md section 4 step 2: camera, gallery and a typed or pasted link all end in a parsed QR or an error
 describe('PaymentService scan sources', () => {
   const GOOD = 'upi://pay?pa=tea@okaxis&pn=Tea';
 
@@ -384,16 +441,16 @@ describe('PaymentService scan sources', () => {
     expect(services.payments.scanText(text)).toEqual(expected);
   });
 
-  it.each<{ case: string; clipboard: string | null; expected: ScanResult }>([
-    { case: 'UPI link parses', clipboard: GOOD, expected: { status: 'parsed', qr: parsed(GOOD) } },
-    { case: 'surrounding whitespace from a copy is trimmed', clipboard: `  ${GOOD}\n`, expected: { status: 'parsed', qr: parsed(GOOD) } },
-    { case: 'empty clipboard', clipboard: null, expected: { status: 'empty' } },
-    { case: 'blank clipboard', clipboard: '   ', expected: { status: 'empty' } },
-    { case: 'other text', clipboard: 'hello', expected: { status: 'invalid', error: 'not_upi' } },
-  ])('pasteFromClipboard: $case', async ({ clipboard, expected }) => {
-    const t = testServices(NOW);
-    t.repos.clipboard.text = clipboard;
-    expect(await t.services.payments.pasteFromClipboard()).toEqual(expected);
+  it.each<{ case: string; text: string; expected: ScanResult }>([
+    { case: 'UPI link parses', text: GOOD, expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'surrounding whitespace from a paste is trimmed', text: `  ${GOOD}\n`, expected: { status: 'parsed', qr: parsed(GOOD) } },
+    { case: 'empty field', text: '', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'blank field', text: '   ', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'other text', text: 'hello', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'over-limit link is invalid', text: ' upi://pay?pa=a@b&am=200000 ', expected: { status: 'invalid', error: 'over_limit' } },
+  ])('scanLink: $case', ({ text, expected }) => {
+    const { services } = testServices(NOW);
+    expect(services.payments.scanLink(text)).toEqual(expected);
   });
 
   it.each<{ case: string; codes: Record<string, string>; picked: string | null; expected: ScanResult }>([

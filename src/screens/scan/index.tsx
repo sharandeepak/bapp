@@ -1,6 +1,7 @@
 // Scan (SPEC.md section 4 step 2; design keys `scan`, `scan-detected`, `scan-invalid`,
 // `scan-denied`). A dark camera view with breathing viewfinder corners that snap in on a
-// UPI QR, then Pay opens with the scanned string. Gallery and paste work without the camera.
+// UPI QR, then Pay opens with the scanned string. Gallery and a typed or pasted UPI link work
+// without the camera. The link field rides above the keyboard while it is open.
 // The switch button flips between the back and front camera and the app remembers the choice.
 // It sits bottom right, just above the source card, where a right thumb reaches it. The torch
 // shows only for the back camera, which is the one with a flash.
@@ -20,7 +21,8 @@ import { Toast, type ToastMessage } from '@/components/toast';
 import { useScan, useScanCamera } from '@/hooks/use-scan';
 import { fontFamily, motion, tint, useTheme } from '@/theme';
 
-import { CameraIcon, ImageIcon, LinkIcon, SwitchCameraIcon, TorchIcon } from './icons';
+import { ArrowRightIcon, CameraIcon, ImageIcon, SwitchCameraIcon, TorchIcon } from './icons';
+import { useKeyboardLift } from './keyboard-lift';
 
 const VIEWFINDER = 270;
 /** Detected: the corners close in by this much on each side, as the design's 50 px inset. */
@@ -38,26 +40,20 @@ const SNAPPED = (VIEWFINDER - SNAP_INSET * 2) / VIEWFINDER;
 export function Scan() {
   const { colors, type, spacing, radii } = useTheme();
   const insets = useSafeAreaInsets();
-  const { state, permission, requestPermission, paste, pickFromGallery, onScanned, reset } = useScan();
+  const { state, permission, requestPermission, pickFromGallery, onScanned, submitLink, reset } = useScan();
   const [torch, setTorch] = useState(false);
   const camera = useScanCamera();
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [linkInputOpen, setLinkInputOpen] = useState(false);
   const [link, setLink] = useState('');
   const [lastState, setLastState] = useState(state);
   const [errorCount, setErrorCount] = useState(0);
-  const [source, setSource] = useState<'camera' | 'paste' | 'gallery' | 'link'>('camera');
 
-  // Each new error result shows once: as a toast, or as the link input on web when the clipboard is empty.
+  // Each new error result shows once, as a toast.
   if (state !== lastState) {
     setLastState(state);
     if (state.status === 'error') {
-      const pasteFailed = source === 'paste' && (state.error === 'clipboard_empty' || state.error === 'failed');
-      if (pasteFailed && Platform.OS === 'web') setLinkInputOpen(true);
-      else {
-        setErrorCount(errorCount + 1);
-        setToast({ id: errorCount + 1, text: state.message, kind: 'error' });
-      }
+      setErrorCount(errorCount + 1);
+      setToast({ id: errorCount + 1, text: state.message, kind: 'error' });
     }
   }
 
@@ -103,24 +99,13 @@ export function Scan() {
   const white = fixedWhite(colors);
   const glass = tint(white, GLASS);
 
-  const onPaste = () => {
-    setSource('paste');
-    void paste();
+  const canSubmitLink = link.trim() !== '' && state.status !== 'loading';
+  const openLink = () => {
+    if (canSubmitLink) submitLink(link);
   };
-  const onGallery = () => {
-    setSource('gallery');
-    void pickFromGallery();
-  };
-  const onCamera = (data: string) => {
-    setSource('camera');
-    onScanned(data);
-  };
-  const submitLink = () => {
-    setSource('link');
-    // A typed link is a fresh attempt, even when it repeats the last one.
-    reset();
-    onScanned(link.trim());
-  };
+  // The bottom card rides above the keyboard while the link field has focus.
+  const bottomOffset = insets.bottom + 34;
+  const lift = useKeyboardLift(bottomOffset);
   const switchCamera = () => {
     // The front camera has no flash, so a lit torch goes off with the switch.
     setTorch(false);
@@ -141,7 +126,7 @@ export function Scan() {
             facing={camera.facing}
             enableTorch={torch && backCamera}
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={detected ? undefined : (result) => onCamera(result.data)}
+            onBarcodeScanned={detected ? undefined : (result) => onScanned(result.data)}
           />
         ) : null}
 
@@ -192,7 +177,7 @@ export function Scan() {
           </View>
         )}
 
-        <View style={[styles.bottomArea, { bottom: insets.bottom + 34, left: spacing.gutter, right: spacing.gutter }]}>
+        <Animated.View style={[styles.bottomArea, { bottom: bottomOffset, left: spacing.gutter, right: spacing.gutter }, lift]}>
           {cameraOn && camera.facing !== null ? (
             <View style={styles.switchRow}>
               <GlassButton label={backCamera ? 'Use front camera' : 'Use back camera'} onPress={switchCamera} background={glass} testID="scan-switch-camera">
@@ -201,24 +186,25 @@ export function Scan() {
             </View>
           ) : null}
           <View style={[styles.bottom, { backgroundColor: colors.card, borderRadius: radii.hero }]}>
-            {linkInputOpen ? (
-              <View style={styles.linkForm}>
-                <TextPillInput
-                  value={link}
-                  onChangeText={setLink}
-                  placeholder="upi://pay?pa=..."
-                  accessibilityLabel="UPI link"
-                  testID="scan-link-input"
-                />
-                <PrimaryPill label="Open link" onPress={submitLink} disabled={link.trim() === '' || state.status === 'loading'} testID="scan-link-submit" />
+            <View style={styles.linkRow}>
+              <View style={styles.grow}>
+                <TextPillInput value={link} onChangeText={setLink} placeholder="Paste or type a UPI link" accessibilityLabel="UPI link" onSubmitEditing={openLink} testID="scan-link-input" />
               </View>
-            ) : null}
-            <View style={styles.sources}>
-              <SourcePill label="Pick from gallery" onPress={onGallery} icon="image" testID="scan-gallery" />
-              <SourcePill label="Paste UPI link" onPress={onPaste} icon="link" testID="scan-paste" />
+              <CirclePressable
+                accessibilityRole="button"
+                accessibilityLabel="Open UPI link"
+                aria-disabled={!canSubmitLink}
+                disabled={!canSubmitLink}
+                onPress={openLink}
+                testID="scan-link-submit"
+                style={[styles.submit, { backgroundColor: colors.ink, opacity: canSubmitLink ? 1 : 0.4 }]}
+              >
+                <ArrowRightIcon color={colors.onInk} size={22} />
+              </CirclePressable>
             </View>
+            <SourcePill label="Pick from gallery" onPress={() => void pickFromGallery()} testID="scan-gallery" />
           </View>
-        </View>
+        </Animated.View>
       </Animated.View>
       <Toast toast={toast} onHide={() => setToast(null)} testID="scan-toast" />
     </View>
@@ -241,20 +227,18 @@ function GlassButton({ label, onPress, background, selected, testID, children }:
   );
 }
 
-/** "Pick from gallery" and "Paste UPI link": 52 pills on cardAlt with a leading icon. */
-function SourcePill({ label, onPress, icon, testID }: { label: string; onPress: () => void; icon: 'image' | 'link'; testID: string }) {
+/** "Pick from gallery": a 52 pill on cardAlt with a leading icon. */
+function SourcePill({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
   const { colors, type, radii } = useTheme();
-  const Icon = icon === 'image' ? ImageIcon : LinkIcon;
   return (
     <PressScale
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
       testID={testID}
-      containerStyle={styles.grow}
       style={[styles.source, { backgroundColor: colors.cardAlt, borderRadius: radii.pill }]}
     >
-      <Icon color={colors.text} size={18} />
+      <ImageIcon color={colors.text} size={18} />
       <Text style={[type.label, styles.sourceLabel, { fontFamily: fontFamily.medium, color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
         {label}
       </Text>
@@ -355,13 +339,13 @@ const styles = StyleSheet.create({
   deniedCard: { position: 'absolute', alignItems: 'center', gap: 8, paddingTop: 28, paddingHorizontal: 24, paddingBottom: 24 },
   deniedIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   allow: { alignSelf: 'stretch', marginTop: 12 },
-  // The switch button rides 12 above the source card, so it moves up when the link input opens.
+  // The switch button rides 12 above the source card.
   // `box-none` lets touches in the empty row and gap reach the views below.
   bottomArea: { position: 'absolute', gap: 12, pointerEvents: 'box-none' },
   switchRow: { alignItems: 'flex-end', pointerEvents: 'box-none' },
   bottom: { padding: 12, gap: 12 },
-  linkForm: { gap: 8 },
-  sources: { flexDirection: 'row', gap: 8 },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  submit: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   source: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6 },
   sourceLabel: { flexShrink: 1 },
 });

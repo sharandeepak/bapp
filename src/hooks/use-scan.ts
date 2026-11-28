@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { QR_ERROR_MESSAGES, type ScanResult } from '@/services/payment-service';
+import { QR_ERROR_MESSAGES, TYPED_NOT_UPI_MESSAGE, type ScanResult } from '@/services/payment-service';
 import type { PermissionState } from '@/types/device';
 import type { ParsedQr, QrParseError } from '@/types/payments';
 import type { ScanCamera } from '@/types/settings';
@@ -51,14 +51,15 @@ export function useScan() {
     };
   }, [payments]);
 
-  const show = (result: ScanResult) => {
+  /** `typed`: the text came from the UPI ID or link field, so `not_upi` names the field, not a QR. */
+  const show = (result: ScanResult, typed = false) => {
     switch (result.status) {
       case 'parsed':
         setState({ status: 'ready', qr: result.qr });
         void haptics.impact('medium');
         return;
       case 'invalid':
-        setState({ status: 'error', error: result.error, message: QR_ERROR_MESSAGES[result.error] });
+        setState({ status: 'error', error: result.error, message: typed && result.error === 'not_upi' ? TYPED_NOT_UPI_MESSAGE : QR_ERROR_MESSAGES[result.error] });
         void haptics.notify('error');
         return;
       case 'no-qr':
@@ -96,13 +97,13 @@ export function useScan() {
   };
 
   /**
-   * The typed or pasted UPI link. A fresh attempt each time, even when it repeats the last string,
+   * The typed or pasted UPI ID or link. A fresh attempt each time, even when it repeats the last string,
    * and it replaces a result already showing. Whitespace around the link is dropped by the service.
    */
   const submitLink = (text: string) => {
     if (busy.current) return;
     lastScanned.current = null;
-    show(payments.scanLink(text));
+    show(payments.scanLink(text), true);
   };
 
   /** Back to scanning, for "Scan again" after an error or when returning from Pay. */

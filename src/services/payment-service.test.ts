@@ -448,9 +448,44 @@ describe('PaymentService scan sources', () => {
     { case: 'blank field', text: '   ', expected: { status: 'invalid', error: 'not_upi' } },
     { case: 'other text', text: 'hello', expected: { status: 'invalid', error: 'not_upi' } },
     { case: 'over-limit link is invalid', text: ' upi://pay?pa=a@b&am=200000 ', expected: { status: 'invalid', error: 'over_limit' } },
+    { case: 'typed UPI ID becomes a pay link', text: 'tea@okaxis', expected: { status: 'parsed', qr: parsed('upi://pay?pa=tea@okaxis') } },
+    { case: 'typed UPI ID keeps its case, whitespace trimmed', text: ' Tea.Stall-1@okhdfcbank\n', expected: { status: 'parsed', qr: parsed('upi://pay?pa=Tea.Stall-1@okhdfcbank') } },
+    { case: 'phone-number UPI ID', text: '9876543210@ybl', expected: { status: 'parsed', qr: parsed('upi://pay?pa=9876543210@ybl') } },
+    { case: 'UPI ID with no handle', text: 'tea@', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'UPI ID with no name', text: '@okaxis', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'UPI ID with a space inside', text: 'tea stall@okaxis', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'two @ signs', text: 'tea@ok@axis', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'query characters are not a UPI ID', text: 'tea@okaxis&am=5', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'merchant UPI ID with dots, digits and a long handle', text: 'paytmqr281005050101.abcd@paytm', expected: { status: 'parsed', qr: parsed('upi://pay?pa=paytmqr281005050101.abcd@paytm') } },
+    { case: 'merchant UPI ID with a hyphen and underscore', text: 'gpay-1122334455_shop@okbizaxis', expected: { status: 'parsed', qr: parsed('upi://pay?pa=gpay-1122334455_shop@okbizaxis') } },
+    { case: 'handle with a digit after the first letter', text: 'tea@s2b', expected: { status: 'parsed', qr: parsed('upi://pay?pa=tea@s2b') } },
+    { case: 'one-character name', text: 'a@ybl', expected: { status: 'parsed', qr: parsed('upi://pay?pa=a@ybl') } },
+    { case: 'name that starts with a dot', text: '.tea@ybl', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'name that is only a hyphen', text: '-@ybl', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'handle that starts with a digit', text: 'tea@1bank', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'email address is not a UPI ID', text: 'tea@gmail.com', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'percent-encoded @ is not a UPI ID', text: 'tea%40okaxis', expected: { status: 'invalid', error: 'not_upi' } },
+    { case: 'link without a payee is still missing_payee', text: 'upi://pay?pn=Tea', expected: { status: 'invalid', error: 'missing_payee' } },
   ])('scanLink: $case', ({ text, expected }) => {
     const { services } = testServices(NOW);
     expect(services.payments.scanLink(text)).toEqual(expected);
+  });
+
+  // The Pay route re-parses `qr.raw`, then Prefilled and Share use it, so a typed UPI ID must survive both.
+  it.each<{ case: string; text: string; query: string; shareUri: string }>([
+    { case: 'typed UPI ID', text: ' tea@okaxis ', query: 'pa=tea@okaxis&am=200.00&cu=INR', shareUri: `memory://qr/${encodeURIComponent('upi://pay?pa=tea@okaxis')}.png` },
+    { case: 'pasted link', text: GOOD, query: 'pa=tea@okaxis&pn=Tea&am=200.00&cu=INR', shareUri: `memory://qr/${encodeURIComponent(GOOD)}.png` },
+  ])('scanLink hands off: $case', async ({ text, query, shareUri }) => {
+    const t = testServices(NOW);
+    const upi = new MemoryUpiAppsRepository(['gpay']);
+    t.repos.upiApps = upi;
+    const scan = t.services.payments.scanLink(text);
+    if (scan.status !== 'parsed') throw new Error(scan.status);
+    expect(t.services.payments.scanText(scan.qr.raw)).toEqual(scan);
+    expect(await t.services.payments.openUpiApp('gpay', { qr: scan.qr, amount: 20000, note: '' })).toEqual({ opened: true, app: 'gpay', prefilled: true });
+    expect(upi.prefilled).toEqual([{ app: 'gpay', query }]);
+    expect(await t.services.payments.shareQr(scan.qr)).toEqual({ shared: true });
+    expect(t.repos.sharer.shared.map((s) => s.uri)).toEqual([shareUri]);
   });
 
   it.each<{ case: string; codes: Record<string, string>; picked: string | null; expected: ScanResult }>([

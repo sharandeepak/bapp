@@ -12,6 +12,7 @@ import { FilterChip, WalletChip } from '@/components/chips';
 import { AlertIcon, CloseIcon } from '@/components/icons';
 import { Sheet } from '@/components/sheet';
 import { ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { TextPillInput } from '@/components/text-pill-input';
 import { useAddExpenseForm } from '@/hooks/use-add-expense-form';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -22,6 +23,7 @@ const WARNING_TINT = 0.22;
 export function AddExpense({ walletId }: { walletId?: string }) {
   const { colors, type, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const scroll = useScrolled();
   const haptics = useHaptics();
   const form = useAddExpenseForm(walletId);
   const [dayPicker, setDayPicker] = useState(false);
@@ -48,13 +50,15 @@ export function AddExpense({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="add-expense-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: 20, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }}>
+      <StickyHeader scrolled={scroll.scrolled} surface="sheet" safeTop={false} style={{ paddingHorizontal: spacing.gutter, paddingTop: 20, paddingBottom: spacing.cardGap }}>
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={[type.screenTitle, styles.grow, { color: colors.text }]}>
             Add expense
           </Text>
           <IconButton icon={CloseIcon} accessibilityLabel="Close" surface="card" compact onPress={close} />
         </View>
+      </StickyHeader>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: 20 - spacing.cardGap, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }}>
         {form.wallets.status === 'loading' ? <LoadingState rows={2} bare /> : null}
         {form.wallets.status === 'error' ? <ErrorState bare title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={form.wallets.retry} /> : null}
         {form.wallets.status === 'ready' ? (

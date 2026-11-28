@@ -1,7 +1,8 @@
 // Amount input from the design system ("Inputs"): large display digits with a ₹ prefix.
-// Editing shows a blinking caret, empty shows a muted "₹0", error adds a danger-ink line, and
-// locked (amount set by the shop's QR) shows a lock circle and a note. A transparent
-// TextInput on top takes the typing and focus, so the system keyboard and paste still work.
+// Editing shows a blinking caret. Empty shows a muted "₹0", or just "₹" and the caret while
+// focused. Error adds a danger-ink line, and locked (amount set by the shop's QR) shows a lock
+// circle and a note. A transparent TextInput on top takes the typing and focus, so the system
+// keyboard and paste still work.
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
@@ -34,6 +35,7 @@ type Props = (EditingProps | LockedProps) & {
 };
 
 const CARET_BLINK_MS = 500;
+const RUPEE = '₹';
 const LOCK_CIRCLE = 32;
 
 export function AmountInput(props: Props) {
@@ -64,8 +66,9 @@ function EditableAmount({ text, onChangeText, error, autoFocus, accessibilityLab
   return (
     <View>
       <View style={styles.row}>
+        {/* Empty and focused shows "₹" then the caret, so the first digit lands where the caret is. */}
         <Text style={[type.display, { color: empty ? colors.textMuted : colors.text }]} numberOfLines={1}>
-          {typedAmountLabel(text)}
+          {empty && focused ? RUPEE : typedAmountLabel(text)}
         </Text>
         {focused ? <Caret /> : null}
         <TextInput

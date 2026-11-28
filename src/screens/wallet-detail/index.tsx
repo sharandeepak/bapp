@@ -17,6 +17,7 @@ import { DateRangeSheet } from '@/components/date-range-sheet';
 import { BackIcon, CalendarIcon, PencilIcon } from '@/components/icons';
 import { SegmentedControl } from '@/components/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { WalletHeroCard } from '@/components/wallet-hero-card';
 import { DIRECTION_OPTIONS } from '@/hooks/use-entry-filter';
@@ -45,6 +46,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
   const [filtered, setFiltered] = useState(false);
   if (!filtered && filter.key !== firstKey) setFiltered(true);
   const rise = !filtered;
+  const scroll = useScrolled();
   const items = entries.status === 'ready' ? toListItems(entries.groups) : [];
 
   const back = () => {
@@ -66,25 +68,6 @@ export function WalletDetail({ walletId }: { walletId: string }) {
 
   const top = (
     <View style={{ gap: spacing.cardGap, paddingBottom: spacing.cardGap }}>
-      <View style={styles.nav}>
-        <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
-        <Text accessibilityRole="header" numberOfLines={1} style={[type.screenTitle, styles.title, { color: colors.text }]}>
-          {title}
-        </Text>
-        {header.status === 'ready' ? (
-          <IconButton
-            icon={PencilIcon}
-            accessibilityLabel={`Edit ${title}`}
-            onPress={() => {
-              haptics.impact('light');
-              router.push({ pathname: '/wallet/[id]/edit', params: { id: walletId } });
-            }}
-            testID="edit-wallet"
-          />
-        ) : (
-          <View style={{ width: size.iconButton }} />
-        )}
-      </View>
       {header.status === 'ready' ? (
         <>
           {/* The gap above the banner sits inside its collapsing area, so nothing jumps when it unmounts. */}
@@ -121,7 +104,27 @@ export function WalletDetail({ walletId }: { walletId: string }) {
 
   return (
     <GestureHandlerRootView testID="wallet-detail-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[styles.nav, { paddingHorizontal: spacing.gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
+        <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
+        <Text accessibilityRole="header" numberOfLines={1} style={[type.screenTitle, styles.title, { color: colors.text }]}>
+          {title}
+        </Text>
+        {header.status === 'ready' ? (
+          <IconButton
+            icon={PencilIcon}
+            accessibilityLabel={`Edit ${title}`}
+            onPress={() => {
+              haptics.impact('light');
+              router.push({ pathname: '/wallet/[id]/edit', params: { id: walletId } });
+            }}
+            testID="edit-wallet"
+          />
+        ) : (
+          <View style={{ width: size.iconButton }} />
+        )}
+      </StickyHeader>
       <FlatList
+        {...scroll.scrollProps}
         // A vertical drag that starts on the hero card switches wallets instead of scrolling.
         requireToFail={swipe.gesture}
         data={header.status === 'ready' ? items : []}
@@ -143,7 +146,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
           if (entries.status === 'ready' && entries.hasMore && !entries.loadMoreFailed) detail.loadMore();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: insets.top + 8, paddingBottom: insets.bottom + spacing.sectionGap }}
+        contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.sectionGap }}
       />
       <DateRangeSheet {...filter.sheet} />
       <Toast toast={toast} onHide={() => setToast(null)} />

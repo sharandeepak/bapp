@@ -34,8 +34,13 @@ export function fitsPayment(sms: SmsDebit, entry: Entry): boolean {
 }
 
 const isHold = (e: Entry) => e.kind === 'debit' && e.status === 'pending';
+/** Auto-confirmed, or a QR payment you marked as paid, with no bank SMS yet. Added-by-hand expenses never are. */
 const isUpgradable = (e: Entry) =>
-  e.kind === 'debit' && e.status === 'confirmed' && e.verification === 'auto' && e.smsId === null && e.upiRef === null;
+  e.kind === 'debit' &&
+  e.status === 'confirmed' &&
+  (e.verification === 'auto' || (e.verification === 'manual' && e.source === 'qr')) &&
+  e.smsId === null &&
+  e.upiRef === null;
 
 /**
  * Decides what each new SMS does, oldest SMS first. Each SMS confirms at most one payment and each

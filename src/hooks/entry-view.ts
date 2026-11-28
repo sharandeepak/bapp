@@ -233,13 +233,14 @@ function subtitleOf(detail: EntryDetail): string {
   return '';
 }
 
-/** SPEC.md F5 verification line. A manual entry has none: its subtitle already says "Added by hand". */
+/** SPEC.md F5 verification line. An expense added by hand has none: its subtitle already says "Added by hand". */
 export function verifyLine(detail: EntryDetail): VerifyLine | null {
   const e = detail.entry;
   if (e.status === 'cancelled') return null;
   if (e.status === 'pending') return { text: 'Waiting for bank SMS', tone: 'warning' };
   if (e.verification === 'sms') return { text: 'Verified by bank SMS', tone: 'success' };
   if (e.verification === 'auto') return { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' };
+  if (e.verification === 'manual' && e.source !== 'manual') return { text: 'Marked as paid by you', tone: 'muted' };
   return null;
 }
 

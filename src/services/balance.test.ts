@@ -1,6 +1,6 @@
 import type { EntryKind, EntryStatus, EntryTotal } from '@/types/ledger';
 
-import { balancesByWallet, spendCountsByWallet, walletBalance } from './balance';
+import { balancesByWallet, isOverspend, spendCountsByWallet, walletBalance } from './balance';
 
 const t = (kind: EntryKind, status: EntryStatus, amount: number, periodKey = '2026-12', walletId = 'food', count = 1): EntryTotal => ({
   walletId, kind, status, periodKey, amount, count,
@@ -51,5 +51,20 @@ describe('spendCountsByWallet', () => {
     { case: 'one count per wallet', totals: [t('debit', 'confirmed', 100, '2026-12', 'food', 2), t('debit', 'confirmed', 100, '2026-12', 'fun', 1)], expected: { food: 2, fun: 1 } },
   ])('$case', ({ totals, expected }) => {
     expect(Object.fromEntries(spendCountsByWallet(totals, '2026-12'))).toEqual(expected);
+  });
+});
+
+// SPEC.md A6: a debit larger than what is left is an overspend; a wallet with no monthly amount has no limit.
+describe('isOverspend', () => {
+  it.each<{ case: string; monthlyAmount: number; available: number; amount: number; expected: boolean }>([
+    { case: 'less than what is left', monthlyAmount: 100000, available: 50000, amount: 49999, expected: false },
+    { case: 'exactly what is left', monthlyAmount: 100000, available: 50000, amount: 50000, expected: false },
+    { case: 'one paisa past what is left', monthlyAmount: 100000, available: 50000, amount: 50001, expected: true },
+    { case: 'nothing left', monthlyAmount: 100000, available: 0, amount: 1, expected: true },
+    { case: 'already negative', monthlyAmount: 100000, available: -2000, amount: 1, expected: true },
+    { case: 'Other with no monthly amount and nothing left', monthlyAmount: 0, available: 0, amount: 16000, expected: false },
+    { case: 'Other already negative', monthlyAmount: 0, available: -16000, amount: 16000, expected: false },
+  ])('$case', ({ monthlyAmount, available, amount, expected }) => {
+    expect(isOverspend({ monthlyAmount }, available, amount)).toBe(expected);
   });
 });

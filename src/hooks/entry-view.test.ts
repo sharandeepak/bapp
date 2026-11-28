@@ -261,7 +261,7 @@ const foodWallet: Wallet = {
 };
 const detail = (over: Partial<Entry>) => {
   const r = row(over);
-  return { entry: r, wallet: foodWallet, actions: { canCancel: false, canRefund: false, canMove: false, canDelete: false } };
+  return { entry: r, wallet: foodWallet, actions: { canCancel: false, canMarkPaid: false, canRefund: false, canMove: false, canDelete: false } };
 };
 
 // SPEC.md F5 and section 5 outcomes: the verification line on the entry sheet.
@@ -271,6 +271,7 @@ describe('verifyLine', () => {
     { case: 'SMS match is verified', over: { verification: 'sms', source: 'qr' }, expected: { text: 'Verified by bank SMS', tone: 'success' } },
     { case: 'auto confirm is not verified', over: { verification: 'auto', source: 'qr' }, expected: { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' } },
     { case: 'manual has none', over: { verification: 'manual', source: 'manual' }, expected: null },
+    { case: 'payment you marked as paid says so', over: { verification: 'manual', source: 'qr' }, expected: { text: 'Marked as paid by you', tone: 'muted' } },
     { case: 'credit has none', over: { kind: 'credit', verification: null, source: 'cycle' }, expected: null },
     { case: 'cancelled has none', over: { status: 'cancelled', verification: 'sms', source: 'qr' }, expected: null },
   ])('$case', ({ over, expected }) => {

@@ -222,6 +222,19 @@ describe('SmsService.scanAndMatch outcomes', () => {
       events: ['entries-changed'],
     },
     {
+      case: 'late SMS that fits a payment you marked as paid upgrades it to sms, no toast',
+      setup: {
+        now: '2026-12-20T06:00:00.000Z',
+        settings: { lastSmsScanAt: '2026-12-20T04:40:00.000Z' },
+        entries: [hold('m1', { status: 'confirmed', verification: 'manual', resolvedAt: '2026-12-20T04:35:00.000Z' })],
+        inbox: [inbox('s1', { at: '2026-12-20T04:50:00.000Z' })],
+      },
+      entries: { m1: hold('m1', { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 's1', resolvedAt: '2026-12-20T04:35:00.000Z' }) },
+      sms: { s1: { status: 'matched', entryId: 'm1' } },
+      confirmed: [], autoConfirmed: [],
+      events: ['entries-changed'],
+    },
+    {
       case: 'late SMS that fits nothing goes to review',
       setup: {
         now: '2026-12-20T06:00:00.000Z',
@@ -320,6 +333,12 @@ describe('SmsService review', () => {
     expect(await repos.bankSms.get('new')).toMatchObject({ status: 'assigned', entryId: 'id-1' });
     await expect(services.sms.reviewCount()).resolves.toBe(1);
     expect(events).toEqual([{ type: 'entries-changed', walletIds: [walletId] }, { type: 'review-changed' }]);
+  });
+
+  it('assign to Other with no monthly amount is not an overspend', async () => {
+    const { services, repos } = await setup({ saved: unassigned });
+    await repos.wallets.insert({ ...WALLETS[0], id: 'other', name: 'Other', isSystem: true, monthlyAmount: 0 }, NOW);
+    await expect(services.sms.assign('new', 'other')).resolves.toMatchObject({ walletId: 'other', overspend: false });
   });
 
   it.each<{ case: string; smsId: string; walletId: string; error: new (id: string) => Error }>([

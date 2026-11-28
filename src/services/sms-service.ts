@@ -5,7 +5,7 @@ import type { PermissionState } from '@/types/device';
 import { ENTRY_PAGE_SIZE, type Entry } from '@/types/ledger';
 import type { BankSms, InboxSms } from '@/types/payments';
 
-import { walletBalance } from './balance';
+import { isOverspend, walletBalance } from './balance';
 import type { Repositories, ServiceDeps } from './index';
 import { dueForAutoConfirm, MATCH_AFTER_MS, MATCH_BEFORE_MS, matchSmsToHolds, type SmsDebit } from './sms-match';
 import { parseBankSms } from './sms-parse';
@@ -123,7 +123,7 @@ export class SmsService {
       upiRef: sms.upiRef,
       smsId: sms.id,
       note: null,
-      overspend: available < sms.amount,
+      overspend: isOverspend(wallet, available, sms.amount),
     };
     await this.repos.bankSms.assign(smsId, entry, now);
     this.deps.events.emit({ type: 'entries-changed', walletIds: [walletId] });
@@ -299,7 +299,10 @@ export class SmsService {
     }
   }
 
-  /** Confirmed debits whose start time could fit one of `smsList` (SPEC.md section 12, late SMS). */
+  /**
+   * Confirmed debits whose start time could fit one of `smsList` (SPEC.md section 12, late SMS):
+   * auto-confirmed ones, and QR payments you marked as paid yourself.
+   */
   private async autoConfirmedNear(smsList: SmsDebit[]): Promise<Entry[]> {
     const times = smsList.map((s) => s.receivedAt).sort();
     const from = shift(times[0], -MATCH_AFTER_MS);
@@ -308,7 +311,7 @@ export class SmsService {
     let cursor: string | null = null;
     do {
       const page = await this.repos.entries.list({ direction: 'out', from, to, limit: ENTRY_PAGE_SIZE, cursor });
-      found.push(...page.items.filter((e) => e.kind === 'debit' && e.verification === 'auto'));
+      found.push(...page.items.filter((e) => e.kind === 'debit' && (e.verification === 'auto' || (e.verification === 'manual' && e.source === 'qr'))));
       cursor = page.nextCursor;
     } while (cursor !== null);
     return found;

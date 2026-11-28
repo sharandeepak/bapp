@@ -21,6 +21,7 @@ export function useEntryDetail(entryId: string) {
   const { ledger } = useServices();
   // The ledger writes resolve void; these resolve true, so a screen can tell success from failure.
   const cancel = useAction(async () => (await ledger.cancelPending(entryId), true as const));
+  const markPaid = useAction(async () => (await ledger.markPaid(entryId), true as const));
   const refund = useAction(async () => (await ledger.markRefunded(entryId), true as const));
   const move = useAction(async (walletId: string) => (await ledger.moveToWallet(entryId, walletId), true as const));
   const remove = useAction(async () => (await ledger.deleteManual(entryId), true as const));
@@ -45,6 +46,7 @@ export function useEntryDetail(entryId: string) {
     /** "Sharma Tea Stall · ₹200", under the move sheet's title. */
     moveSubtitle: ready ? `${entryTitle(ready.entry)} · ${money(ready.entry.amount)}` : '',
     cancel,
+    markPaid,
     refund,
     move,
     remove,

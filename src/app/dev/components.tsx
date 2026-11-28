@@ -457,9 +457,18 @@ function BannerSection() {
   const [visible, setVisible] = useState(true);
   const [mounted, setMounted] = useState(true);
   return (
-    <Section title="Pending banner · Cancel collapses it">
+    <Section title="Pending banner · Paid or Cancel collapses it">
       {mounted ? (
         <PendingBanner text="Waiting for bank SMS. ₹200 to Sharma Tea Stall." visible={visible} onCancel={() => setVisible(false)} onCollapsed={() => setMounted(false)} />
+      ) : null}
+      {mounted ? (
+        <PendingBanner
+          text="Waiting for bank SMS. ₹200 to Sharma Tea Stall."
+          visible={visible}
+          onPaid={() => setVisible(false)}
+          onCancel={() => setVisible(false)}
+          topGap={12}
+        />
       ) : null}
       <SecondaryPill
         label="Show banner again"

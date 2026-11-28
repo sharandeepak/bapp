@@ -27,7 +27,7 @@ export function Home() {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
-  const { state, recent, retry, retryRecent, cancelPending } = useHome();
+  const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const onCancel = async (id: string) => {
@@ -39,21 +39,32 @@ export function Home() {
     }
   };
 
+  const onPaid = async (id: string) => {
+    if ((await markPaid.run(id)) === undefined) {
+      haptics.notify('error');
+      setToast({ id: Date.now(), text: "Couldn't mark it as paid. Try again.", kind: 'error' });
+      return;
+    }
+    haptics.notify('success');
+  };
+
+  const busy = markPaid.state.status === 'running' || cancelPending.state.status === 'running';
+
   return (
     <View testID="home-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: insets.top + 16, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={retry} /> : null}
-        {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} /> : null}
+        {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} /> : null}
       </ScrollView>
       <Toast toast={toast} onHide={() => setToast(null)} />
     </View>
   );
 }
 
-type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void };
+type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void; onPaid: (id: string) => void; busy: boolean };
 
-function Ready({ view, recent, onRetryRecent, onCancel }: ReadyProps) {
+function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyProps) {
   const { colors, type, spacing } = useTheme();
   const haptics = useHaptics();
 
@@ -85,7 +96,7 @@ function Ready({ view, recent, onRetryRecent, onCancel }: ReadyProps) {
           }}
           testID="summary-card"
         />
-        <PendingSlot pending={view.pending} onCancel={onCancel} topGap={spacing.cardGap} />
+        <PendingSlot pending={view.pending} onCancel={onCancel} onPaid={onPaid} busy={busy} topGap={spacing.cardGap} />
       </View>
 
       <View style={{ gap: spacing.cardGap }}>

@@ -1,5 +1,5 @@
-// `pay-opening` (SPEC.md section 4 step 4.3): "Opening GPay with ₹200 filled in" (Prefilled) or
-// "Scan the shop's QR in GPay" (Scan again) over the blurred Pay screen for about a second while
+// `pay-opening` (SPEC.md section 4 step 4.3): "Opening CRED with ₹200 filled in" (Prefilled) or
+// "Scan the QR in GPay and pay ₹200" (Scan again) over the blurred Pay screen for about a second while
 // the hook opens the app. When the app cannot open, the same
 // overlay says "Open GPay yourself and scan the QR" and offers the way back Home; the pending
 // hold is already saved, so the SMS matcher can still confirm it.
@@ -36,9 +36,13 @@ export function OpeningOverlay({ view, onDone }: Props) {
   const message =
     phase.name === 'opening'
       ? phase.prefill
-        ? `Opening ${appName ?? 'your UPI app'} with ${displayINR(phase.prefill.amount)} filled in`
+        ? phase.fillsAmount
+          ? `Opening ${appName ?? 'your UPI app'} with ${displayINR(phase.prefill.amount)} filled in`
+          : `Opening ${appName ?? 'your UPI app'}. Enter ${displayINR(phase.prefill.amount)} there.`
         : appName
-          ? `Scan the shop's QR in ${appName}`
+          ? view.amount.value !== null
+            ? `Scan the QR in ${appName} and pay ${displayINR(view.amount.value)}`
+            : `Scan the QR in ${appName}`
           : 'Opening your UPI app'
       : phase.name === 'open-failed'
         ? phase.message

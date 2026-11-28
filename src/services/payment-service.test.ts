@@ -7,7 +7,7 @@ import type { MerchantMemory, ParsedQr } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
 import type { AppEvent } from './events';
-import { quotePayment, type HandOffResult, type PaymentQuote, type ScanResult, type StartPaymentInput, type StartPaymentResult } from './payment-service';
+import { canPrefill, prefillFillsAmount, quotePayment, type HandOffResult, type PaymentQuote, type ScanResult, type StartPaymentInput, type StartPaymentResult } from './payment-service';
 import { parseUpiQr } from './upi-qr';
 
 const NOW = '2026-12-01T04:30:00.000Z';
@@ -72,6 +72,9 @@ function parsed(text: string): ParsedQr {
 
 const TEA = parsed('upi://pay?pa=Tea@OKAXIS&pn=Tea%20Stall&mc=5812');
 const LOCKED = parsed('upi://pay?pa=shop@ybl&pn=Shop&am=150.00&mc=0000');
+const SIGNED = parsed('upi://pay?pa=shop@ybl&pn=Shop&mc=5411&sign=AbC%3D%3D');
+/** Where the memory QR image repository "writes" the PNG for `text`. */
+const qrUri = (text: string) => `memory://qr/${encodeURIComponent(text)}.png`;
 
 // SPEC.md section 4, step 3: what's left after this payment
 describe('quotePayment', () => {
@@ -239,12 +242,20 @@ describe('PaymentService.startPayment', () => {
       events: [],
     },
     {
-      case: 'Other with ₹0 is not enough',
+      case: 'Other with no monthly amount never asks and is not an overspend',
       input: { walletId: 'other', amount: 16000 },
-      expected: { status: 'not-enough', walletName: 'Other', available: 0, shortfall: 16000 },
-      entries: [],
-      memory: null,
-      events: [],
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, walletId: 'other', amount: 16000, overspend: false }],
+      memory: { upiId: 'tea@okaxis', walletId: 'other', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['other'] }],
+    },
+    {
+      case: 'Other with pay anyway is still not an overspend',
+      input: { walletId: 'other', amount: 16000, payAnyway: true },
+      expected: { status: 'held', entryId: 'id-1', memorySaved: true },
+      entries: [{ ...HOLD, walletId: 'other', amount: 16000, overspend: false }],
+      memory: { upiId: 'tea@okaxis', walletId: 'other', lastName: 'Tea Stall' },
+      events: [{ type: 'entries-changed', walletIds: ['other'] }],
     },
     {
       case: 'pay anyway holds with overspend',
@@ -374,29 +385,40 @@ describe('PaymentService.openUpiApp with prefill', () => {
     opened: UpiAppId[];
     /** Null: no app chosen for this payment. */
     choose?: UpiAppId | null;
+    /** False: the app takes no image, like Paytm. */
+    imageWorks?: boolean;
+    images?: { app: UpiAppId; uri: string }[];
     preferred?: UpiAppId | null;
     apps?: UpiAppId[];
   }>([
-    { case: 'opens GPay with the amount filled in', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [{ app: 'gpay', query: TEA_QUERY }], opened: [] },
-    { case: 'the note goes along as tn', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: 'Chai', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [{ app: 'gpay', query: `${TEA_QUERY}&tn=Chai` }], opened: [] },
+    { case: 'opens CRED with the amount filled in', installed: ['cred'], prefillWorks: true, choose: 'cred', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'cred', prefilled: true }, prefilled: [{ app: 'cred', query: TEA_QUERY }], opened: [] },
+    { case: 'opens BHIM with the amount filled in', installed: ['bhim'], prefillWorks: true, choose: 'bhim', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'bhim', prefilled: true }, prefilled: [{ app: 'bhim', query: TEA_QUERY }], opened: [] },
+    { case: 'GPay gets the QR image with the amount drawn in, never a link', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(`upi://pay?${TEA_QUERY}`) }] },
+    { case: 'GPay image carries the note as tn', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: 'Chai', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(`upi://pay?${TEA_QUERY}&tn=Chai`) }] },
+    { case: 'GPay gets a signed QR unchanged, so you type the amount there', installed: ['gpay'], prefillWorks: true, qr: SIGNED, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(SIGNED.raw) }] },
+    { case: 'GPay refusing the image falls back to opening it to scan', installed: ['gpay'], prefillWorks: true, imageWorks: false, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: ['gpay'] },
+    { case: 'Paytm refuses links from other apps ("UPI risk policy"), so it opens to scan', installed: ['paytm'], prefillWorks: true, choose: 'paytm', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'paytm', prefilled: false }, prefilled: [], opened: ['paytm'] },
+    { case: 'PhonePe opens to scan', installed: ['phonepe'], prefillWorks: true, choose: 'phonepe', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'phonepe', prefilled: false }, prefilled: [], opened: ['phonepe'] },
+    { case: 'the note goes along as tn', installed: ['cred'], prefillWorks: true, choose: 'cred', qr: TEA, amount: 20000, note: 'Chai', expected: { opened: true, app: 'cred', prefilled: true }, prefilled: [{ app: 'cred', query: `${TEA_QUERY}&tn=Chai` }], opened: [] },
     {
       case: "shop-set amount goes out as the shop wrote it",
-      installed: ['gpay'],
+      installed: ['cred'],
       prefillWorks: true,
+      choose: 'cred',
       qr: LOCKED,
       amount: 15000,
       note: '',
-      expected: { opened: true, app: 'gpay', prefilled: true },
-      prefilled: [{ app: 'gpay', query: 'pa=shop@ybl&pn=Shop&am=150.00&mc=0000&cu=INR' }],
+      expected: { opened: true, app: 'cred', prefilled: true },
+      prefilled: [{ app: 'cred', query: 'pa=shop@ybl&pn=Shop&am=150.00&mc=0000&cu=INR' }],
       opened: [],
     },
-    { case: 'payment link refused falls back to opening the app to scan', installed: ['gpay'], prefillWorks: false, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: ['gpay'] },
+    { case: 'payment link refused falls back to opening the app to scan', installed: ['cred'], prefillWorks: false, choose: 'cred', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'cred', prefilled: false }, prefilled: [], opened: ['cred'] },
     { case: 'app missing says to open it yourself', installed: [], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: false, app: 'gpay', message: 'Open GPay yourself and scan the QR' }, prefilled: [], opened: [] },
-    { case: 'no app chosen prefills the preferred app', installed: ['gpay', 'phonepe'], prefillWorks: true, choose: null, preferred: 'phonepe', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'phonepe', prefilled: true }, prefilled: [{ app: 'phonepe', query: TEA_QUERY }], opened: [] },
+    { case: 'no app chosen prefills the preferred app', installed: ['gpay', 'cred'], prefillWorks: true, choose: null, preferred: 'cred', apps: ['gpay', 'cred'], qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'cred', prefilled: true }, prefilled: [{ app: 'cred', query: TEA_QUERY }], opened: [] },
     { case: 'no UPI app set up says to open one', installed: ['gpay'], prefillWorks: true, choose: null, apps: [], qr: TEA, amount: 20000, note: '', expected: { opened: false, app: null, message: 'Open your UPI app and scan the QR' }, prefilled: [], opened: [] },
-  ])('$case', async ({ installed, prefillWorks, choose = 'gpay', preferred = null, apps = ['gpay'], qr, amount, note, expected, prefilled, opened }) => {
+  ])('$case', async ({ installed, prefillWorks, imageWorks = true, choose = 'gpay', preferred = null, apps = ['gpay'], qr, amount, note, expected, prefilled, opened, images = [] }) => {
     const t = testServices(NOW);
-    const upi = new MemoryUpiAppsRepository(installed, prefillWorks);
+    const upi = new MemoryUpiAppsRepository(installed, prefillWorks, imageWorks);
     t.repos.upiApps = upi;
     await t.services.settings.set('upiApps', apps);
     await t.services.settings.set('preferredUpiApp', preferred);
@@ -404,14 +426,57 @@ describe('PaymentService.openUpiApp with prefill', () => {
     expect(await t.services.payments.openUpiApp(choose ?? undefined, { qr, amount, note })).toEqual(expected);
     expect(upi.prefilled).toEqual(prefilled);
     expect(upi.opened).toEqual(opened);
+    expect(upi.images).toEqual(images);
     // The hold is made once, by startPayment. Opening the app writes no entry.
     expect((await t.repos.entries.listPending())).toEqual([]);
   });
 
   it('an amount that is not positive whole paise is an error, not a silent scan', async () => {
     const t = testServices(NOW);
-    t.repos.upiApps = new MemoryUpiAppsRepository(['gpay']);
-    await expect(t.services.payments.openUpiApp('gpay', { qr: TEA, amount: 0, note: '' })).rejects.toThrow('Payment amount must be positive whole paise');
+    t.repos.upiApps = new MemoryUpiAppsRepository(['cred']);
+    await expect(t.services.payments.openUpiApp('cred', { qr: TEA, amount: 0, note: '' })).rejects.toThrow('Payment amount must be positive whole paise');
+  });
+
+  it('GPay opens to scan when the QR image cannot be drawn or written, so the hold is never stranded', async () => {
+    const t = testServices(NOW);
+    const upi = new MemoryUpiAppsRepository(['gpay']);
+    t.repos.upiApps = upi;
+    t.repos.qrImage.renderToFile = async () => {
+      throw new Error('The amount of data is too big to be stored in a QR Code');
+    };
+    expect(await t.services.payments.openUpiApp('gpay', { qr: TEA, amount: 20000, note: '' })).toEqual({ opened: true, app: 'gpay', prefilled: false });
+    expect(upi.images).toEqual([]);
+    expect(upi.opened).toEqual(['gpay']);
+  });
+});
+
+// SPEC.md section 4: the opening overlay says "with ₹200 filled in" only when the hand-off carries the amount
+describe('prefillFillsAmount', () => {
+  it.each<{ case: string; app: UpiAppId | null; qr: ParsedQr; amount: number; expected: boolean }>([
+    { case: 'CRED link sets am', app: 'cred', qr: TEA, amount: 20000, expected: true },
+    { case: 'BHIM link sets am', app: 'bhim', qr: TEA, amount: 20000, expected: true },
+    { case: 'GPay image draws am into a plain QR', app: 'gpay', qr: TEA, amount: 20000, expected: true },
+    { case: 'GPay image keeps a shop-set amount', app: 'gpay', qr: LOCKED, amount: 15000, expected: true },
+    { case: 'GPay gets a signed QR with no amount unchanged: you type it there', app: 'gpay', qr: SIGNED, amount: 20000, expected: false },
+    { case: 'Paytm opens to scan', app: 'paytm', qr: TEA, amount: 20000, expected: false },
+    { case: 'PhonePe opens to scan', app: 'phonepe', qr: TEA, amount: 20000, expected: false },
+    { case: 'no app set up', app: null, qr: TEA, amount: 20000, expected: false },
+  ])('$case', ({ app, qr, amount, expected }) => {
+    expect(prefillFillsAmount(app, { qr, amount, note: '' })).toBe(expected);
+  });
+});
+
+// SPEC.md section 4: which UPI apps accept a payment link opened by another app
+describe('canPrefill', () => {
+  it.each<{ case: string; app: UpiAppId | null; expected: boolean }>([
+    { case: 'CRED accepts a link', app: 'cred', expected: true },
+    { case: 'BHIM accepts a link', app: 'bhim', expected: true },
+    { case: 'GPay takes the QR image with the amount', app: 'gpay', expected: true },
+    { case: 'Paytm refuses a link', app: 'paytm', expected: false },
+    { case: 'PhonePe scans', app: 'phonepe', expected: false },
+    { case: 'no app set up', app: null, expected: false },
+  ])('$case', ({ app, expected }) => {
+    expect(canPrefill(app)).toBe(expected);
   });
 });
 

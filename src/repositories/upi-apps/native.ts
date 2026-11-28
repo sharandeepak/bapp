@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Linking from 'expo-linking';
 
@@ -5,6 +6,11 @@ import type { UpiAppId } from '@/types/settings';
 
 import { GENERIC_PAY_PREFIX, UPI_APP_TARGETS } from './apps';
 import type { UpiAppsRepository } from './index';
+
+/** The local Expo module in `modules/upi-share` (Kotlin). Present only in the Android custom build. */
+type UpiShareModule = { sendImageAsync(packageName: string, fileUrl: string, mimeType: string): Promise<boolean> };
+
+const upiShare = requireOptionalNativeModule<UpiShareModule>('UpiShare');
 
 /**
  * Android opens the app by package (needs `<queries>` package visibility on Android 11+), then
@@ -44,5 +50,10 @@ export class NativeUpiAppsRepository implements UpiAppsRepository {
       if (await Linking.openURL(`${prefix}${query}`).then(() => true, () => false)) return true;
     }
     return false;
+  }
+
+  async sendQrImage(app: UpiAppId, fileUri: string): Promise<boolean> {
+    if (!upiShare) return false;
+    return upiShare.sendImageAsync(UPI_APP_TARGETS[app].packageName, fileUri, 'image/png').catch(() => false);
   }
 }

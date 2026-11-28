@@ -3,7 +3,7 @@
 import { dayEnd, dayKeyOf, dayStart, periodEnd, periodKeyOf, periodStart, previousPeriodKey } from '@/lib/period';
 import { ENTRY_PAGE_SIZE, type Entry, type EntryDirection, type Page, type Paise, type Wallet } from '@/types/ledger';
 
-import { walletBalance } from './balance';
+import { isOverspend, walletBalance } from './balance';
 import type { Repositories, ServiceDeps } from './index';
 
 export type LedgerErrorCode = 'invalid' | 'not-found' | 'not-allowed';
@@ -43,7 +43,7 @@ export type EntryTag = 'pending' | 'verified' | 'not-verified' | 'cancelled' | '
 /** An entry with what a row shows: the signed amount and its status tags. */
 export type EntryRow = Entry & { signedAmount: Paise; tags: EntryTag[] };
 
-export type EntryActions = { canCancel: boolean; canRefund: boolean; canMove: boolean; canDelete: boolean };
+export type EntryActions = { canCancel: boolean; canMarkPaid: boolean; canRefund: boolean; canMove: boolean; canDelete: boolean };
 
 export type EntryDetail = { entry: EntryRow; wallet: Wallet; actions: EntryActions };
 
@@ -106,12 +106,17 @@ export function entryTags(entry: Entry): EntryTag[] {
   return tags;
 }
 
-/** SPEC.md F5: pending can be cancelled; a confirmed debit moved or refunded; a manual entry deleted. */
+/**
+ * SPEC.md F5: pending can be cancelled; a confirmed debit moved or refunded; a manual entry deleted.
+ * A pending or cancelled debit can be marked as paid, for a payment that went through without a
+ * matching bank SMS, or one cancelled by mistake.
+ */
 export function entryActions(entry: Entry): EntryActions {
   const debit = entry.kind === 'debit';
   const confirmed = debit && entry.status === 'confirmed';
   return {
     canCancel: debit && entry.status === 'pending',
+    canMarkPaid: debit && (entry.status === 'pending' || entry.status === 'cancelled'),
     canRefund: confirmed,
     canMove: confirmed,
     canDelete: entry.source === 'manual',
@@ -121,7 +126,7 @@ export function entryActions(entry: Entry): EntryActions {
 const toRow = (entry: Entry): EntryRow => ({ ...entry, signedAmount: signedAmount(entry), tags: entryTags(entry) });
 
 /**
- * Entry lists, flow totals, add expense, cancel, refund, move and delete.
+ * Entry lists, flow totals, add expense, cancel, mark paid, refund, move and delete.
  * Every write emits `entries-changed` with the wallets it touched.
  */
 export class LedgerService {
@@ -183,9 +188,8 @@ export class LedgerService {
     if (wallet.archivedAt !== null) throw new LedgerError('not-allowed', 'This wallet is archived.');
 
     const periodKey = periodKeyOf(now);
-    const hasLimit = wallet.monthlyAmount > 0;
     const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
-    const overspend = hasLimit && input.amount > available;
+    const overspend = isOverspend(wallet, available, input.amount);
     if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall: input.amount - Math.max(available, 0) };
 
     const entry: Entry = {
@@ -218,6 +222,27 @@ export class LedgerService {
     if (!entryActions(entry).canCancel) throw new LedgerError('not-allowed', 'Only a pending payment can be cancelled.');
     const now = this.deps.clock.now();
     await this.repos.entries.update(id, { status: 'cancelled', resolvedAt: now }, now);
+    this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
+  }
+
+  /**
+   * Confirms a pending or cancelled debit you know was paid. It keeps its bank SMS proof when it
+   * has one, else `verification: 'manual'`. A cancelled one counts again and is an overspend when
+   * the wallet no longer has enough.
+   */
+  async markPaid(id: string): Promise<void> {
+    const entry = await this.mustGetEntry(id);
+    if (!entryActions(entry).canMarkPaid) throw new LedgerError('not-allowed', 'Only a pending or cancelled payment can be marked as paid.');
+    const now = this.deps.clock.now();
+    let overspend = entry.overspend;
+    if (entry.status === 'cancelled') {
+      const wallet = await this.repos.wallets.get(entry.walletId);
+      if (!wallet) throw new LedgerError('not-found', WALLET_NOT_FOUND);
+      const { available } = walletBalance(await this.repos.entries.totals({ walletId: entry.walletId }), entry.walletId, entry.periodKey);
+      overspend = isOverspend(wallet, available, entry.amount);
+    }
+    const verification = entry.verification === 'sms' ? 'sms' : 'manual';
+    await this.repos.entries.update(id, { status: 'confirmed', verification, resolvedAt: now, overspend }, now);
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }
 

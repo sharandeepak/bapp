@@ -1,5 +1,5 @@
 // SPEC.md section 2: balance rules. Pure functions over repository totals.
-import type { EntryTotal, Paise, PeriodKey } from '@/types/ledger';
+import type { EntryTotal, Paise, PeriodKey, Wallet } from '@/types/ledger';
 
 export type WalletBalance = {
   /** credits - expires - debits (pending + confirmed) + adjusts. Cancelled entries never count. */
@@ -55,4 +55,12 @@ export function spendCountsByWallet(totals: EntryTotal[], periodKey: PeriodKey):
     result.set(t.walletId, (result.get(t.walletId) ?? 0) + t.count);
   }
   return result;
+}
+
+/**
+ * SPEC.md A6: a debit larger than what is left is an overspend. A wallet with no monthly amount
+ * (such as "Other") has no limit, so nothing in it is ever an overspend or "not enough".
+ */
+export function isOverspend(wallet: Pick<Wallet, 'monthlyAmount'>, available: Paise, amount: Paise): boolean {
+  return wallet.monthlyAmount > 0 && amount > available;
 }

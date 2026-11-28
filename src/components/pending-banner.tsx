@@ -1,6 +1,8 @@
 // Pending banner from the design system: a card pill with a warning spinner (one turn per
-// 900 ms), the waiting text and a Cancel pill. When `visible` turns false it fades (240 ms)
-// and collapses its height (360 ms), so the cards below slide up, then calls `onCollapsed`.
+// 900 ms), the waiting text and a Cancel pill. With `onPaid` the Paid and Cancel pills move to
+// a second row in a card, so the text keeps the full width on a 360 dp phone. When `visible`
+// turns false it fades (240 ms) and collapses its height (360 ms), so the cards below slide up,
+// then calls `onCollapsed`.
 // With Reduce Motion it fades over 160 ms, then drops out, and the spinner pulses instead.
 import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -25,6 +27,10 @@ type Props = {
   /** Set false to collapse the banner; unmount it from `onCollapsed`. */
   visible: boolean;
   onCancel: () => void;
+  /** Shows a "Paid" pill: the payment went through but no bank SMS confirmed it. */
+  onPaid?: () => void;
+  /** Disables both pills while a Paid or Cancel write runs, so a second tap cannot repeat it. */
+  busy?: boolean;
   onCollapsed?: () => void;
   /** Space above the banner inside the collapsing area, such as 12 under the summary card. */
   topGap?: number;
@@ -34,7 +40,7 @@ type Props = {
 const SPINNER = 18;
 const SPINNER_TRACK_ALPHA = 0.3;
 
-export function PendingBanner({ text, visible, onCancel, onCollapsed, topGap = 0, testID }: Props) {
+export function PendingBanner({ text, visible, onCancel, onPaid, busy, onCollapsed, topGap = 0, testID }: Props) {
   const { colors, type, radii, reduceMotion } = useTheme();
   const height = useSharedValue(-1);
   const opacity = useSharedValue(visible ? 1 : 0);
@@ -73,11 +79,13 @@ export function PendingBanner({ text, visible, onCancel, onCollapsed, topGap = 0
     return h < 0 ? { opacity: opacity.get() } : { height: h, opacity: opacity.get() };
   });
 
+  const cancel = <SecondaryPill label="Cancel" accessibilityLabel="Cancel payment" surface="card" disabled={busy} onPress={onCancel} testID="pending-cancel" />;
+
   return (
     <Animated.View
       style={[styles.wrap, wrapStyle]}
       testID={testID}
-      // While it collapses, Cancel must not take a press or screen reader focus.
+      // While it collapses, Paid and Cancel must not take a press or screen reader focus.
       pointerEvents={visible ? 'auto' : 'none'}
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
@@ -89,11 +97,24 @@ export function PendingBanner({ text, visible, onCancel, onCollapsed, topGap = 0
         }}
         style={{ paddingTop: topGap }}
       >
-        <View style={[styles.banner, { borderRadius: radii.pill, backgroundColor: colors.card }]} accessibilityLiveRegion="polite">
-          <Spinner />
-          <Text style={[type.label, styles.text, { color: colors.text }]}>{text}</Text>
-          <SecondaryPill label="Cancel" accessibilityLabel="Cancel payment" surface="card" onPress={onCancel} />
-        </View>
+        {onPaid ? (
+          <View style={[styles.card, { borderRadius: radii.card, backgroundColor: colors.card }]} accessibilityLiveRegion="polite">
+            <View style={styles.message}>
+              <Spinner />
+              <Text style={[type.label, styles.text, { color: colors.text }]}>{text}</Text>
+            </View>
+            <View style={styles.actions}>
+              <SecondaryPill label="Paid" accessibilityLabel="Mark as paid" surface="card" disabled={busy} onPress={onPaid} testID="pending-paid" />
+              {cancel}
+            </View>
+          </View>
+        ) : (
+          <View style={[styles.banner, { borderRadius: radii.pill, backgroundColor: colors.card }]} accessibilityLiveRegion="polite">
+            <Spinner />
+            <Text style={[type.label, styles.text, { color: colors.text }]}>{text}</Text>
+            {cancel}
+          </View>
+        )}
       </View>
     </Animated.View>
   );
@@ -134,6 +155,9 @@ function Spinner() {
 const styles = StyleSheet.create({
   wrap: { overflow: 'hidden' },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingRight: 8, paddingLeft: 18 },
+  card: { gap: 8, padding: 8, paddingLeft: 18 },
+  message: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6, paddingRight: 10 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   text: { flex: 1, minWidth: 0 },
   spinner: { width: SPINNER, height: SPINNER, borderRadius: SPINNER / 2, borderWidth: 2 },
 });

@@ -1,13 +1,14 @@
 import type { SmsInboxRepository } from './index';
 import { MemorySmsInboxRepository } from './memory';
+import { nativeSmsInbox } from './native';
 
-let shared: MemorySmsInboxRepository | null = null;
+let shared: SmsInboxRepository | null = null;
 
 /**
- * The app's SMS inbox. A fake on every platform until PR10 adds the real Android reader.
- * One shared instance, so the web "Simulate bank SMS" panel pushes into the same inbox the scan reads.
+ * The real Android reader (`modules/sms-inbox`) in the custom build. Elsewhere (web, iOS, Expo Go)
+ * a fake, one shared instance, so the web "Simulate bank SMS" panel pushes into the inbox the scan reads.
  */
 export function createSmsInboxRepository(): SmsInboxRepository {
-  shared ??= new MemorySmsInboxRepository();
+  shared ??= nativeSmsInbox() ?? new MemorySmsInboxRepository();
   return shared;
 }

@@ -1,6 +1,6 @@
 import type { ParsedQr } from '@/types/payments';
 
-import { parseUpiQr, prefillQuery, type QrParseResult } from './upi-qr';
+import { parseUpiQr, prefillQrText, prefillQuery, type QrParseResult } from './upi-qr';
 
 const qr = (raw: string, fields: Partial<ParsedQr>): QrParseResult => ({
   ok: true,
@@ -95,5 +95,35 @@ describe('prefillQuery', () => {
     { case: 'not a number', amount: Number.NaN },
   ])('rejects an amount that is not positive whole paise: $case', ({ amount }) => {
     expect(() => prefillQuery('upi://pay?pa=tea@okaxis', amount, '')).toThrow('Payment amount must be positive whole paise');
+  });
+});
+
+// SPEC.md section 4, "Prefilled" for GPay: the QR drawn into the image sent to the app
+describe('prefillQrText', () => {
+  it.each<{ case: string; raw: string; amount: number; note: string; expected: { text: string; amountFilled: boolean } | null }>([
+    { case: 'adds the amount to a plain QR', raw: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall', amount: 20000, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall&am=200.00&cu=INR', amountFilled: true } },
+    { case: 'the note goes along as tn', raw: 'upi://pay?pa=tea@okaxis', amount: 100, note: 'Chai', expected: { text: 'upi://pay?pa=tea@okaxis&am=1.00&cu=INR&tn=Chai', amountFilled: true } },
+    { case: 'upper-case scheme becomes upi://pay', raw: 'UPI://PAY?pa=tea@okaxis', amount: 100, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&am=1.00&cu=INR', amountFilled: true } },
+    { case: 'signed QR without an amount goes out unchanged: adding one breaks the signature', raw: 'upi://pay?pa=shop@ybl&mc=5411&sign=AbC%3D%3D', amount: 25000, note: 'Lunch', expected: { text: 'upi://pay?pa=shop@ybl&mc=5411&sign=AbC%3D%3D', amountFilled: false } },
+    { case: 'signed QR with the shop-set amount goes out byte for byte', raw: 'upi://pay?pa=shop@ybl&am=250.00&sign=AbC%3D%3D', amount: 25000, note: '', expected: { text: 'upi://pay?pa=shop@ybl&am=250.00&sign=AbC%3D%3D', amountFilled: true } },
+    { case: 'upper-case SIGN counts as signed', raw: 'upi://pay?pa=shop@ybl&SIGN=AbC', amount: 100, note: '', expected: { text: 'upi://pay?pa=shop@ybl&SIGN=AbC', amountFilled: false } },
+    { case: 'an empty sign is not a signature', raw: 'upi://pay?pa=tea@okaxis&sign=', amount: 100, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&sign=&am=1.00&cu=INR', amountFilled: true } },
+    { case: 'a bare sign with no = is not a signature', raw: 'upi://pay?pa=tea@okaxis&sign', amount: 100, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&sign&am=1.00&cu=INR', amountFilled: true } },
+    { case: 'a sign of only spaces (+) is not a signature', raw: 'upi://pay?pa=tea@okaxis&sign=+%20', amount: 100, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&sign=+%20&am=1.00&cu=INR', amountFilled: true } },
+    { case: 'an encoded sign name counts as signed', raw: 'upi://pay?pa=shop@ybl&%73ign=AbC', amount: 100, note: '', expected: { text: 'upi://pay?pa=shop@ybl&%73ign=AbC', amountFilled: false } },
+    { case: 'a later sign pair counts even when the first is empty', raw: 'upi://pay?pa=shop@ybl&sign=&sign=AbC', amount: 100, note: '', expected: { text: 'upi://pay?pa=shop@ybl&sign=&sign=AbC', amountFilled: false } },
+    { case: 'signature-like value in another pair is not a signature', raw: 'upi://pay?pa=tea@okaxis&tn=sign%3DAbC', amount: 100, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&tn=sign%3DAbC&am=1.00&cu=INR', amountFilled: true } },
+    { case: 'signed QR with a different shop amount reports it not filled', raw: 'upi://pay?pa=shop@ybl&am=250.00&sign=AbC', amount: 100, note: '', expected: { text: 'upi://pay?pa=shop@ybl&am=250.00&sign=AbC', amountFilled: false } },
+    { case: 'not a UPI link', raw: 'https://example.com/pay?pa=tea@okaxis', amount: 100, note: '', expected: null },
+  ])('$case', ({ raw, amount, note, expected }) => {
+    expect(prefillQrText(raw, amount, note)).toEqual(expected);
+  });
+
+  it.each([
+    { case: 'zero', amount: 0 },
+    { case: 'negative', amount: -100 },
+    { case: 'fractional paise', amount: 10.5 },
+  ])('amount $case is an error, even for a signed QR', ({ amount }) => {
+    expect(() => prefillQrText('upi://pay?pa=shop@ybl&sign=AbC', amount, '')).toThrow('Payment amount must be positive whole paise');
   });
 });

@@ -10,4 +10,9 @@ export interface UpiAppsRepository {
    * to the generic `upi://pay` link, which any UPI app can answer. False when neither opens.
    */
   openPayment(app: UpiAppId, query: string): Promise<boolean>;
+  /**
+   * Sends the PNG at `fileUri` straight to `app`, with no share sheet. GPay opens its payment
+   * screen from a QR image. False when the app takes no image or the build has no native sender.
+   */
+  sendQrImage(app: UpiAppId, fileUri: string): Promise<boolean>;
 }

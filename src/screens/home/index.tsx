@@ -11,6 +11,7 @@ import { EntryRow } from '@/components/entry-row';
 import { GearIcon, PlusIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { SummaryCard } from '@/components/summary-card';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { WalletTile } from '@/components/wallet-tile';
@@ -29,6 +30,7 @@ export function Home() {
   const haptics = useHaptics();
   const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const scroll = useScrolled();
 
   const onCancel = async (id: string) => {
     haptics.impact('light');
@@ -52,12 +54,33 @@ export function Home() {
 
   return (
     <View testID="home-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: insets.top + 16, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
+      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: spacing.gutter, paddingTop: 16, paddingBottom: spacing.cardGap }}>
+        {state.status === 'ready' ? <Greeting view={state.view} /> : null}
+      </StickyHeader>
+      <ScrollView {...scroll.scrollProps} contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={retry} /> : null}
         {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} /> : null}
       </ScrollView>
       <Toast toast={toast} onHide={() => setToast(null)} />
+    </View>
+  );
+}
+
+/** Greeting, what's left and the Settings gear. Stays above the scrolling content. */
+function Greeting({ view }: { view: HomeView }) {
+  const { colors, type } = useTheme();
+  return (
+    <View style={styles.header}>
+      <View style={styles.grow}>
+        <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
+          {view.greeting}
+        </Text>
+        <Text style={[type.body, styles.subtitle, { color: colors.textMuted }]} testID="home-left">
+          {view.subtitle}
+        </Text>
+      </View>
+      <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
     </View>
   );
 }
@@ -70,18 +93,6 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
 
   return (
     <>
-      <View style={styles.header}>
-        <View style={styles.grow}>
-          <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
-            {view.greeting}
-          </Text>
-          <Text style={[type.body, styles.subtitle, { color: colors.textMuted }]} testID="home-left">
-            {view.subtitle}
-          </Text>
-        </View>
-        <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
-      </View>
-
       <View>
         <SummaryCard
           monthLabel={view.monthLabel}

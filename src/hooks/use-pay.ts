@@ -101,7 +101,7 @@ function readAmount(text: string, locked: boolean): AmountField {
 
 /**
  * State and actions for the Pay screen, the not-enough sheet, the app picker sheet and the opening
- * overlay (SPEC.md section 4, F2). `raw` is the scanned string from the Scan route, byte for byte.
+ * overlay (SPEC.md section 4, F2). `raw` comes from the Scan route: the scanned string byte for byte, or the link built from a typed UPI ID.
  * Haptics (section 9): light impact when the hold is made, warning for the not-enough sheet and for
  * "Pay anyway", selection for chips, the checkbox and the app picker, error when saving fails.
  */

@@ -11,6 +11,7 @@ import { DateRangeSheet } from '@/components/date-range-sheet';
 import { ListIcon } from '@/components/icons';
 import { SegmentedControl } from '@/components/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { useActivity } from '@/hooks/use-activity';
 import { DIRECTION_OPTIONS } from '@/hooks/use-entry-filter';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -31,13 +32,10 @@ export function Activity() {
   if (!filtered && activity.listKey !== firstKey) setFiltered(true);
   const rise = !filtered;
   const items = entries.status === 'ready' ? toListItems(entries.groups) : [];
+  const scroll = useScrolled();
 
   const header = (
     <View style={{ gap: spacing.cardGap, paddingBottom: spacing.cardGap }}>
-      <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
-        Activity
-      </Text>
-      <SegmentedControl accessibilityLabel="Direction" options={DIRECTION_OPTIONS} value={filter.direction} onChange={filter.setDirection} testID="activity-direction" />
       <View style={styles.filterRow}>
         <FilterChip label={filter.rangeLabel} accessibilityLabel={`Date range, ${filter.rangeLabel}`} onPress={filter.openSheet} testID="activity-range" />
       </View>
@@ -63,7 +61,15 @@ export function Activity() {
 
   return (
     <View testID="activity-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
+      {/* Title and direction stay put. Date range and wallet chips scroll with the list. */}
+      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: spacing.gutter, paddingTop: 8, paddingBottom: spacing.cardGap, gap: spacing.cardGap }}>
+        <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
+          Activity
+        </Text>
+        <SegmentedControl accessibilityLabel="Direction" options={DIRECTION_OPTIONS} value={filter.direction} onChange={filter.setDirection} testID="activity-direction" />
+      </StickyHeader>
       <FlatList
+        {...scroll.scrollProps}
         data={items}
         keyExtractor={(item) => `${activity.listKey}|${item.key}`}
         renderItem={({ item }) => (
@@ -92,7 +98,7 @@ export function Activity() {
           if (entries.status === 'ready' && entries.hasMore && !entries.loadMoreFailed) activity.loadMore();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: insets.top + 8, paddingBottom: insets.bottom + navClearance }}
+        contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + navClearance }}
       />
       <DateRangeSheet {...filter.sheet} />
     </View>

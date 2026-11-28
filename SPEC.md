@@ -223,7 +223,7 @@ Scan again is primary because it always works and needs no app choice in a share
 ### Steps
 
 1. Home: tap Scan.
-2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a "Paste or type a UPI link" field with a submit button (always shown, including web).
+2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a UPI field ("UPI ID or link") with a submit button that takes a pasted `upi://pay` link or a typed UPI ID such as `tea@okaxis` (always shown, including web).
 3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
 4. Pick how to hand off. Both make the same pending debit first.
    - Prefilled (the main button, "Pay ₹200 with GPay"). How the amount gets in depends on the app, tested on a phone (`PREFILL_MODE`):
@@ -302,7 +302,7 @@ While a payment is pending, Home and the wallet show a slim banner: "Waiting for
 - Accept only `upi://pay?...` (case-insensitive scheme). Anything else returns `not_upi`.
 - Required: `pa` (UPI ID). Missing returns `missing_payee`.
 - Read `pa`, `pn` (URL-decoded), `mc`, `am`, `tn`, `tr`.
-- Keep the original string byte for byte for the share path. Rebuilding it can break a signed QR.
+- Keep the original string byte for byte for the share path. Rebuilding it can break a signed QR. A UPI ID typed into the Scan field (no QR) becomes `upi://pay?pa=<id>`, and that built link is the string Pay, Prefilled and Share use.
 - If `am` is present, prefill and lock the amount.
 - Above ₹1,00,000 shows "Amount above UPI limit" and blocks.
 

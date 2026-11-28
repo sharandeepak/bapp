@@ -27,6 +27,16 @@ export const QR_ERROR_MESSAGES: Record<QrParseError, string> = {
   over_limit: 'Amount above UPI limit',
 };
 
+/**
+ * A bare UPI ID: a name that starts with a letter or digit and goes on with letters, digits, `.`,
+ * `_` or `-`, one `@`, then a handle that starts with a letter and goes on with letters and digits.
+ * Same shape as the SMS parser's UPI ID. None of these characters need encoding in a query.
+ */
+const UPI_ID = /^[a-z0-9][a-z0-9._-]*@[a-z][a-z0-9]*$/i;
+
+/** `not_upi` copy when the text came from the Scan screen's typed field, not the camera. */
+export const TYPED_NOT_UPI_MESSAGE = 'Not a UPI ID or link';
+
 /** A use-case failure with a message the Pay screen can show. */
 export class PaymentError extends Error {
   constructor(message: string) {
@@ -118,9 +128,13 @@ export class PaymentService {
     return toScan(parseUpiQr(text));
   }
 
-  /** A UPI link typed or pasted into the Scan screen's field. Surrounding whitespace is dropped; the link itself is kept as is. */
+  /**
+   * A UPI link or a bare UPI ID typed or pasted into the Scan screen's field. Surrounding
+   * whitespace is dropped. A link is kept as is; a UPI ID ("tea@okaxis") becomes `upi://pay?pa=<id>`.
+   */
   scanLink(text: string): ScanResult {
-    return this.scanText(text.trim());
+    const trimmed = text.trim();
+    return this.scanText(UPI_ID.test(trimmed) ? `upi://pay?pa=${trimmed}` : trimmed);
   }
 
   /** "Pick from gallery": pick a photo and decode its first QR. */
@@ -237,7 +251,10 @@ export class PaymentService {
     return { opened: false, app, message: `Open ${UPI_APP_NAMES[app]} yourself and scan the QR` };
   }
 
-  /** SPEC.md section 4, "Share QR instead": render the scanned string byte for byte and share the PNG. */
+  /**
+   * SPEC.md section 4, "Share QR instead": render `qr.raw` byte for byte and share the PNG. For a
+   * typed UPI ID, `raw` is the `upi://pay?pa=<id>` link `scanLink` built.
+   */
   async shareQr(qr: ParsedQr): Promise<{ shared: boolean }> {
     if (!(await this.repos.sharer.isAvailable())) return { shared: false };
     const uri = await this.repos.qrImage.renderToFile(qr.raw);

@@ -13,6 +13,7 @@ import { CirclePressable } from '@/components/press-scale';
 import { SegmentedControl } from '@/components/segmented-control';
 import { Sheet } from '@/components/sheet';
 import { ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { TextPillInput } from '@/components/text-pill-input';
 import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -34,6 +35,7 @@ export function EditWallet({ walletId }: { walletId?: string }) {
   const haptics = useHaptics();
   const form = useWalletForm(walletId);
   const [sheet, setSheet] = useState<SubSheet>('none');
+  const scroll = useScrolled();
 
   const back = () => {
     haptics.selection();
@@ -69,7 +71,7 @@ export function EditWallet({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="edit-wallet-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: insets.top + 8, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }}>
+      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: spacing.gutter, paddingTop: 8, paddingBottom: spacing.cardGap }}>
         <View style={styles.nav}>
           <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
           <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
@@ -77,7 +79,8 @@ export function EditWallet({ walletId }: { walletId?: string }) {
           </Text>
           <View style={{ width: size.iconButton }} />
         </View>
-
+      </StickyHeader>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }}>
         {form.state.status === 'loading' ? <LoadingState rows={3} /> : null}
         {form.state.status === 'error' ? <ErrorState title="Couldn't load this wallet" line={form.state.error.message} onRetry={form.retry} /> : null}
         {form.state.status === 'ready' ? (

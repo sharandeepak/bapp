@@ -1,7 +1,7 @@
 // Scan (SPEC.md section 4 step 2; design keys `scan`, `scan-detected`, `scan-invalid`,
 // `scan-denied`). A dark camera view with breathing viewfinder corners that snap in on a
-// UPI QR, then Pay opens with the scanned string. Gallery and a typed or pasted UPI link work
-// without the camera. The link field rides above the keyboard while it is open.
+// UPI QR, then Pay opens with the scanned string. Gallery and a typed UPI ID or pasted UPI link
+// work without the camera. The UPI field rides above the keyboard while it is open.
 // The switch button flips between the back and front camera and the app remembers the choice.
 // It sits bottom right, just above the source card, where a right thumb reaches it. The torch
 // shows only for the back camera, which is the one with a flash.
@@ -188,11 +188,11 @@ export function Scan() {
           <View style={[styles.bottom, { backgroundColor: colors.card, borderRadius: radii.hero }]}>
             <View style={styles.linkRow}>
               <View style={styles.grow}>
-                <TextPillInput value={link} onChangeText={setLink} placeholder="Paste or type a UPI link" accessibilityLabel="UPI link" onSubmitEditing={openLink} testID="scan-link-input" />
+                <TextPillInput value={link} onChangeText={setLink} placeholder="UPI ID or link" accessibilityLabel="UPI ID or link" onSubmitEditing={openLink} testID="scan-link-input" />
               </View>
               <CirclePressable
                 accessibilityRole="button"
-                accessibilityLabel="Open UPI link"
+                accessibilityLabel="Open UPI ID or link"
                 aria-disabled={!canSubmitLink}
                 disabled={!canSubmitLink}
                 onPress={openLink}

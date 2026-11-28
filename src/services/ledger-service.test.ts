@@ -3,7 +3,7 @@ import { wallet } from '@/repositories/wallets/contract';
 import { testServices } from '@/testing/services';
 import type { Entry, Wallet } from '@/types/ledger';
 
-import { entryActions, entryTags, LedgerError, rangeBounds, signedAmount, type AddExpenseInput, type DateRange, type EntryFilter } from './ledger-service';
+import { entryActions, entryTags, LedgerError, rangeBounds, signedAmount, type AddExpenseInput, type DateRange, type EntryActions, type EntryFilter } from './ledger-service';
 
 // npm test runs in Asia/Kolkata, so local midnight is 18:30 UTC the day before.
 const NOW = '2026-12-20T04:30:00.000Z'; // 20 Dec, 10:00 local
@@ -62,13 +62,14 @@ describe('entryTags', () => {
 
 // SPEC.md F5: which actions an entry offers.
 describe('entryActions', () => {
-  it.each<{ case: string; e: Partial<Entry>; expected: { canCancel: boolean; canRefund: boolean; canMove: boolean; canDelete: boolean } }>([
-    { case: 'pending payment can be cancelled', e: { status: 'pending', source: 'qr', verification: null }, expected: { canCancel: true, canRefund: false, canMove: false, canDelete: false } },
-    { case: 'confirmed payment can be moved or refunded', e: { source: 'qr', verification: 'sms' }, expected: { canCancel: false, canRefund: true, canMove: true, canDelete: false } },
-    { case: 'manual expense can also be deleted', e: { source: 'manual' }, expected: { canCancel: false, canRefund: true, canMove: true, canDelete: true } },
-    { case: 'cancelled manual expense can only be deleted', e: { source: 'manual', status: 'cancelled' }, expected: { canCancel: false, canRefund: false, canMove: false, canDelete: true } },
-    { case: 'cancelled payment offers nothing', e: { source: 'qr', status: 'cancelled' }, expected: { canCancel: false, canRefund: false, canMove: false, canDelete: false } },
-    { case: 'cycle credit offers nothing', e: { kind: 'credit', source: 'cycle', verification: null }, expected: { canCancel: false, canRefund: false, canMove: false, canDelete: false } },
+  it.each<{ case: string; e: Partial<Entry>; expected: EntryActions }>([
+    { case: 'pending payment can be cancelled or marked paid', e: { status: 'pending', source: 'qr', verification: null }, expected: { canCancel: true, canMarkPaid: true, canRefund: false, canMove: false, canDelete: false } },
+    { case: 'confirmed payment can be moved or refunded', e: { source: 'qr', verification: 'sms' }, expected: { canCancel: false, canMarkPaid: false, canRefund: true, canMove: true, canDelete: false } },
+    { case: 'manual expense can also be deleted', e: { source: 'manual' }, expected: { canCancel: false, canMarkPaid: false, canRefund: true, canMove: true, canDelete: true } },
+    { case: 'cancelled manual expense can be deleted or marked paid again', e: { source: 'manual', status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: true, canRefund: false, canMove: false, canDelete: true } },
+    { case: 'cancelled payment can be marked paid', e: { source: 'qr', status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: true, canRefund: false, canMove: false, canDelete: false } },
+    { case: 'cycle credit offers nothing', e: { kind: 'credit', source: 'cycle', verification: null }, expected: { canCancel: false, canMarkPaid: false, canRefund: false, canMove: false, canDelete: false } },
+    { case: 'cancelled credit offers nothing', e: { kind: 'credit', source: 'cycle', verification: null, status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: false, canRefund: false, canMove: false, canDelete: false } },
   ])('$case', ({ e, expected }) => {
     expect(entryActions(entry('x', e))).toEqual(expected);
   });
@@ -173,7 +174,7 @@ describe('LedgerService.getEntry', () => {
     const detail = await services.ledger.getEntry('d2');
     expect(detail.entry).toMatchObject({ id: 'd2', signedAmount: -5000, tags: ['pending'] });
     expect(detail.wallet.id).toBe('food');
-    expect(detail.actions).toEqual({ canCancel: true, canRefund: false, canMove: false, canDelete: false });
+    expect(detail.actions).toEqual({ canCancel: true, canMarkPaid: true, canRefund: false, canMove: false, canDelete: false });
   });
 
   it('unknown id throws not-found', async () => {
@@ -273,6 +274,75 @@ describe('LedgerService entry actions', () => {
   ])('rejects $case', async ({ act, id, expected }) => {
     const { services, events } = await setup(SEED);
     await expect(services.ledger[act](id)).rejects.toThrow(expected);
+    expect(events).toEqual([]);
+  });
+
+  // Pending (waiting for SMS) or cancelled (failed or refunded) payments that did go through.
+  it.each<{ case: string; id: string; given?: Entry[]; wallets?: Wallet[]; expected: Partial<Entry>; available: number; walletId?: string }>([
+    {
+      case: 'pending payment marked paid: confirmed by you, balance unchanged',
+      id: 'd2',
+      expected: { status: 'confirmed', verification: 'manual', resolvedAt: NOW, overspend: false },
+      available: 75000,
+    },
+    {
+      case: 'cancelled payment marked paid: the money leaves the wallet again',
+      id: 'd3',
+      expected: { status: 'confirmed', verification: 'manual', resolvedAt: NOW, overspend: false },
+      available: 68000,
+    },
+    {
+      case: 'cancelled payment larger than the balance is marked paid as an overspend',
+      id: 'big',
+      given: [credit('c-dec', 'food', 10000), entry('big', { amount: 20000, status: 'cancelled', source: 'qr', verification: null })],
+      expected: { status: 'confirmed', verification: 'manual', overspend: true },
+      available: -10000,
+    },
+    {
+      case: 'cancelled payment of exactly the balance is not an overspend',
+      id: 'exact',
+      given: [credit('c-dec', 'food', 20000), entry('exact', { amount: 20000, status: 'cancelled', source: 'qr', verification: null })],
+      expected: { status: 'confirmed', verification: 'manual', overspend: false },
+      available: 0,
+    },
+    {
+      case: 'cancelled payment in Other with no monthly amount is never an overspend',
+      id: 'o1',
+      given: [entry('o1', { walletId: 'other', amount: 20000, status: 'cancelled', source: 'qr', verification: null })],
+      expected: { status: 'confirmed', verification: 'manual', overspend: false },
+      available: -20000,
+      walletId: 'other',
+    },
+    {
+      case: 'refunded SMS-verified payment marked paid keeps its bank SMS proof',
+      id: 'r1',
+      given: [credit('c-dec', 'food', 100000), entry('r1', { amount: 20000, status: 'cancelled', source: 'qr', verification: 'sms', upiRef: '612345678901', smsId: 's1' })],
+      expected: { status: 'confirmed', verification: 'sms', upiRef: '612345678901', overspend: false },
+      available: 80000,
+    },
+  ])('mark paid: $case', async ({ id, given, expected, available, walletId = 'food' }) => {
+    const { repos, services, events } = await setup(given ?? SEED);
+    await services.ledger.markPaid(id);
+    expect(await repos.entries.get(id)).toMatchObject(expected);
+    expect((await services.wallets.get(walletId)).available).toBe(available);
+    expect(events).toEqual([{ type: 'entries-changed', walletIds: [walletId] }]);
+  });
+
+  it.each<{ case: string; id: string; given?: Entry[]; expected: string }>([
+    { case: 'a confirmed debit', id: 'd1', expected: 'Only a pending or cancelled payment can be marked as paid.' },
+    { case: 'a credit', id: 'c-dec', expected: 'Only a pending or cancelled payment can be marked as paid.' },
+    { case: 'an unknown entry', id: 'nope', expected: "This entry doesn't exist any more." },
+    {
+      case: 'a cancelled payment whose wallet is gone',
+      id: 'lost',
+      given: [entry('lost', { walletId: 'gone', amount: 20000, status: 'cancelled', source: 'qr', verification: null })],
+      expected: "This wallet doesn't exist any more.",
+    },
+  ])('mark paid rejects $case', async ({ id, given, expected }) => {
+    const { repos, services, events } = await setup(given ?? SEED);
+    const before = await repos.entries.get(id);
+    await expect(services.ledger.markPaid(id)).rejects.toThrow(expected);
+    expect(await repos.entries.get(id)).toEqual(before);
     expect(events).toEqual([]);
   });
 

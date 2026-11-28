@@ -131,6 +131,11 @@ describe('matchSmsToHolds', () => {
       expected: [{ smsId: 's1', kind: 'unassigned' }],
     },
     {
+      case: 'late SMS that fits a payment you marked as paid upgrades it',
+      sms: [sms('s1')], pending: [], auto: [hold('m1', { status: 'confirmed', verification: 'manual' })], usedRefs: [],
+      expected: [{ smsId: 's1', kind: 'upgrade', entryId: 'm1' }],
+    },
+    {
       case: 'a manual entry is never upgraded',
       sms: [sms('s1')], pending: [], auto: [hold('m1', { status: 'confirmed', verification: 'manual', source: 'manual' })], usedRefs: [],
       expected: [{ smsId: 's1', kind: 'unassigned' }],

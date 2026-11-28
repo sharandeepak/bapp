@@ -34,7 +34,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | A3 | No login, no backend in the MVP. JSON export in settings. |
 | A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
 | A5 | Wallet is suggested from the QR's merchant category code only when the code is known. You can change it. The app remembers your pick per merchant UPI ID. |
-| A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. |
+| A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. A wallet with no monthly amount ("Other") has no limit: no warning and never an overspend. |
 | A7 | Every wallet is credited on the 1st of each month. The first month gets the full amount at the end of onboarding. |
 | A8 | Each wallet has its own "Unused money" setting: expire (default) or carry over. |
 | A9 | A negative balance always carries into next month, in both modes. |
@@ -226,12 +226,17 @@ Scan again is primary because it always works and needs no app choice in a share
 2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a "Paste or type a UPI link" field with a submit button (always shown, including web).
 3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
 4. Pick how to hand off. Both make the same pending debit first.
-   - Prefilled (the main button, "Pay ₹200 with GPay"). The app:
+   - Prefilled (the main button, "Pay ₹200 with GPay"). How the amount gets in depends on the app, tested on a phone (`PREFILL_MODE`):
+     - CRED, BHIM: a `upi://pay` link, as below.
+     - GPay: refuses a link from another app ("You have exceeded the bank limit", whatever the balance), but opens its payment screen from a QR image. The app draws a new QR with `am`, `cu=INR` and `tn` added and sends the PNG straight to GPay, with no share sheet (`modules/upi-share`). A signed QR (`sign=`) goes out unchanged, because adding an amount breaks it; you type the amount in GPay. If GPay refuses the image, it opens as for Scan again.
+     - Paytm ("This payment may fail as per UPI risk policy") refuses links and takes no image. PhonePe refuses links and treats an image as a chat message. For both the main button does Scan again.
+
+     For a link app:
      1. creates a pending debit,
      2. fires a light haptic,
      3. shows "Opening GPay with ₹200 filled in" for about 1 second,
      4. opens GPay's payment screen with a UPI link built from the scanned QR: every pair kept as written, `am` set to the amount (a signed, shop-set amount goes out unchanged), `cu=INR` added when missing, and the note as `tn` when the shop set none. It tries the app's own link (`tez://upi/pay?`, `phonepe://pay?`, `paytmmp://pay?`, `credpay://upi/pay?`), then the generic `upi://pay?`, which Android may answer with an app picker. If the app refuses both, it opens the app as for Scan again.
-   - Scan again (the "Scan in GPay instead" link). Same steps, but the overlay says "Scan the shop's QR in GPay" and GPay opens on its home screen.
+   - Scan again (the main button for Paytm and PhonePe; the "Scan in GPay instead" link for the others). Same steps, but the overlay says "Scan the QR in Paytm and pay ₹200" and Paytm opens on its home screen. For a signed QR sent to GPay without an amount, the overlay says "Opening GPay. Enter ₹200 there."
 5. You enter the PIN (Prefilled) or scan and enter the PIN (Scan again), and come back. No question is asked. The SMS matcher marks it paid (section 5).
 
 Some UPI apps limit payments that arrive as links, for example for merchants they have not verified. Scan again always works, so it stays one tap away.
@@ -281,13 +286,13 @@ The "Not verified" fallback exists because some banks skip SMS for small UPI pay
 
 ### Pending banner
 
-While a payment is pending, Home and the wallet show a slim banner: "Waiting for bank SMS. ₹200 to Sharma Tea Stall." with a Cancel button. The banner goes away when the payment is confirmed.
+While a payment is pending, Home and the wallet show a slim banner: "Waiting for bank SMS. ₹200 to Sharma Tea Stall." with Paid and Cancel buttons. Paid confirms it with `verification: manual`, for a payment that went through but whose SMS never came. The banner goes away when the payment is confirmed.
 
 ### Where it works
 
 | Build | SMS |
 |-------|-----|
-| Android custom build (EAS) | Real SMS through `react-native-get-sms-android` |
+| Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) |
 | Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. |
 
 ## 6. QR parsing and wallet suggestion
@@ -354,7 +359,8 @@ As in section 4. The not-enough sheet appears between tapping Pay and opening th
 
 Amount, merchant and UPI ID, wallet, time, status, verification, UPI reference.
 
-- Pending: Cancel.
+- Pending: Mark as paid, Cancel.
+- Cancelled debit (failed or refunded): Mark as paid. It counts again; an overspend if the wallet no longer has enough. A bank SMS proof stays; otherwise `verification: manual`, shown as "Marked as paid by you".
 - Confirmed debit: "Move to another wallet", "Mark as refunded" (sets `cancelled`).
 - Manual entry: Delete, with confirm (soft delete).
 
@@ -543,7 +549,7 @@ src/
 | QR render and capture | `react-native-qrcode-svg`, `react-native-svg`, `react-native-view-shot` | Yes | Yes |
 | Share, files | `expo-sharing`, `expo-file-system` | Yes | Partial |
 | Open UPI app | `expo-intent-launcher`, `Linking` | Yes | Message only |
-| SMS | `react-native-get-sms-android` | No | No |
+| SMS | Local Expo module `modules/sms-inbox` | No | No |
 | IDs | `expo-crypto` `randomUUID` | Yes | Yes |
 | Animation | `react-native-reanimated` | Yes | Yes |
 | Gestures, sheets | `react-native-gesture-handler`, `@gorhom/bottom-sheet` | Yes | Yes |
@@ -556,7 +562,7 @@ src/
 
 - Two pending payments with the same amount and no UPI ID in the SMS: the oldest is confirmed first. The second waits for its own SMS.
 - App closed during payment: the pending debit stays. The next open runs the SMS scan and the 30-minute auto-confirm.
-- SMS arrives after the payment was auto-confirmed: if it fits rules 1 to 4 for that entry, the entry's verification upgrades to `sms`. Otherwise it goes to To review.
+- SMS arrives after the payment was auto-confirmed or marked as paid by hand: if it fits rules 1 to 4 for that entry, the entry's verification upgrades to `sms`. Otherwise it goes to To review.
 - Same SMS read twice: skipped by `bank_sms.id` and the unique `upi_ref`.
 - Clock moved backwards: `runCycle` never removes entries.
 - Wallet archived with merchant memory: suggestion skipped.

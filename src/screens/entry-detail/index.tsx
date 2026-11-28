@@ -1,7 +1,7 @@
 // Entry detail sheet (SPEC.md F5, design `entry-pending`, `entry-confirmed`): the amount, payee and
 // UPI ID, an info card (wallet, time, status, verification, UPI ref) and the actions that apply:
-// Cancel payment while pending; Move to another wallet and Mark as refunded once paid; Delete,
-// with a confirm, for an expense added by hand.
+// Mark as paid while pending or after a cancel; Cancel payment while pending; Move to another
+// wallet and Mark as refunded once paid; Delete, with a confirm, for an expense added by hand.
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -28,20 +28,25 @@ export function EntryDetail({ entryId }: { entryId: string }) {
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  /** Runs one entry action: one haptic for it, then the sheet closes, or the error haptic on failure. */
-  const act = async (run: () => Promise<unknown>, haptic: () => void) => {
-    haptic();
+  /**
+   * Runs one entry action with one haptic: `haptic` on the tap, or `onDone` once it succeeds (a
+   * confirmed payment). A failure fires the error haptic and keeps the sheet open.
+   */
+  const act = async (run: () => Promise<unknown>, haptic?: () => void, onDone?: () => void) => {
+    haptic?.();
     const done = (await run()) !== undefined;
     if (!done) {
       haptics.notify('error');
       return;
     }
+    onDone?.();
     setSheet('none');
     close();
   };
 
-  const failed = [detail.cancel, detail.refund, detail.move, detail.remove].find((a) => a.state.status === 'error');
-  const busy = [detail.cancel, detail.refund, detail.move, detail.remove].some((a) => a.state.status === 'running');
+  const all = [detail.markPaid, detail.cancel, detail.refund, detail.move, detail.remove];
+  const failed = all.find((a) => a.state.status === 'error');
+  const busy = all.some((a) => a.state.status === 'running');
 
   return (
     <View testID="entry-detail-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
@@ -59,6 +64,9 @@ export function EntryDetail({ entryId }: { entryId: string }) {
             <Summary view={detail.state.view} />
             <InfoCard view={detail.state.view} />
             <View style={styles.actions}>
+              {detail.state.view.actions.canMarkPaid ? (
+                <SecondaryPill label="Mark as paid" icon={CheckIcon} surface="card" disabled={busy} style={styles.stretch} onPress={() => act(() => detail.markPaid.run(), undefined, () => haptics.notify('success'))} testID="entry-mark-paid" />
+              ) : null}
               {detail.state.view.actions.canCancel ? (
                 <TextLink label="Cancel payment" destructive disabled={busy} onPress={() => act(() => detail.cancel.run(), () => haptics.impact('light'))} testID="entry-cancel" />
               ) : null}

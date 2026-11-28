@@ -1,8 +1,8 @@
 // Pay (SPEC.md section 4 steps 3 and 4, F2; design keys `pay`, `pay-locked`, `pay-notenough`,
 // `pay-apps`, `pay-opening`). Merchant card, amount, wallet chips, what's left, note and
-// "Remember", then "Pay ₹200 with GPay", which opens the app with the payee and amount filled in.
-// Under it, "Scan in GPay instead" opens the app to scan the shop's QR there, and "Share QR
-// instead". The hook writes the pending hold and opens the app; this screen renders each phase
+// "Remember", then "Pay ₹200 with GPay", which opens the app with the payee and amount filled in
+// (Paytm and PhonePe take neither a link nor an image, so for them Pay opens the app to scan). Under
+// it, "Scan in CRED instead" (link apps only) and "Share QR instead". The hook writes the pending hold and opens the app; this screen renders each phase
 // and goes Home once the hand-off is done.
 import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -292,7 +292,7 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           testID="pay-button"
         />
         <View style={styles.links}>
-          <TextLink label={scanLabel} onPress={() => void pay.scanInstead()} disabled={!view.canPay || saving} testID="pay-scan" />
+          {view.prefill ? <TextLink label={scanLabel} onPress={() => void pay.scanInstead()} disabled={!view.canPay || saving} testID="pay-scan" /> : null}
           {view.canShare ? <TextLink label="Share QR instead" onPress={() => void pay.shareInstead()} disabled={!view.canPay || saving} testID="pay-share" /> : null}
         </View>
       </View>

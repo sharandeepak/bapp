@@ -5,10 +5,10 @@ import type { Entry, Paise, Wallet } from '@/types/ledger';
 import type { ParsedQr, QrParseError } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
-import { walletBalance } from './balance';
+import { isOverspend, walletBalance } from './balance';
 import { suggestWallet, type WalletSuggestion } from './categories';
 import type { Repositories, ServiceDeps } from './index';
-import { parseUpiQr, prefillQuery, type QrParseResult } from './upi-qr';
+import { parseUpiQr, prefillQrText, prefillQuery, type QrParseResult } from './upi-qr';
 
 /** Display names for the hand-off copy ("Pay ₹200 with GPay", "Open GPay yourself"). */
 export const UPI_APP_NAMES: Record<UpiAppId, string> = {
@@ -18,6 +18,39 @@ export const UPI_APP_NAMES: Record<UpiAppId, string> = {
   cred: 'CRED',
   bhim: 'BHIM',
 };
+
+/**
+ * SPEC.md section 4: how "Pay" fills in the amount for each UPI app, tested on a phone.
+ * - `link`: CRED and BHIM open their payment screen from a `upi://pay` link.
+ * - `image`: GPay refuses a link from another app ("You have exceeded the bank limit", whatever the
+ *   balance) but opens its payment screen from a QR image sent to it, so the amount goes in the QR.
+ * - `scan`: Paytm refuses links ("UPI risk policy") and takes no image; PhonePe refuses links and
+ *   treats an image as a chat message. They open on their home screen and you scan the QR there.
+ */
+export const PREFILL_MODE: Record<UpiAppId, 'link' | 'image' | 'scan'> = {
+  cred: 'link',
+  bhim: 'link',
+  gpay: 'image',
+  paytm: 'scan',
+  phonepe: 'scan',
+};
+
+/** True when "Pay" can open `app` with the payee and amount filled in. */
+export function canPrefill(app: UpiAppId | null): boolean {
+  return app !== null && PREFILL_MODE[app] !== 'scan';
+}
+
+/**
+ * SPEC.md section 4: whether the "Prefilled" hand-off to `app` carries the amount, for the opening
+ * overlay ("Opening GPay with ₹200 filled in"). A link always sets `am`. A QR image for GPay does,
+ * except a signed QR with no shop-set amount, which goes out unchanged so you type the amount there.
+ */
+export function prefillFillsAmount(app: UpiAppId | null, prefill: PrefillInput): boolean {
+  if (app === null) return false;
+  if (PREFILL_MODE[app] === 'link') return true;
+  if (PREFILL_MODE[app] === 'image') return prefillQrText(prefill.qr.raw, prefill.amount, prefill.note)?.amountFilled ?? false;
+  return false;
+}
 
 /** Screen copy for each QR parse error (SPEC.md section 6, design/README.md `scan-invalid`). */
 export const QR_ERROR_MESSAGES: Record<QrParseError, string> = {
@@ -184,8 +217,9 @@ export class PaymentService {
     const now = this.deps.clock.now();
     const periodKey = periodKeyOf(now);
     const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
-    const { shortfall, isEnough } = quotePayment(available, amount);
-    if (!isEnough && !input.payAnyway) return { status: 'not-enough', walletName: wallet.name, available, shortfall };
+    const { shortfall } = quotePayment(available, amount);
+    const overspend = isOverspend(wallet, available, amount);
+    if (overspend && !input.payAnyway) return { status: 'not-enough', walletName: wallet.name, available, shortfall };
 
     const entry: Entry = {
       id: this.deps.ids.next(),
@@ -204,7 +238,7 @@ export class PaymentService {
       upiRef: null,
       smsId: null,
       note: input.note?.trim() || null,
-      overspend: !isEnough,
+      overspend,
     };
     await this.repos.entries.insert(entry, now);
     this.deps.events.emit({ type: 'entries-changed', walletIds: [wallet.id] });
@@ -223,15 +257,23 @@ export class PaymentService {
   /**
    * SPEC.md section 4 step 4.4: open the app chosen for this payment, else the preferred app, else
    * the first listed. With `prefill` ("Prefilled") the app opens on its payment screen with the
-   * payee and amount filled in; when it refuses the link, the app opens as for "Scan again". When
+   * payee and amount filled in, by link or QR image as `PREFILL_MODE` says; for a `scan` app, or when
+   * the app refuses, it opens as for "Scan again". When
    * it cannot open at all, the screen shows `message` (section 10).
    */
   async openUpiApp(choice?: UpiAppId, prefill?: PrefillInput): Promise<HandOffResult> {
     const app = choice ?? (await this.deps.settings.get('preferredUpiApp')) ?? (await this.deps.settings.get('upiApps'))[0] ?? null;
     if (app === null) return { opened: false, app: null, message: 'Open your UPI app and scan the QR' };
-    if (prefill) {
+    if (prefill && PREFILL_MODE[app] === 'link') {
       const query = prefillQuery(prefill.qr.raw, prefill.amount, prefill.note);
       if (query !== null && (await this.repos.upiApps.openPayment(app, query))) return { opened: true, app, prefilled: true };
+    }
+    if (prefill && PREFILL_MODE[app] === 'image') {
+      const qr = prefillQrText(prefill.qr.raw, prefill.amount, prefill.note);
+      // The hold already exists, so a QR that cannot be drawn or written must not strand it: the
+      // app opens to scan, as when it refuses the image, and `prefilled: false` reports it.
+      const uri = qr === null ? null : await this.repos.qrImage.renderToFile(qr.text).catch(() => null);
+      if (qr !== null && uri !== null && (await this.repos.upiApps.sendQrImage(app, uri))) return { opened: true, app, prefilled: qr.amountFilled };
     }
     if (await this.repos.upiApps.open(app)) return { opened: true, app, prefilled: false };
     return { opened: false, app, message: `Open ${UPI_APP_NAMES[app]} yourself and scan the QR` };

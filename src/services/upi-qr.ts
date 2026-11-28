@@ -133,3 +133,28 @@ export function prefillQuery(raw: string, amount: Paise, note: string): string |
   if (text !== '' && pairs.every((pair) => pair.name !== 'tn' || blank(pair))) ensure('tn', encodeURIComponent(text), () => false);
   return pairs.map((pair) => (pair.value === null ? pair.key : `${pair.key}=${pair.value}`)).join('&');
 }
+
+/** A non-empty `sign` pair: the shop's PSP signed the QR, so any change to it breaks the payment. */
+function isSigned(query: string): boolean {
+  return query.split('&').some((part) => {
+    const eq = part.indexOf('=');
+    if (eq === -1 || decode(part.slice(0, eq)).toLowerCase() !== 'sign') return false;
+    return decode(part.slice(eq + 1)).trim() !== '';
+  });
+}
+
+/**
+ * SPEC.md section 4, "Prefilled" for apps that take a QR image (GPay): the QR text drawn into the
+ * image, with the amount and note as in `prefillQuery`. A signed QR goes out unchanged, because
+ * adding an amount breaks its signature; `amountFilled` then says whether the shop set it. Null
+ * when `raw` is not a `upi://pay` link. Throws when `amount` is not positive whole paise.
+ */
+export function prefillQrText(raw: string, amount: Paise, note: string): { text: string; amountFilled: boolean } | null {
+  const query = prefillQuery(raw, amount, note);
+  if (query === null) return null;
+  if (isSigned(UPI_PAY.exec(raw)?.[1] ?? '')) {
+    const parsed = parseUpiQr(raw);
+    return { text: raw, amountFilled: parsed.ok && parsed.qr.amount === amount };
+  }
+  return { text: `upi://pay?${query}`, amountFilled: true };
+}

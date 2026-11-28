@@ -48,13 +48,14 @@ export type RecentState = { status: 'loading' } | { status: 'error' } | { status
 /**
  * Home (SPEC.md section 8, design `home` and `home-pending`): greeting, summary ring, wallet
  * tiles in the saved tile style, the pending banner and the 4 newest entries across wallets.
- * Re-reads after any write. `cancelPending.run(id)` cancels the banner's payment.
+ * Re-reads after any write. `cancelPending.run(id)` cancels the banner's payment; `markPaid.run(id)` confirms it.
  */
 export function useHome() {
   const overview = useWalletOverview();
   const { ledger } = useServices();
   // Resolves true on success: the ledger write itself resolves void.
   const cancelPending = useAction(async (id: string) => (await ledger.cancelPending(id), true as const));
+  const markPaid = useAction(async (id: string) => (await ledger.markPaid(id), true as const));
   const pending = usePendingEntries();
   // Only the newest rows: no load-more state and no in and out totals, which Home never shows.
   const recent = useServiceQuery('recent', (s) => s.ledger.listEntries(RECENT_FILTER).then((page) => page.items.slice(0, RECENT_ROWS)), onLedgerChange);
@@ -101,5 +102,5 @@ export function useHome() {
     recentState = { status: 'ready', rows: recent.state.data.map((e) => entryRowView(e, { style: 'walletEmoji', emojiOf })) };
   }
 
-  return { state, recent: recentState, retry, retryRecent: recent.retry, cancelPending };
+  return { state, recent: recentState, retry, retryRecent: recent.retry, cancelPending, markPaid };
 }

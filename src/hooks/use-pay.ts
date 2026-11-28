@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { formatINR, parseAmountInput, UPI_LIMIT } from '@/lib/money';
 import type { SuggestionReason } from '@/services/categories';
-import { QR_ERROR_MESSAGES, UPI_APP_NAMES, type PaymentQuote, type PaymentSetup, type PrefillInput, type WalletChip } from '@/services/payment-service';
+import { canPrefill, prefillFillsAmount, QR_ERROR_MESSAGES, UPI_APP_NAMES, type PaymentQuote, type PaymentSetup, type PrefillInput, type WalletChip } from '@/services/payment-service';
 import type { Paise } from '@/types/ledger';
 import type { ParsedQr } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
@@ -11,7 +11,7 @@ import { useAppEvents } from './use-app-events';
 import { useHaptics } from './use-haptics';
 import { useServices } from './use-services';
 
-/** SPEC.md section 4 step 4.3: "Opening GPay with ₹200 filled in" (or "Scan the shop's QR in GPay") shows for about a second before the app opens. */
+/** SPEC.md section 4 step 4.3: "Opening CRED with ₹200 filled in" (or "Scan the QR in GPay and pay ₹200") shows for about a second before the app opens. */
 export const OPENING_MS = 1000;
 
 /**
@@ -27,8 +27,12 @@ export type PayPhase =
   | { name: 'saving' }
   /** F2 not-enough sheet: "Not enough in Food. You're ₹160 short." Cancel or Pay anyway. */
   | { name: 'not-enough'; walletName: string; shortfall: Paise }
-  /** The `pay-opening` overlay. The hold exists; the app opens after `OPENING_MS`. `prefill` is set for "Prefilled". */
-  | { name: 'opening'; app: UpiAppId | null; appName: string | null; prefill: PrefillInput | null }
+  /**
+   * The `pay-opening` overlay. The hold exists; the app opens after `OPENING_MS`. `prefill` is set for
+   * "Prefilled". `fillsAmount` is false when the app will open without the amount (a signed QR sent
+   * to GPay unchanged), so the overlay must not say "with ₹200 filled in".
+   */
+  | { name: 'opening'; app: UpiAppId | null; appName: string | null; prefill: PrefillInput | null; fillsAmount: boolean }
   /** The UPI app opened, with the amount filled in when `prefilled`. The SMS matcher takes it from here. */
   | { name: 'opened'; app: UpiAppId; prefilled: boolean }
   /** The hold exists but the app could not open: "Open GPay yourself and scan the QR". */
@@ -63,6 +67,11 @@ export type PayView = {
   remember: boolean;
   /** The app named on the Pay button, chosen for this payment or the preferred one. */
   app: UpiAppId | null;
+  /**
+   * Pay opens `app` with the amount filled in: by link for CRED and BHIM, by a QR image for GPay.
+   * False for Paytm and PhonePe, which take neither: Pay opens them to scan, and "Scan instead" hides.
+   */
+  prefill: boolean;
   appName: string | null;
   apps: { id: UpiAppId; name: string }[];
   /** Show "Share QR instead". False on web, where no share sheet exists. */
@@ -191,6 +200,7 @@ export function usePay(raw: string) {
         remember,
         app,
         appName: app ? UPI_APP_NAMES[app] : null,
+        prefill: canPrefill(app),
         apps: setup.apps.map((id) => ({ id, name: UPI_APP_NAMES[id] })),
         canShare: setup.canShare,
         rememberFailed,
@@ -226,7 +236,7 @@ export function usePay(raw: string) {
         return;
       }
       const prefill = via === 'prefill' ? { qr, amount: amount.value, note } : null;
-      setPhase({ name: 'opening', app, appName: app ? UPI_APP_NAMES[app] : null, prefill });
+      setPhase({ name: 'opening', app, appName: app ? UPI_APP_NAMES[app] : null, prefill, fillsAmount: prefill !== null && prefillFillsAmount(app, prefill) });
     } catch (error) {
       setPhase({ name: 'failed', message: (error as Error).message });
       void haptics.notify('error');
@@ -258,8 +268,8 @@ export function usePay(raw: string) {
       setChosenApp(id);
       void haptics.selection();
     },
-    /** "Pay ₹200 with GPay": opens the app with the payee and amount filled in. Ignored once a hold exists for this screen. */
-    pay: () => (phase.name === 'not-enough' ? Promise.resolve() : start(false, 'prefill')),
+    /** "Pay ₹200 with CRED": opens the app with the payee and amount filled in, or to scan for an app that refuses links. Ignored once a hold exists for this screen. */
+    pay: () => (phase.name === 'not-enough' ? Promise.resolve() : start(false, canPrefill(app) ? 'prefill' : 'scan')),
     /** "Scan in GPay instead": makes the same hold, then opens the app to scan the shop's QR there. */
     scanInstead: () => (phase.name === 'not-enough' ? Promise.resolve() : start(false, 'scan')),
     /** "Share QR instead": makes the same hold, then shares the QR image instead of opening the app. Ignored when `canShare` is false. */

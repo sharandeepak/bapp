@@ -61,6 +61,16 @@ export function WalletDetail({ walletId }: { walletId: string }) {
     }
   };
 
+  const onPaid = async (id: string) => {
+    if ((await detail.markPaid.run(id)) === undefined) {
+      haptics.notify('error');
+      setToast({ id: Date.now(), text: "Couldn't mark it as paid. Try again.", kind: 'error' });
+      return;
+    }
+    haptics.notify('success');
+  };
+  const pendingBusy = detail.markPaid.state.status === 'running' || detail.cancelPending.state.status === 'running';
+
   const title = header.status === 'ready' ? header.view.name : '';
   const swipe = useWalletSwipe(header.status === 'ready' ? header.view : null);
 
@@ -90,7 +100,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
           {/* The gap above the banner sits inside its collapsing area, so nothing jumps when it unmounts. */}
           <View>
             <Hero view={header.view} swipe={swipe} onArchived={() => setToast({ id: Date.now(), text: 'This wallet is archived. Restore it to add expenses.', kind: 'error' })} />
-            <PendingSlot pending={detail.pending} onCancel={onCancel} topGap={spacing.cardGap} />
+            <PendingSlot pending={detail.pending} onCancel={onCancel} onPaid={onPaid} busy={pendingBusy} topGap={spacing.cardGap} />
           </View>
           <SegmentedControl accessibilityLabel="Direction" options={DIRECTION_OPTIONS} value={filter.direction} onChange={filter.setDirection} testID="detail-direction" />
           <View style={styles.filterRow}>

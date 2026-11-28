@@ -42,6 +42,7 @@ export function useWalletDetail(walletId: string) {
   const { ledger } = useServices();
   // Resolves true on success: the ledger write itself resolves void.
   const cancelPending = useAction(async (id: string) => (await ledger.cancelPending(id), true as const));
+  const markPaid = useAction(async (id: string) => (await ledger.markPaid(id), true as const));
   const pending = usePendingEntries(walletId);
   const filter = useEntryFilter();
   const entries = useEntries({ walletId, direction: filter.direction, range: filter.range });
@@ -99,6 +100,7 @@ export function useWalletDetail(walletId: string) {
     header,
     pending: oldest ? { id: oldest.id, text: pendingText(oldest) } : null,
     cancelPending,
+    markPaid,
     filter,
     entries: listState,
     loadMore: entries.loadMore,

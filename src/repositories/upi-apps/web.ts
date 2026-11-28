@@ -13,4 +13,8 @@ export class WebUpiAppsRepository implements UpiAppsRepository {
   async openPayment(): Promise<boolean> {
     return false;
   }
+
+  async sendQrImage(): Promise<boolean> {
+    return false;
+  }
 }

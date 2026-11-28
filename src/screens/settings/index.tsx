@@ -10,6 +10,7 @@ import { CalendarIcon, ClockIcon, InfoIcon, ResetIcon, ShieldIcon } from '@/comp
 import { SegmentedControl, type SegmentOption } from '@/components/segmented-control';
 import { Sheet } from '@/components/sheet';
 import { ErrorState, LoadingState } from '@/components/states';
+import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
@@ -58,6 +59,7 @@ export function Settings() {
   const exporter = useExport();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
+  const scroll = useScrolled();
 
   const appearance = [theme, tileStyle, haptics];
   const failed = appearance.find((s) => s.state.status === 'error');
@@ -71,13 +73,15 @@ export function Settings() {
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="settings-screen">
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingHorizontal: spacing.gutter, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
-      >
+      <StickyHeader scrolled={scroll.scrolled} style={{ paddingTop: 10, paddingHorizontal: spacing.gutter, paddingBottom: spacing.cardGap }}>
         <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
           Settings
         </Text>
-
+      </StickyHeader>
+      <ScrollView
+        {...scroll.scrollProps}
+        contentContainerStyle={[styles.content, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingHorizontal: spacing.gutter, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
+      >
         <Section title="Appearance">
           {failed ? (
             <ErrorState bare title="Couldn't load settings" line="Your settings are still saved." retryLabel="Try again" onRetry={() => appearance.forEach((s) => s.retry())} />

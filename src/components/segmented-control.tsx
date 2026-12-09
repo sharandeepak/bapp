@@ -3,9 +3,10 @@
 // Custom-built: the universal @expo/ui layer has no segmented control (Picker is a menu or
 // wheel), and its platform segmented pickers have no web version or ink pill.
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import type { Surface } from '@/components/button';
 import { motion, useTheme } from '@/theme';
 
@@ -25,7 +26,7 @@ type Props<T extends string> = {
 };
 
 export function SegmentedControl<T extends string>({ options, value, onChange, surface = 'canvas', accessibilityLabel, disabled, testID }: Props<T>) {
-  const { colors, type, size, radii, reduceMotion } = useTheme();
+  const { colors, size, radii, reduceMotion } = useTheme();
   const [width, setWidth] = useState(0);
   const pad = size.segmentedPadding;
   const segment = width > 0 ? (width - pad * 2) / options.length : 0;
@@ -89,9 +90,9 @@ export function SegmentedControl<T extends string>({ options, value, onChange, s
             }}
             style={styles.option}
           >
-            <Text style={[type.secondaryPill, { lineHeight: 22, color: selected ? colors.onInk : colors.text }]} numberOfLines={1}>
+            <AppText variant="secondaryPill" style={{ lineHeight: 22, color: selected ? colors.onInk : colors.text }} numberOfLines={1}>
               {option.label}
-            </Text>
+            </AppText>
           </Pressable>
         );
       })}

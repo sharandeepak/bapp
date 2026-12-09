@@ -5,7 +5,7 @@
 // then calls `onCollapsed`.
 // With Reduce Motion it fades over 160 ms, then drops out, and the spinner pulses instead.
 import { useEffect, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -18,6 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { AppText } from '@/components/app-text';
 import { SecondaryPill } from '@/components/button';
 import { motion, tint, useTheme } from '@/theme';
 
@@ -41,7 +42,7 @@ const SPINNER = 18;
 const SPINNER_TRACK_ALPHA = 0.3;
 
 export function PendingBanner({ text, visible, onCancel, onPaid, busy, onCollapsed, topGap = 0, testID }: Props) {
-  const { colors, type, radii, reduceMotion } = useTheme();
+  const { colors, radii, reduceMotion } = useTheme();
   const height = useSharedValue(-1);
   const opacity = useSharedValue(visible ? 1 : 0);
   const measured = useRef(0);
@@ -101,7 +102,9 @@ export function PendingBanner({ text, visible, onCancel, onPaid, busy, onCollaps
           <View style={[styles.card, { borderRadius: radii.card, backgroundColor: colors.card }]} accessibilityLiveRegion="polite">
             <View style={styles.message}>
               <Spinner />
-              <Text style={[type.label, styles.text, { color: colors.text }]}>{text}</Text>
+              <AppText variant="label" style={[styles.text, { color: colors.text }]}>
+              {text}
+            </AppText>
             </View>
             <View style={styles.actions}>
               <SecondaryPill label="Paid" accessibilityLabel="Mark as paid" surface="card" disabled={busy} onPress={onPaid} testID="pending-paid" />
@@ -111,7 +114,9 @@ export function PendingBanner({ text, visible, onCancel, onPaid, busy, onCollaps
         ) : (
           <View style={[styles.banner, { borderRadius: radii.pill, backgroundColor: colors.card }]} accessibilityLiveRegion="polite">
             <Spinner />
-            <Text style={[type.label, styles.text, { color: colors.text }]}>{text}</Text>
+            <AppText variant="label" style={[styles.text, { color: colors.text }]}>
+              {text}
+            </AppText>
             {cancel}
           </View>
         )}

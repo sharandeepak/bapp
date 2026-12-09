@@ -1,8 +1,9 @@
 // `pay-notenough` (SPEC.md F2): between tapping Pay and opening the UPI app. "Not enough in
 // Food. You're ₹160 short." with "Pay anyway" and "Cancel". Quick add reuses it.
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, TextLink } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { AlertIcon } from '@/components/icons';
@@ -37,7 +38,7 @@ type Props = {
 };
 
 export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel }: Props) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   // Keep the last wallet and shortfall while the sheet slides away, so the text never blanks.
   const [shown, setShown] = useState(notEnough);
   if (notEnough && (notEnough.walletName !== shown?.walletName || notEnough.shortfall !== shown.shortfall || notEnough.overspendBy !== shown.overspendBy)) setShown(notEnough);
@@ -51,12 +52,12 @@ export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel }: Props) {
         <View style={[styles.icon, { backgroundColor: tint(colors.warning, WARNING_TINT) }]}>
           <AlertIcon color={colors.warningInk} size={28} />
         </View>
-        <Text accessibilityRole="header" style={[type.screenTitle, styles.centre, { color: colors.text }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" style={[styles.centre, { color: colors.text }]}>
           Not enough in {walletName}
-        </Text>
-        <Text style={[type.body, styles.centre, styles.line, { color: colors.textMuted }]}>
+        </AppText>
+        <AppText variant="body" style={[styles.centre, styles.line, { color: colors.textMuted }]}>
           {`You're ${short} short.${after}`}
-        </Text>
+        </AppText>
         <PrimaryPill label="Pay anyway" onPress={onPayAnyway} style={styles.stretch} testID="pay-anyway" />
         <TextLink label="Cancel" onPress={onCancel} testID="pay-notenough-cancel" />
       </View>

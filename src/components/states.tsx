@@ -5,9 +5,10 @@
 //   and a "Try again" pill.
 // - LoadingState: skeleton rows (circle and two bars) that pulse gently; static with Reduce Motion.
 import { type ReactNode, useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { SecondaryPill } from '@/components/button';
 import { AlertIcon, CheckIcon, type IconProps, ResetIcon } from '@/components/icons';
 import { motion, tint, useTheme } from '@/theme';
@@ -39,16 +40,18 @@ type EmptyStateProps = {
 };
 
 export function EmptyState({ title, line, icon: IconComponent = CheckIcon, neutralIcon, bare, testID }: EmptyStateProps) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <StateCard bare={bare} testID={testID}>
       <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
         <IconComponent color={neutralIcon ? colors.text : colors.successInk} size={24} />
       </View>
-      <Text accessibilityRole="header" style={[type.cardTitle, styles.center, { color: colors.text }]}>
+      <AppText variant="cardTitle" accessibilityRole="header" style={[styles.center, { color: colors.text }]}>
         {title}
-      </Text>
-      <Text style={[type.label, styles.center, { color: colors.textMuted }]}>{line}</Text>
+      </AppText>
+      <AppText variant="label" style={[styles.center, { color: colors.textMuted }]}>
+        {line}
+      </AppText>
     </StateCard>
   );
 }
@@ -63,16 +66,18 @@ type ErrorStateProps = {
 };
 
 export function ErrorState({ onRetry, title = "Couldn't save", line = 'Your changes are still here.', retryLabel = 'Try again', bare, testID }: ErrorStateProps) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <StateCard bare={bare} testID={testID}>
       <View style={[styles.circle, { backgroundColor: tint(colors.danger, ERROR_TINT) }]}>
         <AlertIcon color={colors.dangerInk} size={24} />
       </View>
-      <Text accessibilityRole="header" style={[type.cardTitle, styles.center, { color: colors.text }]}>
+      <AppText variant="cardTitle" accessibilityRole="header" style={[styles.center, { color: colors.text }]}>
         {title}
-      </Text>
-      <Text style={[type.label, styles.center, { color: colors.textMuted }]}>{line}</Text>
+      </AppText>
+      <AppText variant="label" style={[styles.center, { color: colors.textMuted }]}>
+        {line}
+      </AppText>
       <View style={styles.retry}>
         <SecondaryPill label={retryLabel} icon={ResetIcon} surface="card" onPress={onRetry} />
       </View>

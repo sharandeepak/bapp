@@ -4,9 +4,10 @@
 // wallet and Mark as refunded once paid; Delete, with a confirm, for an expense added by hand.
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, SecondaryPill, TextLink } from '@/components/button';
 import { CheckIcon, ClockIcon, CloseIcon, InfoIcon, ResetIcon } from '@/components/icons';
 import { Sheet } from '@/components/sheet';
@@ -15,12 +16,13 @@ import { StatusTag } from '@/components/status-tag';
 import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { type EntryDetailView, useEntryDetail, type VerifyLine } from '@/hooks/use-entry-detail';
 import { useHaptics } from '@/hooks/use-haptics';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 type SubSheet = 'none' | 'move' | 'delete';
 
 export function EntryDetail({ entryId }: { entryId: string }) {
   const { colors, spacing } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const detail = useEntryDetail(entryId);
@@ -50,7 +52,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
 
   return (
     <View testID="entry-detail-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: 36, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.sectionGap }}>
+      <ScrollView contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 36, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.sectionGap }]}>
         {detail.state.status === 'loading' ? <LoadingState rows={3} bare /> : null}
         {detail.state.status === 'error' ? (
           detail.notFound ? (
@@ -129,49 +131,71 @@ export function EntryDetail({ entryId }: { entryId: string }) {
 }
 
 function Summary({ view }: { view: EntryDetailView }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={styles.summary}>
-      <Text
-        style={[type.display, { color: view.struck ? colors.textMuted : view.isIn ? colors.successInk : colors.text }, view.struck && styles.struck]}
+      <AppText
+        variant="display"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        style={[{ color: view.struck ? colors.textMuted : view.isIn ? colors.successInk : colors.text }, view.struck && styles.struck]}
         testID="entry-amount"
       >
         {view.amountLabel}
-      </Text>
-      <Text accessibilityRole="header" style={[type.cardTitle, styles.centreText, { color: colors.text, marginTop: 6 }]}>
+      </AppText>
+      <AppText variant="cardTitle" accessibilityRole="header" style={[styles.centreText, styles.title, { color: colors.text }]}>
         {view.title}
-      </Text>
-      {view.subtitle ? <Text style={[type.label, styles.centreText, { color: colors.textMuted }]}>{view.subtitle}</Text> : null}
-      {view.note ? <Text style={[type.body, styles.centreText, { color: colors.textMuted }]}>{view.note}</Text> : null}
+      </AppText>
+      {view.subtitle ? (
+        <AppText variant="label" style={[styles.centreText, { color: colors.textMuted }]}>
+          {view.subtitle}
+        </AppText>
+      ) : null}
+      {view.note ? (
+        <AppText variant="body" style={[styles.centreText, { color: colors.textMuted }]}>
+          {view.note}
+        </AppText>
+      ) : null}
     </View>
   );
 }
 
 function InfoCard({ view }: { view: EntryDetailView }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, type, radii, size } = useTheme();
   const dot = colors.wallet[view.wallet.accent];
   return (
     <View style={[styles.card, { backgroundColor: colors.cardAlt, borderRadius: radii.tile }]}>
       <InfoRow label="Wallet">
         <View style={[styles.walletChip, { backgroundColor: colors.sheet, borderRadius: radii.pill }]}>
-          <Text style={styles.emoji}>{view.wallet.emoji}</Text>
-          <Text style={[type.label, { color: colors.text, fontFamily: type.micro.fontFamily }]}>{view.wallet.name}</Text>
+          <AppText variant="micro" style={size.emoji.sm}>
+            {view.wallet.emoji}
+          </AppText>
+          <AppText variant="label" style={[styles.walletName, { color: colors.text, fontFamily: type.micro.fontFamily }]} numberOfLines={1}>
+            {view.wallet.name}
+          </AppText>
           <View style={[styles.dot, { backgroundColor: dot }]} />
         </View>
       </InfoRow>
       <InfoRow label="Time">
-        <Text style={[type.body, { color: colors.text }]}>{view.time}</Text>
+        <AppText variant="body" style={{ color: colors.text }}>
+          {view.time}
+        </AppText>
       </InfoRow>
       <InfoRow label="Status" last={!view.verify && !view.upiRef}>
-        {view.statusText ? <Text style={[type.body, { color: view.isIn ? colors.successInk : colors.text }]}>{view.statusText}</Text> : null}
+        {view.statusText ? (
+          <AppText variant="body" style={{ color: view.isIn ? colors.successInk : colors.text }}>
+            {view.statusText}
+          </AppText>
+        ) : null}
         {view.tag ? <StatusTag kind={view.tag} /> : null}
       </InfoRow>
       {view.verify ? <Verify line={view.verify} last={!view.upiRef} /> : null}
       {view.upiRef ? (
         <InfoRow label="UPI ref" last>
-          <Text style={[type.body, { color: colors.text, letterSpacing: 1 }]} selectable>
+          <AppText variant="body" style={{ color: colors.text, letterSpacing: 1 }} selectable>
             {view.upiRef}
-          </Text>
+          </AppText>
         </InfoRow>
       ) : null}
     </View>
@@ -179,10 +203,12 @@ function InfoCard({ view }: { view: EntryDetailView }) {
 }
 
 function InfoRow({ label, children, last }: { label: string; children: ReactNode; last?: boolean }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={[styles.row, !last && { borderBottomWidth: 1, borderBottomColor: colors.hairline }]}>
-      <Text style={[type.label, { color: colors.textMuted }]}>{label}</Text>
+      <AppText variant="label" style={{ color: colors.textMuted }}>
+        {label}
+      </AppText>
       <View style={styles.rowValue}>{children}</View>
     </View>
   );
@@ -195,17 +221,19 @@ function Verify({ line, last }: { line: VerifyLine; last: boolean }) {
   return (
     <View style={[styles.verify, !last && { borderBottomWidth: 1, borderBottomColor: colors.hairline }]}>
       <Icon color={color} size={18} />
-      <Text style={[type.label, styles.grow, { color, fontFamily: type.micro.fontFamily }]}>{line.text}</Text>
+      <AppText variant="label" style={[styles.grow, { color, fontFamily: type.micro.fontFamily }]}>
+        {line.text}
+      </AppText>
     </View>
   );
 }
 
 function ErrorLine({ text }: { text: string }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
-    <Text accessibilityRole="alert" style={[type.label, styles.centreText, { color: colors.dangerInk }]}>
+    <AppText variant="label" accessibilityRole="alert" style={[styles.centreText, { color: colors.dangerInk }]}>
       {text}
-    </Text>
+    </AppText>
   );
 }
 
@@ -214,13 +242,16 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   summary: { alignItems: 'center' },
   centreText: { textAlign: 'center' },
+  title: { marginTop: 6 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
   centre: { alignItems: 'center' },
   struck: { textDecorationLine: 'line-through' },
   card: { paddingHorizontal: 14 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, gap: 12 },
   rowValue: { flexShrink: 1, alignItems: 'flex-end' },
   walletChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingLeft: 8, paddingRight: 10 },
-  emoji: { fontSize: 14, lineHeight: 18 },
+  walletName: { flexShrink: 1 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   verify: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12 },
   actions: { gap: 12, alignItems: 'center' },

@@ -2,9 +2,10 @@
 // card with a peeking layer behind it (45% accent over canvas, 14 above, inset 26 left and
 // 12 right), "Left this month", "₹360 of ₹1,000 spent", a progress bar in the accent's
 // on-colour, the reset date, and a cut-out "Add expense" pill.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AmountText } from '@/components/amount-text';
+import { AppText } from '@/components/app-text';
 import { ActionPill } from '@/components/button';
 import { displayINR, fixedWhite } from '@/components/format';
 import { ChevronDownIcon, PlusIcon } from '@/components/icons';
@@ -51,7 +52,7 @@ const PEEK_HEIGHT = 60;
 const TEXT_DIM = 0.85;
 
 export function WalletHeroCard({ accent, amount, spent = 0, monthly = 0, progress = 0, noLimit, resetLabel, actionLabel = 'Add expense', onActionPress, peek, testID }: Props) {
-  const { colors, type, radii, spacing } = useTheme();
+  const { colors, radii, spacing } = useTheme();
   const fg = colors.onWallet[accent];
   // White text sits on a 30% white track; dark text on a 15% dark track.
   const track = tint(fg, fg === fixedWhite(colors) ? 0.3 : 0.15);
@@ -62,12 +63,18 @@ export function WalletHeroCard({ accent, amount, spent = 0, monthly = 0, progres
     <View style={{ marginTop: peek ? PEEK_RISE_WITH_LABEL : PEEK_RISE }} testID={testID}>
       <PeekLayer accent={peek?.accent ?? accent} peek={peek} />
       <View style={[styles.hero, { borderRadius: radii.hero, padding: spacing.cardPadding, backgroundColor: colors.wallet[accent] }]}>
-        <Text style={[type.label, styles.dim, { color: fg }]}>{label}</Text>
-        <AmountText amount={amount} accessibilityLabel={label} style={[type.display, styles.big, { color: fg }]} />
-        <Text style={[type.label, styles.dim, { color: fg }]}>{line}</Text>
+        <AppText variant="label" style={[styles.dim, { color: fg }]}>
+          {label}
+        </AppText>
+        <AmountText amount={amount} accessibilityLabel={label} variant="display" style={[styles.big, { color: fg }]} />
+        <AppText variant="label" style={[styles.dim, { color: fg }]}>
+          {line}
+        </AppText>
         {noLimit ? null : <ProgressBar progress={progress} fillColor={fg} trackColor={track} accessibilityLabel={line} style={styles.bar} />}
         <View style={styles.resetRow}>
-          <Text style={[type.label, styles.dim, { color: fg }]}>{resetLabel}</Text>
+          <AppText variant="label" style={[styles.dim, { color: fg }]}>
+            {resetLabel}
+          </AppText>
         </View>
         <CutOutSlot>
           <ActionPill label={actionLabel} icon={PlusIcon} tone="ink" onPress={onActionPress} />
@@ -78,7 +85,7 @@ export function WalletHeroCard({ accent, amount, spent = 0, monthly = 0, progres
 }
 
 function PeekLayer({ accent, peek }: { accent: WalletAccent; peek?: Peek }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const bg = tint(colors.wallet[accent], tintAlpha.heroPeek);
   if (!peek) {
     return <View pointerEvents="none" style={[styles.peek, { top: -PEEK_RISE, borderRadius: radii.card, backgroundColor: bg }]} />;
@@ -91,9 +98,13 @@ function PeekLayer({ accent, peek }: { accent: WalletAccent; peek?: Peek }) {
       containerStyle={[styles.peek, { top: -PEEK_RISE_WITH_LABEL }]}
       style={[styles.peekContent, { borderRadius: radii.card, backgroundColor: bg }]}
     >
-      <Text style={[type.label, { color: colors.text }]} numberOfLines={1}>{`${peek.emoji} ${peek.name}`}</Text>
+      <AppText variant="label" style={[styles.peekName, { color: colors.text }]} numberOfLines={1}>
+        {`${peek.emoji} ${peek.name}`}
+      </AppText>
       <View style={styles.peekRight}>
-        <Text style={[type.label, { color: colors.textMuted }]}>{peek.amountLabel}</Text>
+        <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1}>
+          {peek.amountLabel}
+        </AppText>
         <ChevronDownIcon color={colors.text} size={16} />
       </View>
     </PressScale>
@@ -105,8 +116,9 @@ const styles = StyleSheet.create({
   dim: { opacity: TEXT_DIM },
   big: { marginTop: 4 },
   bar: { marginTop: 16 },
-  resetRow: { height: 52, marginTop: 12, justifyContent: 'center' },
+  resetRow: { minHeight: 52, marginTop: 12, justifyContent: 'center' },
   peek: { position: 'absolute', left: 26, right: 12, height: PEEK_HEIGHT },
-  peekContent: { height: PEEK_HEIGHT, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingHorizontal: 18, paddingTop: 12 },
+  peekContent: { height: PEEK_HEIGHT, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingHorizontal: 18, paddingTop: 12, gap: 8 },
+  peekName: { flexShrink: 1 },
   peekRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

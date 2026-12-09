@@ -3,11 +3,12 @@
 // Scan button in the centre gap with a 6 pt canvas ring.
 // Built from Pressable, Reanimated and react-native-svg: @expo/ui has no tab bar, and its
 // Button cannot hold the SVG icon, badge and overlapping ring this design needs.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { GearIcon, HomeIcon, InboxIcon, ListIcon, QrIcon } from '@/components/icons';
 import { CirclePressable } from '@/components/press-scale';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 export type NavTab = 'home' | 'review' | 'activity' | 'settings';
 
@@ -28,13 +29,12 @@ const TABS = {
   settings: { label: 'Settings', Icon: GearIcon },
 } as const;
 
-const NAV_TEXT_MAX_SCALE = 1.2;
-
 const LEFT: NavTab[] = ['home', 'review'];
 const RIGHT: NavTab[] = ['activity', 'settings'];
 
 export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, onScanPress }: Props) {
-  const { colors, shadows, size, spacing } = useTheme();
+  const { colors, shadows, size } = useTheme();
+  const { gutter } = useLayout();
   const nav = size.nav;
   const ringed = nav.scan + nav.scanRing * 2;
 
@@ -59,8 +59,8 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
           styles.bar,
           shadows.floating,
           {
-            left: spacing.gutter,
-            right: spacing.gutter,
+            left: gutter,
+            right: gutter,
             bottom: nav.bottom + bottomInset,
             height: nav.height,
             padding: nav.padding,
@@ -102,7 +102,7 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
 type TabButtonProps = { tab: NavTab; active: boolean; badge: number; onPress: () => void };
 
 function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   const { label, Icon } = TABS[tab];
   const foreground = active ? colors.navOnText : colors.navIdleIcon;
   const nav = size.nav;
@@ -120,10 +120,10 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
       ]}
     >
       <Icon color={foreground} size={size.icon} />
-      {/* The bar has a fixed 48 pt tab, so labels stop growing at 1.2x (system tab bars do the same). */}
-      <Text style={[type.navLabel, { color: foreground }]} numberOfLines={1} maxFontSizeMultiplier={NAV_TEXT_MAX_SCALE}>
+      {/* The bar has a fixed 48 pt tab, so the navLabel style stops growing at 1.2x (system tab bars do the same). */}
+      <AppText variant="navLabel" style={{ color: foreground }} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
       {badge > 0 ? (
         <View
           style={[
@@ -137,12 +137,9 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
             },
           ]}
         >
-          <Text
-            style={[type.micro, styles.badgeText, { color: colors.onDanger }]}
-            maxFontSizeMultiplier={NAV_TEXT_MAX_SCALE}
-          >
+          <AppText variant="micro" style={[styles.badgeText, { color: colors.onDanger }]}>
             {String(badge)}
-          </Text>
+          </AppText>
         </View>
       ) : null}
     </CirclePressable>

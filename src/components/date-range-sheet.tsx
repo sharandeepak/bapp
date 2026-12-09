@@ -3,8 +3,10 @@
 // in ink (end circles, a 10% ink band between), the two picked days and an Apply pill.
 // Custom-built: @expo/ui has a single-date picker, not a range, so the calendar is a grid.
 // The screen owns the range: it receives day presses and passes back start, end and labels.
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill } from '@/components/button';
 import { BackIcon, CheckIcon, ChevronRightIcon } from '@/components/icons';
 import { CirclePressable, PressScale } from '@/components/press-scale';
@@ -23,8 +25,9 @@ const PRESETS: { value: DateRangePreset; label: string }[] = [
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const BAND_ALPHA = 0.1;
 const DAY = 40;
+/** Day cell height: the grid width divided by seven, capped here. */
 const CELL = 44;
-/** The 40 day circle keeps a 44 touch target. */
+/** The day circle is 4 smaller than its cell; the slop keeps the touch target the cell's size. */
 const DAY_SLOP = (CELL - DAY) / 2;
 
 type PresetsProps = {
@@ -34,7 +37,7 @@ type PresetsProps = {
 
 /** The four range rows in a cardAlt group; the selected one has an ink check. */
 export function DateRangePresets({ preset, onPresetPress }: PresetsProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <View accessibilityRole="radiogroup" style={[styles.group, { borderRadius: radii.tile, backgroundColor: colors.cardAlt }]}>
       {PRESETS.map((option) => {
@@ -48,7 +51,9 @@ export function DateRangePresets({ preset, onPresetPress }: PresetsProps) {
             onPress={() => onPresetPress(option.value)}
             style={styles.presetRow}
           >
-            <Text style={[type.body, { color: colors.text }]}>{option.label}</Text>
+            <AppText variant="body" style={[styles.presetLabel, { color: colors.text }]}>
+              {option.label}
+            </AppText>
             {selected ? (
               <View style={[styles.check, { backgroundColor: colors.ink }]}>
                 <CheckIcon color={colors.onInk} size={14} />
@@ -101,7 +106,11 @@ export function RangeCalendar({
   onDayPress,
   onApply,
 }: RangeCalendarProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
+  const [gridWidth, setGridWidth] = useState(0);
+  // Seven cells must fit a narrow sheet: each is the grid width over seven, at most 44.
+  const cell = gridWidth > 0 ? Math.min(CELL, Math.floor(gridWidth / 7)) : CELL;
+  const day = cell - DAY_SLOP * 2;
   const cells = monthCells(monthKey);
   const band = tint(colors.ink, BAND_ALPHA);
   const last = end ?? start;
@@ -110,60 +119,59 @@ export function RangeCalendar({
     <View style={styles.calendar}>
       <View style={styles.monthRow}>
         <IconButton icon={BackIcon} accessibilityLabel="Previous month" surface="card" compact onPress={onPrevMonth} />
-        <Text accessibilityRole="header" style={[type.cardTitle, { color: colors.text }]}>
+        <AppText variant="cardTitle" accessibilityRole="header" style={[styles.monthLabel, { color: colors.text }]} numberOfLines={1}>
           {monthLabel}
-        </Text>
+        </AppText>
         <IconButton icon={ChevronRightIcon} accessibilityLabel="Next month" surface="card" compact disabled={!canGoNext} onPress={onNextMonth} />
       </View>
 
-      <View style={styles.grid}>
+      <View style={styles.grid} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
         {/* Single letters read badly aloud; each day's own label names the date. */}
-        {WEEKDAYS.map((day, i) => (
-          <Text
-            key={`${day}${i}`}
+        {WEEKDAYS.map((weekday, i) => (
+          <AppText
+            key={`${weekday}${i}`}
+            variant="label"
             accessibilityElementsHidden
             importantForAccessibility="no"
-            style={[type.label, styles.weekday, { color: colors.textMuted }]}
+            style={[styles.weekday, { color: colors.textMuted }]}
           >
-            {day}
-          </Text>
+            {weekday}
+          </AppText>
         ))}
-        {cells.map((cell, i) => {
-          if (!cell) return <View key={`blank${i}`} style={styles.cell} />;
-          const isStart = cell.key === start;
-          const isEnd = cell.key === last;
+        {cells.map((date, i) => {
+          if (!date) return <View key={`blank${i}`} style={[styles.cell, { height: cell }]} />;
+          const isStart = date.key === start;
+          const isEnd = date.key === last;
           const isEdge = isStart || isEnd;
-          const inRange = !!start && !!end && start !== end && cell.key > start && cell.key < end;
-          const future = cell.key > todayKey;
-          const isToday = cell.key === todayKey;
+          const inRange = !!start && !!end && start !== end && date.key > start && date.key < end;
+          const future = date.key > todayKey;
+          const isToday = date.key === todayKey;
           const hasBand = !!start && !!end && start !== end;
           return (
-            <View key={cell.key} style={styles.cell}>
+            <View key={date.key} style={[styles.cell, { height: cell }]}>
               {inRange ? <View style={[StyleSheet.absoluteFill, { backgroundColor: band }]} /> : null}
               {hasBand && isStart ? <View style={[styles.halfRight, { backgroundColor: band }]} /> : null}
               {hasBand && isEnd ? <View style={[styles.halfLeft, { backgroundColor: band }]} /> : null}
               <CirclePressable
                 accessibilityRole="button"
-                accessibilityLabel={`${cell.day} ${monthLabel}`}
+                accessibilityLabel={`${date.day} ${monthLabel}`}
                 aria-selected={isEdge || inRange}
                 aria-disabled={future}
                 disabled={future}
-                onPress={() => onDayPress(cell.key)}
+                onPress={() => onDayPress(date.key)}
                 hitSlop={DAY_SLOP}
-                style={[styles.day, { borderRadius: radii.pill, backgroundColor: isEdge ? colors.ink : 'transparent' }]}
+                style={[styles.day, { width: day, height: day, borderRadius: radii.pill, backgroundColor: isEdge ? colors.ink : 'transparent' }]}
               >
-                <Text
-                  style={[
-                    type.body,
-                    {
-                      lineHeight: 20,
-                      fontFamily: isEdge || isToday ? fontFamily.medium : fontFamily.regular,
-                      color: isEdge ? colors.onInk : future ? colors.textMuted : colors.text,
-                    },
-                  ]}
+                <AppText
+                  variant="body"
+                  style={{
+                    lineHeight: 20,
+                    fontFamily: isEdge || isToday ? fontFamily.medium : fontFamily.regular,
+                    color: isEdge ? colors.onInk : future ? colors.textMuted : colors.text,
+                  }}
                 >
-                  {cell.day}
-                </Text>
+                  {date.day}
+                </AppText>
               </CirclePressable>
             </View>
           );
@@ -180,10 +188,12 @@ export function RangeCalendar({
 }
 
 function PickedDay({ label, muted }: { label: string; muted: boolean }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <View style={[styles.pickedDay, { borderRadius: radii.pill, backgroundColor: colors.cardAlt }]}>
-      <Text style={[type.label, { fontFamily: fontFamily.medium, color: muted ? colors.textMuted : colors.text }]}>{label}</Text>
+      <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: muted ? colors.textMuted : colors.text }}>
+        {label}
+      </AppText>
     </View>
   );
 }
@@ -218,16 +228,18 @@ function monthCells(monthKey: string): ({ day: number; key: string } | null)[] {
 
 const styles = StyleSheet.create({
   group: { paddingHorizontal: 16, paddingVertical: 4 },
-  presetRow: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  presetRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 4 },
+  presetLabel: { flexShrink: 1 },
   check: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   calendar: { gap: 16 },
-  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  monthLabel: { flexShrink: 1, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4 },
   weekday: { width: `${100 / 7}%`, textAlign: 'center', lineHeight: 32 },
-  cell: { width: `${100 / 7}%`, height: CELL, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: `${100 / 7}%`, alignItems: 'center', justifyContent: 'center' },
   halfRight: { position: 'absolute', top: 0, bottom: 0, left: '50%', right: 0 },
   halfLeft: { position: 'absolute', top: 0, bottom: 0, left: 0, right: '50%' },
-  day: { width: DAY, height: DAY, alignItems: 'center', justifyContent: 'center' },
+  day: { alignItems: 'center', justifyContent: 'center' },
   picked: { flexDirection: 'row', gap: 8 },
-  pickedDay: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
+  pickedDay: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
 });

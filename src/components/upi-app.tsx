@@ -2,12 +2,13 @@
 // - UpiAppLogo: the app's logo in a circle. Logos live in assets/images/upi: Google Pay,
 //   PhonePe, Paytm and BHIM are public-domain SVGs from Wikimedia Commons, cropped to the mark;
 //   CRED is its white shield on black. An unknown app falls back to its letter mark.
-// - UpiAppRow: drag handle, 44 logo, name, optional "Default" tag and a checkbox. The row
+// - UpiAppRow: drag handle, 44 logo, name, optional "Default" tag and a checkbox; at least 44 high. The row
 //   toggles the app; the handle is where a reorder list starts its drag.
 // - UpiAppPicker: a row of 56 logo circles with names; the selected one is ringed in ink.
 import { Image, type ImageSource } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { CheckboxBox } from '@/components/checkbox';
 import { fixedWhite } from '@/components/format';
 import { GripIcon } from '@/components/icons';
@@ -60,7 +61,10 @@ export function UpiAppLogo({ app, size }: { app: UpiAppDisplay; size: number }) 
       {logo ? (
         <Image source={logo.source} style={{ width: size * logo.scale, height: size * logo.scale }} contentFit="contain" accessible={false} />
       ) : (
-        <Text style={{ fontFamily: fontFamily.semiBold, fontSize: size >= 56 ? 17 : 15, color: colors.summary }}>{app.short}</Text>
+        // The circle keeps its size at any font scale, so the letter mark does too.
+        <AppText variant={size >= 56 ? 'cardTitle' : 'body'} style={{ fontFamily: fontFamily.semiBold, color: colors.summary }} maxFontSizeMultiplier={1}>
+          {app.short}
+        </AppText>
       )}
     </View>
   );
@@ -84,7 +88,7 @@ const MOVE_ACTIONS = [
 ];
 
 export function UpiAppRow({ app, checked, onToggle, isDefault, onDragStart, onMove, testID }: RowProps) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   // The grip is 24 wide; the slop widens its touch area to 44.
   const gripSlop = { left: (size.minTouch - GRIP_WIDTH) / 2, right: (size.minTouch - GRIP_WIDTH) / 2 };
   return (
@@ -98,12 +102,12 @@ export function UpiAppRow({ app, checked, onToggle, isDefault, onDragStart, onMo
           onAccessibilityAction={(event) => onMove?.(event.nativeEvent.actionName === 'moveUp' ? 'up' : 'down')}
           onLongPress={onDragStart}
           hitSlop={gripSlop}
-          style={[styles.grip, { height: size.minTouch }]}
+          style={[styles.grip, { minHeight: size.minTouch }]}
         >
           <GripIcon color={colors.textMuted} size={18} />
         </CirclePressable>
       ) : (
-        <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.grip, { height: size.minTouch }]}>
+        <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.grip, { minHeight: size.minTouch }]}>
           <GripIcon color={colors.textMuted} size={18} />
         </View>
       )}
@@ -117,9 +121,9 @@ export function UpiAppRow({ app, checked, onToggle, isDefault, onDragStart, onMo
         style={styles.toggle}
       >
         <UpiAppLogo app={app} size={44} />
-        <Text style={[type.body, styles.grow, { color: colors.text }]} numberOfLines={1}>
+        <AppText variant="body" style={[styles.grow, { color: colors.text }]} numberOfLines={1}>
           {app.name}
-        </Text>
+        </AppText>
         {isDefault ? <StatusTag kind="default" /> : null}
         <CheckboxBox checked={checked} boxSize={22} radius={7} />
       </PressScale>
@@ -136,7 +140,7 @@ type PickerProps = {
 const PICKER_LOGO = 56;
 
 export function UpiAppPicker({ apps, selectedId, onSelect }: PickerProps) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={styles.picker} accessibilityRole="radiogroup">
       {apps.map((app) => {
@@ -153,9 +157,9 @@ export function UpiAppPicker({ apps, selectedId, onSelect }: PickerProps) {
             <View style={[styles.ring, { borderColor: selected ? colors.ink : 'transparent' }]}>
               <UpiAppLogo app={app} size={PICKER_LOGO} />
             </View>
-            <Text style={[type.label, { color: colors.text }]} numberOfLines={1}>
+            <AppText variant="label" style={{ color: colors.text }} numberOfLines={1}>
               {app.name}
-            </Text>
+            </AppText>
           </CirclePressable>
         );
       })}

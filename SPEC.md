@@ -640,6 +640,38 @@ Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Turned off by t
 
 One haptic per action. Never on scroll or on a timer, except the SMS confirm, which happens without a tap. Fire it with the visual change.
 
+### Screen size and text size
+
+Text sizes stay fixed in density-independent units and never scale with the screen width. Text grows with the phone's font size setting up to a cap per style. Layout follows the window width: `src/lib/layout.ts` turns the window width and font scale into the tokens below, and `useLayout()` hands them to screens.
+
+| Size class | Window width | Gutter | Wallet grid columns | Content max width |
+|------------|--------------|--------|---------------------|-------------------|
+| `narrow` | under 360 | 16 | 2, or 1 when font scale is 1.5 or more | none |
+| `compact` | 360 to 599 | 20 | 2 | none |
+| `medium` | 600 to 839 | 24 | 3 | 640, centred |
+| `expanded` | 840 and up | 32 | 4 | 640, centred |
+
+The 600 and 840 boundaries are Android's window size classes. The 360 boundary separates folding-phone cover screens and high Screen zoom from normal phones.
+
+Content width is the window width minus two gutters, capped at the content max width. Fixed visual pieces take the smaller of their design size and the space available:
+
+- Scan viewfinder: the smaller of 270 and the window width minus two gutters.
+- Home summary ring: the smaller of 104 and one third of the content width, rounded down.
+- Welcome picture: a stage with a design width of 350 (the 390 design frame minus two 20 gutters). It scales down uniformly to the content width and never scales up.
+
+A font scale under 1 passes through unchanged: text never shrinks below the system setting.
+
+Each style in the type scale carries a `maxScale` cap, applied as `maxFontSizeMultiplier` by the shared text component. A caller may lower a cap but not raise it.
+
+| Styles | Cap |
+|--------|-----|
+| `display`, `greeting` | 1.2 |
+| `screenTitle`, `cardTitle`, `amount`, `primaryPill`, `secondaryPill` | 1.3 |
+| `body`, `label` | 1.4 |
+| `micro`, `navLabel` | 1.2 |
+
+Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoji.lg` 24.
+
 ## 10. Permissions
 
 | Permission | Platform | When asked | If denied |

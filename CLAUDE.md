@@ -51,3 +51,17 @@ Path-scoped rules in `.claude/rules/` load when you touch each layer.
 - `metro.config.js` adds the cross-origin isolation headers web SQLite needs to every dev-server response, because Expo CLI sends `index.html` before Metro middleware runs.
 - After editing `src/repositories/db/schema.ts`, run `npm run db:generate` and commit the new `drizzle/` files. Never hand-edit generated SQL.
 - `npm run e2e` is a startup smoke test on Expo web (Playwright). The `verify` skill runs it. Real-device checks wait for the EAS build in phase P4.
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default role names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

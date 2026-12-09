@@ -1,7 +1,10 @@
 package expo.modules.smsinbox
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import expo.modules.interfaces.permissions.Permissions
@@ -27,8 +30,52 @@ class SmsInboxModule : Module() {
       Permissions.getPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.READ_SMS)
     }
 
+    // RECEIVE_SMS rides along: same permission group, one system prompt, and the outside-payment card needs it.
     AsyncFunction("requestPermissionAsync") { promise: Promise ->
-      Permissions.askForPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.READ_SMS)
+      Permissions.askForPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+    }
+
+    // ---- Outside-payment card (SPEC.md section 5, payments made outside bapp) ----
+
+    OnActivityEntersForeground { AppVisibility.foreground = true }
+    OnActivityEntersBackground { AppVisibility.foreground = false }
+    OnActivityDestroys { AppVisibility.foreground = false }
+
+    // "needs-sms", "needs-overlay" or "ready".
+    AsyncFunction("cardAccessAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      when {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED -> "needs-sms"
+        !Settings.canDrawOverlays(context) -> "needs-overlay"
+        else -> "ready"
+      }
+    }
+
+    AsyncFunction("requestReceiveSmsAsync") { promise: Promise ->
+      Permissions.askForPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+    }
+
+    // Opens the system "Display over other apps" page for bapp. The app re-checks on return.
+    AsyncFunction("openOverlaySettingsAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+    }
+
+    AsyncFunction("publishCardStateAsync") { json: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      OutsideCardStore.writeState(context, json)
+    }
+
+    AsyncFunction("listCardChoicesAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      OutsideCardStore.choicesJson(context)
+    }
+
+    AsyncFunction("removeCardChoicesAsync") { ids: List<String> ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      OutsideCardStore.removeChoices(context, ids)
     }
 
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.

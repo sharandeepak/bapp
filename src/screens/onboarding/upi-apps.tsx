@@ -1,6 +1,5 @@
 // Onboarding step 3, design `onb-3`: pick UPI apps and drag to order them. The first picked app
 // is the default (SPEC.md F1 step 3).
-import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { InfoIcon } from '@/components/icons';
@@ -12,6 +11,7 @@ import { ReorderList } from '@/screens/settings/reorder-list';
 import { UPI_ROW_HEIGHT } from '@/screens/settings/upi-apps';
 
 import { OnboardingFrame } from './frame';
+import { goToStep } from './parts';
 
 export function OnboardingUpiApps() {
   const { colors, type, radii } = useTheme();
@@ -20,11 +20,11 @@ export function OnboardingUpiApps() {
 
   const next = () => {
     void haptics.impact('light');
-    router.push('/onboarding/permissions');
+    goToStep('how-it-works');
   };
 
   return (
-    <OnboardingFrame step={3} title="Your UPI apps" subtitle="Pick the apps you pay with. Hold one and drag to reorder." cta="Continue" onNext={next} testID="onboarding-upi-apps-screen">
+    <OnboardingFrame step="upi-apps" title="Your UPI apps" subtitle="Pick the apps you pay with. Hold one and drag to reorder." cta="Continue" onNext={next} testID="onboarding-upi-apps-screen">
       <View style={[styles.card, { backgroundColor: colors.card, borderRadius: radii.card }]}>
         <ReorderList
           items={apps.rows}

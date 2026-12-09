@@ -74,7 +74,7 @@ describe('SqliteBankSmsRepository: table rules', () => {
   ])('$case', async ({ amount, status }) => {
     const repo = new SqliteBankSmsRepository(createTestDb());
     await expect(
-      repo.insert({ id: 's1', receivedAt: NOW, sender: 'AX-HDFCBK', amount, payeeUpiId: null, payeeName: null, upiRef: null, status: status as 'unassigned', entryId: null }, NOW),
+      repo.insert({ id: 's1', receivedAt: NOW, sender: 'AX-HDFCBK', amount, payeeUpiId: null, payeeName: null, upiRef: null, status: status as 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null }, NOW),
     ).rejects.toThrow();
   });
 });

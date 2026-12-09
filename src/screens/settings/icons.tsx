@@ -55,6 +55,14 @@ export const MessageIcon = (p: IconProps) => (
   </Line>
 );
 
+/** Payment cards: a small card over a screen. */
+export const CardIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Rect x={5} y={2} width={14} height={20} rx={2} />
+    <Rect x={7} y={12} width={10} height={6} rx={1.5} />
+  </Line>
+);
+
 export const CameraIcon = (p: IconProps) => (
   <Line {...p}>
     <Path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
@@ -65,5 +73,20 @@ export const CameraIcon = (p: IconProps) => (
 export const DownloadIcon = (p: IconProps) => (
   <Line {...p}>
     <Path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+  </Line>
+);
+
+export const BellIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <Path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+  </Line>
+);
+
+/** The wallet card over another app (design `wi-layers`). */
+export const LayersIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Rect x={3} y={9} width={18} height={12} rx={3} />
+    <Path d="M7 5h10" />
   </Line>
 );

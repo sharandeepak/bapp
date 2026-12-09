@@ -24,6 +24,8 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D10 | Widgets and analytics are out of the MVP. |
 | D11 | The app should feel like a polished iOS app: soft spring transitions, small animations, haptics on key actions. See section 9. |
 | D12 | Wallet detail lists that wallet's entries, filterable by money in or out and by date range. |
+| D13 | UPI app notifications are a payment signal beside bank SMS. A native listener reads only the UPI apps picked in Settings, parses on the phone and keeps the parsed fields. |
+| D14 | One payment makes one entry. A notification and an SMS for the same payment pair one to one (section 5, duplicate rule), and the outside-payment card opens once. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
 
@@ -67,8 +69,11 @@ type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping
 
 type EntryKind = 'credit' | 'expire' | 'debit' | 'adjust';
 type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
-type Verification = 'sms' | 'auto' | 'manual';
-// sms: matched a bank SMS. auto: no SMS within 30 min, confirmed anyway. manual: added by hand.
+type Verification = 'sms' | 'notification' | 'auto' | 'manual';
+// sms: matched a bank SMS. notification: matched a UPI app notification.
+// auto: no signal within 30 min, confirmed anyway. manual: added or marked paid by hand.
+// Strength, weakest first: auto, manual, notification, sms. A later signal only raises it.
+type SignalSource = 'sms' | 'notification';
 
 type Entry = {
   id: string;
@@ -79,13 +84,13 @@ type Entry = {
   periodKey: string;           // "2026-12"
   occurredAt: string;          // when the spend happened (manual entries can be earlier)
   resolvedAt: string | null;
-  source: 'cycle' | 'qr' | 'manual' | 'sms';
+  source: 'cycle' | 'qr' | 'manual' | 'sms' | 'notification';
   verification: Verification | null;
   merchantUpiId: string | null;
   merchantName: string | null;
   merchantMcc: string | null;
   upiRef: string | null;       // from the bank SMS
-  smsId: string | null;
+  smsId: string | null;        // signal id: an Android SMS id, or "n-<app>-<unique>" for a notification
   note: string | null;
   overspend: boolean;
 };
@@ -155,8 +160,8 @@ entries
   period_key       text not null
   occurred_at      text not null
   resolved_at      text null
-  source           text not null   check in (cycle, qr, manual, sms)
-  verification     text null       check in (sms, auto, manual)
+  source           text not null   check in (cycle, qr, manual, sms, notification)
+  verification     text null       check in (sms, notification, auto, manual)
   merchant_upi_id  text null
   merchant_name    text null
   merchant_mcc     text null
@@ -177,18 +182,30 @@ merchant_memory
   last_name   text not null
   created_at, updated_at, deleted_at
 
-bank_sms
-  id              text pk          -- Android SMS id
+merchant_names                       -- merchant memory for signals with a payee name and no UPI ID
+  name_key    text pk              -- payee name, lower case, spaces collapsed
+  wallet_id   text not null fk -> wallets.id
+  last_name   text not null
+  created_at, updated_at, deleted_at
+
+bank_sms                             -- every payment signal, SMS or notification. Device only.
+  id              text pk          -- Android SMS id, or "n-<app>-<unique>" for a notification
   received_at     text not null
-  sender          text not null
-  amount          integer not null
+  sender          text not null    -- bank sender ID, or the UPI app's name ("GPay")
+  source          text not null    default 'sms'  check in (sms, notification)
+  app             text null        check in (gpay, phonepe, paytm, cred, bhim)   -- notifications only
+  amount          integer not null check > 0
   payee_upi_id    text null
   payee_name      text null
   upi_ref         text null
   status          text not null    check in (matched, unassigned, assigned, ignored)
-  entry_id        text null fk -> entries.id
+  entry_id        text null        -- no foreign key, so entries can be rebuilt in a migration
+  paired_id       text null        -- the other source's signal for the same payment
   created_at, updated_at, deleted_at
-  -- Only parsed fields are stored. The SMS body is never saved.
+
+  index (status, received_at)
+  index (received_at)              -- signals within 10 minutes, for the duplicate rule
+  -- Only parsed fields are stored. The SMS or notification text is never saved.
 
 settings
   key         text pk
@@ -196,7 +213,11 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only).
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off). `lastSmsScanAt` is the one scan cursor for both SMS and notifications.
+
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`.
+
+The outside-payment card reads a small copy of wallets, merchant memory, brand words and pending payments that the app writes to Android shared preferences after each change, and leaves its choices there for the next scan. Neither is part of the database.
 
 ### Wallet entries query
 
@@ -243,13 +264,14 @@ Some UPI apps limit payments that arrive as links, for example for merchants the
 
 The UPI app name on the button is your preferred app. A small chevron next to it switches app for this payment.
 
-## 5. SMS auto-confirm
+## 5. Payment signals
 
 ### When it runs
 
 - When the app opens or returns to the foreground.
 - While the app is open and any payment is pending: every 5 seconds for up to 2 minutes, because the SMS often lands a few seconds after you return.
-- It reads SMS received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed). The first run after onboarding reads from `onboardedAt`.
+- It reads bank SMS and UPI app notifications received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed), and handles them together, oldest first. The first run after onboarding reads from `onboardedAt`.
+- SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted.
 
 ### Parsing
 
@@ -259,6 +281,24 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - The body must say it is a debit ("debited", "sent", "paid", "Dr") and mention UPI.
 - It extracts amount (`Rs`, `Rs.`, `INR`, `₹`), payee UPI ID if present, payee name if present, and the UPI reference number (12 digits).
 - Parsing is pure and tested against sample SMS. Send your own bank's debit SMS with the account digits masked, and I'll add them as test cases.
+
+### Reading notifications
+
+- A notification listener in `modules/sms-inbox` keeps notifications only from the packages of the UPI apps picked in Settings. It skips group summaries.
+- It parses each one on the phone and queues the amount, payee, reference, app and time. Full text is never stored.
+- An update to a queued notification (same key, same amount, no reference conflict, within 10 minutes) is the same signal. Only a version that parses as a successful payment counts.
+- The listener records when it connected and the last payment it saw, overall and per app, for Settings.
+- Opening bapp asks Android to reconnect the listener after a force stop.
+- "Save notification samples" (off by default) keeps the last 20 notifications from the picked apps, digits replaced by `#`, parsed or not, with Share. Turning it off deletes them.
+
+### Parsing notifications
+
+`parseUpiNotification(app, title, body, postedAt)` returns a debit record or `null`.
+
+- The text must have an amount (`₹`, `Rs`, `INR`) and a success word: paid, sent, debited, successful.
+- It is rejected for received, request, requested, failed, declined, pending, processing, cashback, reward, offer, reminder, due, refund, credited, reversed or won.
+- It extracts the payee name ("to <name>", else the title when it is a plain name), the payee UPI ID and the 12-digit UPI reference when present.
+- The Kotlin copy in the listener must match: `notification-parse-kotlin.test.ts` compares the pattern lists.
 
 ### Matching a pending payment
 
@@ -273,6 +313,38 @@ If several pending payments match one SMS, the oldest pending payment wins. Each
 
 Bank SMS do not carry the merchant category code. The UPI ID is the strongest merchant check available, and many banks include it.
 
+A notification matches a pending payment by the same four rules as an SMS. The match sets `verification: notification`. A later SMS for it raises verification to `sms`.
+
+### Duplicate rule: one payment, one entry
+
+Two signals from different sources are the same payment when all of these hold:
+
+1. The amounts are equal.
+2. If both have a UPI reference, they are equal. Otherwise they arrived within 10 minutes of each other (inclusive).
+3. If both have a payee UPI ID, they are equal (case ignored).
+4. Neither is paired yet. Pairing is one to one, oldest unpaired first.
+
+A signal that is the same payment as one already handled joins that entry: it fills a missing UPI reference and payee UPI ID, raises verification, and is saved as `matched` with `paired_id` set. A signal with an equal amount up to 10 minutes after a hand-added expense, with no reference or UPI ID conflict, joins that expense.
+
+| Case | Result |
+|------|--------|
+| Notification, then SMS 4 minutes later with a reference | One entry. The SMS adds the reference; verification becomes `sms`. |
+| SMS, then notification 30 seconds later | One entry from the SMS. The notification changes nothing else. |
+| Both arrive while bapp is closed, 20 seconds apart | Card shows once. The second signal joins the entry at the next scan. |
+| Card shown for the notification, you pick Food, SMS 6 minutes later | No second card. One Food entry, verification `sms`. |
+| Two ₹20 notifications 1 minute apart, then two ₹20 SMS | Two entries. Each SMS pairs with one notification. |
+| Two ₹20 payments, notification for the first only, SMS for both | Two entries. |
+| References differ | Two payments. |
+| Payee UPI IDs differ, within 10 minutes | Two payments. |
+| SMS 25 minutes after a notification with no reference | Two payments. The second follows the normal steps. |
+| Notification for a payment started in bapp, then SMS | The notification confirms it; the SMS raises verification to `sms`. |
+| Hand-added ₹40, then a ₹40 notification 3 minutes later | One entry. |
+| The same signal read twice | Skipped by signal id and the unique reference. |
+
+### Merchant memory by name
+
+Notifications often have a payee name and no UPI ID. When a signal has no UPI ID, memory learns and looks up by the normalised payee name (`merchant_names`). A UPI ID always wins when present.
+
 ### Outcomes
 
 | Case | Result |
@@ -281,6 +353,8 @@ Bank SMS do not carry the merchant category code. The UPI ID is the strongest me
 | No match within 30 minutes | Debit becomes `confirmed`, `verification: auto`, tagged "Not verified". No toast. |
 | Payment failed in the UPI app | No SMS comes. You tap Cancel on the pending banner, or later on the entry. Money returns to the wallet. |
 | Debit SMS with no pending payment | Saved as `unassigned` and shown in To review. |
+| Notification matches | Debit becomes `confirmed`, `verification: notification`. Same toast and haptic as an SMS. |
+| Notification with no pending payment | Same steps as an SMS: card choice, memory or brand, else To review. |
 
 The "Not verified" fallback exists because some banks skip SMS for small UPI payments. For example, HDFC Bank stopped SMS alerts for UPI debits under ₹100 in 2024. Counting the spend when unsure keeps the budget on the safe side.
 
@@ -290,10 +364,63 @@ While a payment is pending, Home and the wallet show a slim banner: "Waiting for
 
 ### Where it works
 
-| Build | SMS |
-|-------|-----|
-| Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) |
-| Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. |
+| Build | SMS | Notifications |
+|-------|-----|---------------|
+| Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) | Real notifications through `PaymentNotificationListener` in `modules/sms-inbox`. |
+| Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. | A fake reader. On web, the dev panel "Simulate UPI notification" sends a GPay notification (for the oldest pending payment, or ₹120 to Swiggy), then "Then its bank SMS" sends the SMS for the same payment. |
+
+### Payments made outside bapp
+
+You may pay straight from GPay, PhonePe, Paytm, CRED or any UPI app without starting in bapp. When the bank's debit SMS for that payment arrives, a small card shows over the screen you are on, the way Truecaller shows a card after a call. Credits never show a card.
+
+The card shows when all of these hold:
+
+1. Android custom build and "Display over other apps" allowed. For a bank SMS: "Read bank SMS" on and SMS permission (`READ_SMS` and `RECEIVE_SMS`). For a UPI app notification: "Read payment notifications" on and Notification access granted. Each source follows its own setting, so turning one off stops its cards even while the other is on.
+2. bapp is not on screen. When it is, the normal scan handles the SMS.
+3. The SMS passes the parsing rules above (bank sender, UPI debit, amount).
+4. No bapp payment is pending that started between 30 minutes before and 1 minute after the SMS. That SMS goes to the normal matcher, so a payment is never counted twice.
+
+The wallet comes from, in order: merchant memory (by payee UPI ID, or by normalised payee name when the signal has no UPI ID, as in the scan), then the payee's brand (below) to the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
+
+| Wallet found | Card | Result |
+|--------------|------|--------|
+| By merchant memory | Opens on "added": the wallet's panel counts down to what is left, with Undo, then closes after 2.5 seconds. | Added to that wallet. Undo goes back to the pick. |
+| By brand | The pick, with that wallet preselected and marked Suggested. | Added to that wallet even if you close the card. Add confirms it, a different wallet changes it, Not a spend ignores the SMS. |
+| No, "Ask about new merchants" on (default) | The pick, nothing preselected: the button reads "Pick a wallet" until you pick. | A wallet adds it there and remembers the UPI ID. Not a spend ignores the SMS. Closing the card without a choice leaves it for To review. |
+| No, setting off | No card | To review |
+
+The card (design "Wallet card", `OutsideCardActivity`):
+
+- Header: the payee's initials, name and "Bank SMS · just now". Top right, while picking: the picked wallet's dot, "<wallet> left" and the amount left, in the danger colour when this payment would overspend it.
+- The amount and a "Paid outside bapp" chip.
+- The pick: at most 4 tiles in a 2x2 grid. The suggested wallet, the 2 most used other wallets (most debits this period, then sort order), and Other last. With 4 wallets or fewer, every wallet has a tile. Each tile shows emoji, name, amount left and a 6 dp bar of the share left. A wallet this payment would take below zero shows its amount in the danger colour. "Other" has no limit, so its tile shows the amount spent and is never over. The picked tile has a 2 dp ink ring and a check.
+- "All wallets (N)" (only with more than 4 wallets) opens a scrolling list inside the card, at the grid's height, so the buttons do not move. A search field shows with more than 8 wallets. Picking a row returns to the grid, and that wallet takes the third tile.
+- Buttons: "Not a spend" records a skip and closes. "Add to <wallet>" records the choice. A soft glint crosses the ink button every 4 seconds.
+- After Add: the wallet's accent panel shows "Left in <wallet>" and counts from the old to the new amount over 600 ms (ease-out); the bar eases over 360 ms; one glint crosses the panel when the count ends. If the amount goes below zero it reads "−₹120", the label changes to "Over budget in <wallet>", an "Overspent" chip shows and the bar is empty. For "Other" the panel reads "Spent in Other" and counts up, with "No monthly limit". Under the panel: "₹240 added to <wallet>" with Undo, the days left in the period, and a thin line that runs out over the 2.5 second hold. Then the card closes. Undo inside the hold removes the card's choice and goes back to the pick. Closing the card after Undo leaves the SMS to the next scan, which still adds it by memory or brand. With TalkBack exploring by touch the card does not close on its own.
+- Amounts left are the app's last published balances minus card choices no scan has applied yet, so a second card in a row is current. They can be stale if the month turned since bapp last ran; the days-left line then hides.
+- Light or dark follows the app's Theme setting ("System" follows the phone). Remove animations (Android setting) turns off the glint and jumps the count to the final amount. Haptics, when on in bapp: a pick ticks, Add taps lightly, the end of the count gives success, or a warning when overspent.
+
+The card only records your choice on the phone. bapp writes the entry the next time it scans (open or foreground), with source `sms` and verification `sms`. Budget numbers update then.
+
+When a scan saves a debit SMS that matches no bapp payment:
+
+1. A card choice for it: add it to the chosen wallet (and remember the UPI ID when you picked the wallet), or ignore it (Skip).
+2. No choice, but a wallet is found by memory or brand: add it there. This also covers phones where the card could not show.
+3. Otherwise: To review, as before.
+
+Assigning a To review SMS to a wallet also remembers its payee UPI ID, so the next payment there is added on its own.
+
+A card choice belongs to a scanned SMS when the amounts are equal and either both have the same UPI reference, or either has none and they arrived within 2 minutes of each other. A choice is used once. Choices that match nothing for 1 day are dropped.
+
+Brands (`categories.ts`). A brand matches when one of its words equals a word of the payee name or of the UPI ID before `@`, or, for words of 5 or more letters, starts one (`swiggyupi` matches `swiggy`). Case is ignored. The first brand in this order wins:
+
+| Tag | Words |
+|-----|-------|
+| groceries | instamart, blinkit, zepto, bigbasket, dmart, jiomart, grofers |
+| food | swiggy, zomato, eatsure, dominos, mcdonalds, starbucks, kfc |
+| travel | uber, olacabs, rapido, irctc, redbus, makemytrip, goibibo, indigo, iocl, indianoil, bpcl, hpcl, fastag |
+| shopping | amazon, flipkart, myntra, ajio, meesho, nykaa, tatacliq |
+| entertainment | bookmyshow, netflix, spotify, hotstar, jiohotstar, pvr, inox, district |
 
 ## 6. QR parsing and wallet suggestion
 
@@ -326,11 +453,19 @@ Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant cod
 
 ### F1. Onboarding (first launch only)
 
+Eight steps, then You're set. The progress bar reads "n of 8"; You're set reads "Done". Steps 5 to 8 run only in the Android custom build (the device settings module is present, or notification access is not `unavailable`). Every step from 5 to 8 has "Not now", which goes to the next step.
+
 1. Welcome: what the app does, and that it holds no money.
 2. Create wallets: Food ₹1,000 and Entertainment ₹500 pre-filled. Each row: name, icon, colour, monthly amount, tag, expire or carry. "Other" shown and locked. At least one wallet besides "Other".
 3. Your UPI apps: pick from GPay, PhonePe, Paytm, CRED, BHIM and order them. The first is the preferred app.
-4. Permissions: camera, then SMS (Android custom build only) with a clear reason: "We read only bank debit SMS to mark payments as paid. Nothing leaves your phone." "Not now" is allowed for both.
-5. Done: run the first cycle, success haptic, go to Home.
+4. How bapp spots payments: three sources (UPI app notifications "Main", Bank SMS "Backup", Wallet card) and the privacy card ("Everything stays on this phone"). On Android the pill says "Set up in 4 steps" and goes to step 5, and "Skip, I'll add payments myself" jumps to You're set. Elsewhere the pill says "Continue" and goes to You're set.
+5. Notification access: a sample notification, "Open Notification access" (opens Android's list), and what bapp reads and ignores. On return the button crossfades to "Allowed" and `notificationsEnabled` turns on. "Switch greyed out in Android?" opens a help screen: Open App info, tap ⋮, Allow restricted settings, come back and tap Try again.
+6. UPI app notifications: one row per app picked in step 3, with a status: Working (bapp has seen a payment from it), On, Not checked or Off. "Open settings" opens that app's Android notification page. On return a sheet asks "Are <app> notifications on now?": "Yes, they're on" saves `on` (success haptic), "Not yet" saves `off` (warning haptic), "Open settings again" opens the page again. Answers save to `upiNotifAnswers` at once.
+7. Bank SMS: a sample bank SMS, "Allow SMS" (asks for `READ_SMS` and turns Read bank SMS on), what bapp keeps, and the note that from 1 Jan 2027 some banks, like HDFC Bank, stop SMS for UPI payments of ₹500 or less.
+8. Wallet card: a preview of the card over a UPI app, "Allow display over apps" (opens the system page), and the Autostart note for Xiaomi, Oppo and Vivo.
+9. You're set: one row per source and per picked UPI app, each On, Working, Not checked, Off or Not now. A row that is off has Fix, which goes back to its step. Off Android every row says "Android app only" with no Fix. A Quick add hint (F8). "Go to Home" saves wallets and UPI apps, runs the first cycle, fires the success haptic and lands on Home.
+
+Camera is not asked in onboarding. Scan asks on first open.
 
 ### F2. Pay
 
@@ -363,6 +498,7 @@ Amount, merchant and UPI ID, wallet, time, status, verification, UPI reference.
 - Cancelled debit (failed or refunded): Mark as paid. It counts again; an overspend if the wallet no longer has enough. A bank SMS proof stays; otherwise `verification: manual`, shown as "Marked as paid by you".
 - Confirmed debit: "Move to another wallet", "Mark as refunded" (sets `cancelled`).
 - Manual entry: Delete, with confirm (soft delete).
+- An entry made from a notification says "From GPay notification" (the app comes from the signal id). One verified by a notification says "Verified by GPay notification".
 
 ### F6. Add expense
 
@@ -371,6 +507,20 @@ Amount, wallet (preselected from a wallet screen), note, date (today by default,
 ### F7. Edit wallet
 
 Same fields as onboarding. A changed monthly amount shows "Applies from 1 Jan". Archive (not for "Other") hides the wallet and stops credits. History stays.
+
+### F8. Quick add
+
+A Quick Settings tile "Add payment" and a long-press shortcut "Add payment" on the bapp icon both open `bapp://quick-add`, the "Add payment" sheet. It catches a payment that no SMS or notification reported.
+
+- The sheet shows the amount (keypad open), an optional note, and one button per active wallet in sort order, each with "₹640 left" or "₹340 spent".
+- Tapping a wallet saves: a confirmed manual debit dated now in the current period, with source `manual` and verification `manual`. Then `notification success` and the sheet closes. "₹40 to Travel" is three taps: 4, 0, Travel.
+- No amount: "Enter an amount" under the digits, nothing saved.
+- Too little in the wallet: the F2 not-enough sheet with "Pay anyway" and "Cancel". "Pay anyway" saves it as an overspend (A6) and closes.
+- A save that fails shows the error under the wallets. Tap the wallet again to retry.
+- Opened on a cold start, nothing sits under the sheet, so closing it goes to Home.
+- Not onboarded: the route does not exist yet, so the link lands on onboarding.
+- Quick add writes an entry, not a signal. A notification or SMS for the same amount within 10 minutes attaches to it (section 5, duplicate rule).
+- The tile unlocks the phone first when tapped on the lock screen. On Android 14 and later it opens the app through a `PendingIntent`; earlier versions use an `Intent`.
 
 ## 8. Screens and routes
 
@@ -381,16 +531,24 @@ Expo Router file routes.
 | `/onboarding/welcome` | Welcome |
 | `/onboarding/wallets` | Create wallets |
 | `/onboarding/upi-apps` | Pick and order UPI apps |
-| `/onboarding/permissions` | Camera and SMS |
+| `/onboarding/how-it-works` | How bapp spots payments (step 4) |
+| `/onboarding/notifications` | Notification access (step 5) |
+| `/onboarding/notifications-help` | Switch greyed out help (step 5) |
+| `/onboarding/upi-notifications` | UPI app notifications (step 6) |
+| `/onboarding/sms` | Bank SMS (step 7) |
+| `/onboarding/wallet-card` | Wallet card (step 8) |
+| `/onboarding/done` | You're set |
 | `/(tabs)/index` | Home: total left, pending banner, wallet cards, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
+| `/settings/payment-detection` | Payment detection |
 | `/scan` | Scan (modal) |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |
 | `/wallet/[id]/edit`, `/wallet/new` | Edit or create wallet |
 | `/entry/[id]` | Entry detail |
 | `/expense/new` | Add expense (modal) |
+| `/quick-add` | Add payment (sheet, F8), from the Quick Settings tile, the app-icon shortcut or `bapp://quick-add` |
 
 Root layout: run migrations, then redirect to onboarding if `onboardedAt` is empty. Run `runCycle` and the SMS scan on start and on foreground.
 
@@ -404,12 +562,30 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Appearance | Haptics | On (default) or off |
 | Wallets | Manage wallets | Reorder, add, edit, archive, restore |
 | Payments | UPI apps | Select, reorder, set preferred |
+| Payments | Payment detection | "Notifications, SMS and wallet card". Opens the Payment detection screen. |
 | Payments | Read bank SMS | On or off. Shows permission state. Android custom build only. |
+| Payments | Payment cards | Shows whether the outside-payment card can show (section 5). Tap to allow SMS, then "Display over other apps". Android custom build only. |
+| Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
 | Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
 | Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
 | Data | Export | All tables as JSON, opens the share sheet |
 | Data | Reset app | Two-step confirm. Deletes the database and returns to onboarding. |
 | About | Version, "This app holds no money" | |
+
+### Payment detection screen
+
+- Sources:
+  - UPI app notifications: On with "Last payment seen 12 min ago" (or "No payment seen yet"), or Off with a tap that opens Notification access.
+  - Bank SMS: the Read bank SMS toggle.
+  - Wallet card: On, or Off with a tap that opens "Display over other apps".
+  - Off Android each source says "Android app only".
+- UPI apps: one row per saved app. Working with "Seen a payment 2 h ago", "Notifications on. No payment seen yet" with Open, "Not checked" or "Notifications off" with Open settings. Open settings asks "Are <app> notifications on now?" on return, as in onboarding step 6.
+- Warning, with "Check battery settings" (opens the battery optimisation list):
+  - Access is on and the listener is not connected: "bapp's notification reader isn't running. Android may have paused bapp to save battery."
+  - Access is on and the newest of the last payment seen and the last listener connect is 3 days old or more: "No payment notification in 3 days. Android may have paused bapp to save battery." Exactly 3 days warns. With neither time known, no warning.
+- Parser samples: "Save notification samples", on or off (default off, `notificationSamples`). On shows "n of 20 saved, digits hidden" and a Share samples row that sends them as a file. Turning it off clears them (section 5, reading notifications).
+
+Times read "just now" under a minute, then "12 min ago", "2 h ago", "1 day ago", "3 days ago".
 
 ## 9. Theming, motion and haptics
 
@@ -468,11 +644,14 @@ One haptic per action. Never on scroll or on a timer, except the SMS confirm, wh
 
 | Permission | Platform | When asked | If denied |
 |------------|----------|-----------|-----------|
-| Camera | Android, iOS, web | Onboarding, or first tap on Scan | Gallery and the UPI link field still work. Scan screen shows "Allow camera" with a link to system settings. |
+| Camera | Android, iOS, web | First tap on Scan | Gallery and the UPI link field still work. Scan screen shows "Allow camera" with a link to system settings. |
 | Photos | System photo picker, no permission needed | | |
 | `READ_SMS` | Android custom build | Onboarding, or turning on "Read bank SMS" | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
+| `RECEIVE_SMS` | Android custom build | With `READ_SMS`, or tapping Payment cards | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
+| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Onboarding step 5, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
+| Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Tapping Payment cards opens the system page | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
-| Notifications | Not used in MVP | | |
+| Quick Settings tile and app-icon shortcut | Android custom build | Never asked. Add the tile from the Quick Settings edit panel; the shortcut shows on long-press of the icon. | Nothing to deny. Without the tile, the shortcut and "Add expense" still work. |
 
 Android may show a Play Protect warning when you install an APK that reads SMS. You accept it once.
 
@@ -568,6 +747,15 @@ src/
 - Wallet archived with merchant memory: suggestion skipped.
 - Manual expense dated last month: not allowed in MVP.
 - Database write fails: show an error banner with retry. Never drop an entry silently.
+- Outside-payment card, bapp payment pending with a different amount: no card (rule 4). The SMS goes to To review, and the pending payment auto-confirms after 30 minutes as usual.
+- Outside-payment card, bapp opened before you choose: the SMS is saved for To review. Your later choice still applies at the next scan.
+- Outside-payment card, chosen wallet archived before the scan: the choice is ignored and the SMS follows rules 2 and 3.
+- Outside-payment card, app force-stopped: Android delivers no SMS to it until you open it once.
+- Notification and SMS for one payment: one entry, one card (section 5, duplicate rule).
+- Two equal payments within 10 minutes with no references: each SMS pairs with one notification, oldest first.
+- A UPI app updates its notification ("Processing", then "Paid"): one signal, from the version that parses.
+- Notification listener disconnected (force stop): no notifications until bapp opens, which asks Android to reconnect it. SMS still work.
+- A notification with no UPI ID and a name you assigned before: memory by name places it.
 
 ## 13. Build order
 

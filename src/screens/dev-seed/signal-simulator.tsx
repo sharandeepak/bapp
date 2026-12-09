@@ -1,0 +1,75 @@
+// Web dev panel, "Simulate UPI notification" (story 29). Sends a GPay-style payment notification
+// into the fake reader (for the oldest pending payment, or ₹120 to Swiggy), then the bank SMS for
+// the same payment, so the duplicate rule can be tried without a phone: one entry. Collapsed to a
+// small pill so it never covers a screen. Mount once beside the "Simulate bank SMS" panel.
+import { usePathname } from 'expo-router';
+import { useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { PrimaryPill, SecondaryPill } from '@/components/button';
+import { usePendingEntries } from '@/hooks/use-entries';
+import { useSignalSimulator } from '@/hooks/use-sms-simulator';
+import { useTheme } from '@/theme';
+
+/** Full-screen routes with their own footer buttons. */
+const NO_PANEL_ROUTES = ['/scan', '/pay'];
+
+export function SignalSimulatorPanel() {
+  if (!__DEV__ || Platform.OS !== 'web') return null;
+  return <Panel />;
+}
+
+function Panel() {
+  const { colors, type, spacing, radii, shadows } = useTheme();
+  const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+  const simulator = useSignalSimulator();
+  const pending = usePendingEntries();
+  const [open, setOpen] = useState(false);
+  if (!simulator.available || NO_PANEL_ROUTES.includes(pathname)) return null;
+
+  const oldest = pending.state.status === 'ready' ? pending.state.data[0] : undefined;
+  const busy = simulator.state.status === 'loading';
+  const status = simulator.state.status === 'error' ? simulator.state.error.message : simulator.lastSummary;
+  const position = { top: insets.top + 8, right: spacing.gutter };
+
+  // Collapsed, the chip sits top centre: top right is where screens put Close, Settings and
+  // other header buttons, and the chip covered them.
+  if (!open) {
+    return (
+      <View pointerEvents="box-none" style={[styles.chipRow, { top: insets.top + 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open the UPI notification simulator"
+          onPress={() => setOpen(true)}
+          testID="notif-simulator-open"
+          style={[styles.chip, shadows.floating, { backgroundColor: colors.card, borderRadius: radii.pill }]}
+        >
+          <Text style={[type.micro, { color: colors.textMuted }]}>DEV · UPI</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View testID="notif-simulator" style={[styles.panel, shadows.floating, position, { left: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.card }]}>
+      <Text style={[type.micro, { color: colors.textMuted }]}>DEV · WEB ONLY</Text>
+      <Text style={[type.label, { color: colors.text }]}>{oldest ? 'GPay notification for the pending payment' : 'GPay notification: ₹120 to Swiggy'}</Text>
+      {status ? (
+        <Text testID="notif-simulator-status" style={[type.label, { color: simulator.state.status === 'error' ? colors.dangerInk : colors.textMuted }]}>
+          {status}
+        </Text>
+      ) : null}
+      <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
+      <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />
+      <SecondaryPill label="Close" surface="card" onPress={() => setOpen(false)} testID="notif-simulator-close" />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  chipRow: { position: 'absolute', zIndex: 45, left: 0, right: 0, alignItems: 'center' },
+  chip: { minHeight: 44, minWidth: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  panel: { position: 'absolute', zIndex: 45, padding: 12, gap: 8 },
+});

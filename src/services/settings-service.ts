@@ -14,6 +14,10 @@ export const DEFAULT_SETTINGS: Settings = {
   smsEnabled: false,
   lastSmsScanAt: null,
   scanCamera: 'back',
+  askNewMerchants: true,
+  notificationsEnabled: false,
+  upiNotifAnswers: {},
+  notificationSamples: false,
 };
 
 type Listener = (key: SettingKey) => void;

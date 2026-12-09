@@ -3,7 +3,7 @@
 // and created_at, updated_at, deleted_at on every synced table.
 //
 // Sync scope for a later cloud move:
-// - wallets, entries, merchant_memory: synced. Rows newer than the last sync push up by updated_at.
+// - wallets, entries, merchant_memory, merchant_names: synced. Rows newer than the last sync push up by updated_at.
 // - bank_sms, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
@@ -66,8 +66,8 @@ export const entries = sqliteTable(
   (t) => [
     check('entries_kind', sql`${t.kind} in ('credit', 'expire', 'debit', 'adjust')`),
     check('entries_status', sql`${t.status} in ('pending', 'confirmed', 'cancelled')`),
-    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms')`),
-    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'auto', 'manual')`),
+    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification')`),
+    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'notification', 'auto', 'manual')`),
     check('entries_amount', sql`${t.kind} = 'adjust' or ${t.amount} >= 0`),
     // Wallet detail list and filters. `id` is the cursor tie-break, so a page reads the index in order
     // (SQLite scans it backwards for newest first).
@@ -94,11 +94,27 @@ export const merchantMemory = sqliteTable('merchant_memory', {
   ...timestamps,
 });
 
-/** Only parsed fields are stored. The SMS body is never saved. Device only. */
+/**
+ * Merchant memory by normalised payee name, for payments whose signal has no payee UPI ID (UPI app
+ * notifications often carry only a name). Synced with merchant_memory.
+ */
+export const merchantNames = sqliteTable('merchant_names', {
+  nameKey: text('name_key').primaryKey(),
+  walletId: text('wallet_id')
+    .notNull()
+    .references(() => wallets.id),
+  lastName: text('last_name').notNull(),
+  ...timestamps,
+});
+
+/**
+ * Payment signals: bank debit SMS and UPI app notifications. Only parsed fields are stored, never
+ * the text. Device only. Notification ids start with `n-`, so they never clash with Android SMS ids.
+ */
 export const bankSms = sqliteTable(
   'bank_sms',
   {
-    id: text('id').primaryKey(), // Android SMS id
+    id: text('id').primaryKey(), // Android SMS id, or "n-<app>-<unique>" for a notification
     receivedAt: text('received_at').notNull(),
     sender: text('sender').notNull(),
     amount: integer('amount').notNull(),
@@ -106,13 +122,22 @@ export const bankSms = sqliteTable(
     payeeName: text('payee_name'),
     upiRef: text('upi_ref'),
     status: text('status').notNull(),
-    entryId: text('entry_id').references(() => entries.id),
+    // No foreign key: rebuilding `entries` (a CHECK change) must not trip over signal rows, and
+    // SQLite cannot turn keys off inside a migration. The repository checks the entry exists.
+    entryId: text('entry_id'),
+    source: text('source').notNull().default('sms'),
+    app: text('app'), // UPI app id for a notification, null for an SMS
+    pairedId: text('paired_id'), // the other source's signal for the same payment
     ...timestamps,
   },
   (t) => [
     check('bank_sms_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
     check('bank_sms_amount', sql`${t.amount} > 0`),
+    check('bank_sms_source', sql`${t.source} in ('sms', 'notification')`),
+    check('bank_sms_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
     index('bank_sms_status_received').on(t.status, t.receivedAt),
+    // Duplicate rule: signals that arrived within 10 minutes of a new one.
+    index('bank_sms_received').on(t.receivedAt),
   ],
 );
 

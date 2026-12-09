@@ -192,8 +192,8 @@ describe('LedgerService.addExpense', () => {
     { case: 'earlier day this month is dated local noon', given: { day: '2026-12-02' }, expected: { status: 'added', occurredAt: '2026-12-02T06:30:00.000Z', overspend: false } },
     { case: 'first day of the month is allowed', given: { day: '2026-12-01' }, expected: { status: 'added', occurredAt: '2026-12-01T06:30:00.000Z', overspend: false } },
     { case: 'exactly the balance is enough', given: { amount: 40000 }, expected: { status: 'added', overspend: false } },
-    { case: 'one paisa over is not enough', given: { amount: 40001 }, expected: { status: 'not-enough', available: 40000, shortfall: 1 } },
-    { case: 'not enough shows the shortfall', given: { amount: 56000 }, expected: { status: 'not-enough', available: 40000, shortfall: 16000 } },
+    { case: 'one paisa over is not enough', given: { amount: 40001 }, expected: { status: 'not-enough', available: 40000, shortfall: 1, overspendBy: 1 } },
+    { case: 'not enough shows the shortfall', given: { amount: 56000 }, expected: { status: 'not-enough', available: 40000, shortfall: 16000, overspendBy: 16000 } },
     { case: 'pay anyway records an overspend', given: { amount: 56000, payAnyway: true }, expected: { status: 'added', overspend: true } },
     { case: '"Other" has no limit and never overspends', given: { walletId: 'other', amount: 99999999 }, expected: { status: 'added', overspend: false } },
     { case: 'note is trimmed', given: { note: '  chai  ' }, expected: { status: 'added', note: 'chai' } },
@@ -205,6 +205,17 @@ describe('LedgerService.addExpense', () => {
     const result = await services.ledger.addExpense({ walletId: 'food', amount: 10000, ...given });
     const flat = result.status === 'added' ? { ...result.entry, status: result.status } : result;
     expect(flat).toMatchObject(expected);
+  });
+
+  // A6: "Pay anyway" takes the wallet to available minus amount. Already below zero, the shortfall
+  // stays the amount (nothing left to cover it) and the wallet goes further below zero.
+  it.each<{ case: string; spent: number; amount: number; expected: object }>([
+    { case: 'balance above zero: overspend equals the shortfall', spent: 60000, amount: 56000, expected: { available: 40000, shortfall: 16000, overspendBy: 16000 } },
+    { case: 'balance exactly zero: overspend is the amount', spent: 100000, amount: 4000, expected: { available: 0, shortfall: 4000, overspendBy: 4000 } },
+    { case: 'already overspent: overspend adds the debt', spent: 110000, amount: 4000, expected: { available: -10000, shortfall: 4000, overspendBy: 14000 } },
+  ])('not enough, $case', async ({ spent, amount, expected }) => {
+    const { services } = await setup([credit('c-dec', 'food', 100000), entry('spent', { amount: spent })]);
+    expect(await services.ledger.addExpense({ walletId: 'food', amount })).toEqual({ status: 'not-enough', ...expected });
   });
 
   it('saves a confirmed manual debit in this period and emits', async () => {
@@ -318,6 +329,21 @@ describe('LedgerService entry actions', () => {
       id: 'r1',
       given: [credit('c-dec', 'food', 100000), entry('r1', { amount: 20000, status: 'cancelled', source: 'qr', verification: 'sms', upiRef: '612345678901', smsId: 's1' })],
       expected: { status: 'confirmed', verification: 'sms', upiRef: '612345678901', overspend: false },
+      available: 80000,
+    },
+    {
+      // .scratch/payment-signals/spec.md: verification strength is auto, manual, notification, sms. It only rises.
+      case: 'refunded notification-verified payment marked paid keeps its notification proof',
+      id: 'r2',
+      given: [credit('c-dec', 'food', 100000), entry('r2', { amount: 20000, status: 'cancelled', source: 'qr', verification: 'notification', smsId: 'n-gpay-1' })],
+      expected: { status: 'confirmed', verification: 'notification', overspend: false },
+      available: 80000,
+    },
+    {
+      case: 'refunded auto-confirmed payment marked paid becomes manual',
+      id: 'r3',
+      given: [credit('c-dec', 'food', 100000), entry('r3', { amount: 20000, status: 'cancelled', source: 'qr', verification: 'auto' })],
+      expected: { status: 'confirmed', verification: 'manual', overspend: false },
       available: 80000,
     },
   ])('mark paid: $case', async ({ id, given, expected, available, walletId = 'food' }) => {

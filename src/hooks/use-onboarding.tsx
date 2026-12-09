@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, use, useState } from 'react';
 
+import { nextStep, stepCta, stepProgress, type OnboardingStep } from '@/services/onboarding-steps';
 import { choiceFromSaved, ONBOARDING_UPI_APPS, savedUpiApps, type UpiAppChoice } from '@/services/upi-app-choice';
 import {
   canRemoveWalletDraft,
@@ -12,10 +13,13 @@ import {
   type WalletDraft,
 } from '@/services/wallet-setup';
 
+import { useAction } from './use-action';
+import { useAppNotifCheck, useDeviceQuery } from './use-payment-detection';
 import { useServices } from './use-services';
 import { useUpiChoiceEditor } from './use-upi-apps';
 import { useCompleteOnboarding } from './use-wallets';
 
+export { ONBOARDING_STEPS, type OnboardingStep } from '@/services/onboarding-steps';
 export { CATEGORY_LABELS, OTHER_WALLET_NAME, WALLET_EMOJIS, type WalletDraft } from '@/services/wallet-setup';
 
 type Draft = {
@@ -28,7 +32,7 @@ type Draft = {
 const OnboardingContext = createContext<Draft | null>(null);
 
 /**
- * Holds the onboarding answers while the person moves between the four steps (SPEC.md F1).
+ * Holds the onboarding answers while the person moves between the eight steps (SPEC.md F1).
  * Mount it in the onboarding layout. Nothing is saved until Finish.
  */
 export function OnboardingProvider({ children }: { children: ReactNode }) {
@@ -90,8 +94,75 @@ export function useOnboardingUpiApps() {
   return useUpiChoiceEditor(apps, setApps);
 }
 
+/** The progress bar for a step: "n of 8", or "Done" on You're set. */
+export function onboardingProgress(step: OnboardingStep) {
+  return stepProgress(step);
+}
+
 /**
- * Step 4 "Finish" (SPEC.md F1 step 5): saves wallets, "Other" and UPI apps, runs the first cycle,
+ * Whether this phone runs steps 5 to 8 (the Android custom build), with the step after `step`
+ * and the bottom pill's label. While loading, the pill stays on its Android label.
+ */
+export function useOnboardingNav(step: OnboardingStep) {
+  const { state, retry } = useDeviceQuery('onboarding-on-device', (s) => s.paymentDetection.onDevice());
+  // A failed check counts as "not on Android": You're set still shows every row, and Settings can fix it later.
+  const onDevice = state.status === 'ready' ? state.data : state.status === 'loading';
+  return { ready: state.status !== 'loading', onDevice, next: nextStep(step, onDevice), cta: stepCta(step, onDevice), retry };
+}
+
+/**
+ * Step 5, Notification access. `open` opens Android's list; on return the access is read again,
+ * and granted turns "Read payment notifications" on. `openAppInfo` is for the greyed-out switch help.
+ */
+export function useNotificationAccessStep() {
+  const { paymentDetection, haptics } = useServices();
+  const { state, retry } = useDeviceQuery('onboarding-notification-access', (s) => s.paymentDetection.syncNotificationAccess());
+  const opener = useAction(async (open: () => Promise<void>) => {
+    void haptics.impact('light');
+    await open();
+  });
+  return {
+    state,
+    retry,
+    openerState: opener.state,
+    open: () => void opener.run(() => paymentDetection.openNotificationAccess()),
+    openAppInfo: () => void opener.run(() => paymentDetection.openAppInfo()),
+  };
+}
+
+/** Step 6, UPI app notifications: one row per app picked in step 3, and the "Is it on?" sheet. */
+export function useUpiNotificationsStep() {
+  const { apps } = useDraft();
+  const picked = savedUpiApps(apps);
+  const { state, retry } = useDeviceQuery(`onboarding-app-rows:${picked.join(',')}`, (s) => s.paymentDetection.appRows(picked), ['upiNotifAnswers']);
+  const check = useAppNotifCheck();
+  return { state, retry, check };
+}
+
+/** Step 8, Wallet card: "Display over other apps", read again on return. */
+export function useWalletCardStep() {
+  const { paymentDetection, haptics } = useServices();
+  const { state, retry } = useDeviceQuery('onboarding-overlay', (s) => s.paymentDetection.overlayAccess());
+  const opener = useAction(async () => {
+    void haptics.impact('light');
+    await paymentDetection.openOverlaySettings();
+  });
+  return { state, retry, openerState: opener.state, open: () => void opener.run() };
+}
+
+/** You're set: a row per source and per picked app, each with the step Fix goes back to. */
+export function useSetupSummary() {
+  const { apps } = useDraft();
+  const picked = savedUpiApps(apps);
+  return useDeviceQuery(
+    `onboarding-summary:${picked.join(',')}`,
+    async (s) => s.paymentDetection.setupSummary(picked, await s.sms.permission()),
+    ['upiNotifAnswers', 'smsEnabled', 'notificationsEnabled'],
+  );
+}
+
+/**
+ * You're set "Go to Home" (SPEC.md F1): saves wallets, "Other" and UPI apps, runs the first cycle,
  * fires the success haptic. The root layout then swaps to Home because `onboardedAt` is set.
  */
 export function useFinishOnboarding() {

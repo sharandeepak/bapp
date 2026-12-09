@@ -3,7 +3,7 @@
  */
 import { eq } from 'drizzle-orm';
 
-import { merchantMemory, wallets } from '@/repositories/db/schema';
+import { merchantMemory, merchantNames, wallets } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 import type { MerchantMemory } from '@/types/payments';
 
@@ -65,5 +65,54 @@ describe('SqliteMerchantsRepository rows', () => {
     const repo = new SqliteMerchantsRepository(dbWithWallets());
     await expect(repo.upsert({ ...TEA, walletId: 'missing' }, T1)).rejects.toThrow(/FOREIGN KEY/);
     expect(await repo.get('tea@okaxis')).toBeNull();
+  });
+});
+
+// .scratch/payment-signals/spec.md: merchant_names table (name key, wallet foreign key, soft delete).
+describe('SqliteMerchantsRepository name rows', () => {
+  const TEA = { nameKey: 'sharma tea stall', walletId: 'food', lastName: 'Sharma Tea Stall' };
+
+  it.each<{ case: string; run: (db: Db, repo: SqliteMerchantsRepository) => Promise<unknown>; expected: object | null }>([
+    {
+      case: 'soft-deleted name reads as null',
+      run: async (db, repo) => {
+        await repo.upsertName(TEA, T1);
+        db.update(merchantNames).set({ deletedAt: T1 }).run();
+      },
+      expected: null,
+    },
+    {
+      case: 'a new pick revives a soft-deleted name',
+      run: async (db, repo) => {
+        await repo.upsertName(TEA, T1);
+        db.update(merchantNames).set({ deletedAt: T1 }).run();
+        await repo.upsertName({ ...TEA, walletId: 'fun' }, T2);
+      },
+      expected: { ...TEA, walletId: 'fun' },
+    },
+  ])('$case', async ({ run, expected }) => {
+    const db = dbWithWallets();
+    const repo = new SqliteMerchantsRepository(db);
+    await run(db, repo);
+    expect(await repo.getByName(TEA.nameKey)).toEqual(expected);
+  });
+
+  // The card's copy (SPEC.md section 5) must not place a payment by a name that was deleted.
+  it.each<{ case: string; deleted: string[]; expected: string[] }>([
+    { case: 'listNames keeps live names', deleted: [], expected: ['bhola chai', 'sharma tea stall'] },
+    { case: 'listNames skips a soft-deleted name', deleted: ['sharma tea stall'], expected: ['bhola chai'] },
+    { case: 'listNames is empty when every name is soft-deleted', deleted: ['bhola chai', 'sharma tea stall'], expected: [] },
+  ])('$case', async ({ deleted, expected }) => {
+    const db = dbWithWallets();
+    const repo = new SqliteMerchantsRepository(db);
+    await repo.upsertName(TEA, T1);
+    await repo.upsertName({ nameKey: 'bhola chai', walletId: 'fun', lastName: 'Bhola Chai' }, T1);
+    for (const key of deleted) db.update(merchantNames).set({ deletedAt: T2 }).where(eq(merchantNames.nameKey, key)).run();
+    expect((await repo.listNames()).map((m) => m.nameKey)).toEqual(expected);
+  });
+
+  it('a wallet that does not exist is refused by the foreign key', async () => {
+    const repo = new SqliteMerchantsRepository(dbWithWallets());
+    await expect(repo.upsertName({ ...TEA, walletId: 'missing' }, T1)).rejects.toThrow(/FOREIGN KEY/);
   });
 });

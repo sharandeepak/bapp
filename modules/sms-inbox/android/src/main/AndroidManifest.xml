@@ -1,3 +1,50 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.READ_SMS" />
+  <!-- SPEC.md section 5, payments made outside bapp: hear new SMS while the app is closed. -->
+  <uses-permission android:name="android.permission.RECEIVE_SMS" />
+  <!-- "Display over other apps": lets the card open from the background. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+  <application>
+    <receiver
+      android:name="expo.modules.smsinbox.OutsidePaymentReceiver"
+      android:exported="true"
+      android:permission="android.permission.BROADCAST_SMS">
+      <intent-filter>
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+
+    <activity
+      android:name="expo.modules.smsinbox.OutsideCardActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:launchMode="singleTop"
+      android:noHistory="true"
+      android:taskAffinity="com.bapp.app.outsidecard"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+    <!-- .scratch/payment-signals/spec.md: reads payment notifications from the selected UPI apps. -->
+    <service
+      android:name="expo.modules.smsinbox.PaymentNotificationListener"
+      android:exported="false"
+      android:label="bapp payment reader"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+
+    <!-- Quick add: a Quick Settings tile that opens the "Add payment" sheet. -->
+    <service
+      android:name="expo.modules.smsinbox.QuickAddTileService"
+      android:exported="true"
+      android:icon="@drawable/bapp_quick_add"
+      android:label="Add payment"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
+  </application>
 </manifest>

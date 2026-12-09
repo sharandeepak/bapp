@@ -1,5 +1,7 @@
 // Payment and SMS types from SPEC.md sections 3, 5 and 6.
-import type { Paise } from './ledger';
+import type { Paise, WalletColorKey } from './ledger';
+import type { ThemePreference, UpiAppId } from './settings';
+import type { SignalSource } from './signals';
 
 /** SPEC.md section 6: a parsed `upi://pay?...` QR. */
 export type ParsedQr = {
@@ -39,11 +41,89 @@ export type ParsedDebitSms = {
   upiRef: string | null;
 };
 
-/** Row of the `bank_sms` table. */
+/** Row of the `bank_sms` table: a payment signal, from a bank SMS or a UPI app notification. */
 export type BankSms = ParsedDebitSms & {
   id: string;
+  /** When the SMS arrived or the notification was posted. */
   receivedAt: string;
+  /** The bank sender ID, or the UPI app's name for a notification. */
   sender: string;
   status: BankSmsStatus;
   entryId: string | null;
+  source: SignalSource;
+  /** The UPI app for a notification. Null for an SMS. */
+  app: UpiAppId | null;
+  /** The signal from the other source for the same payment (duplicate rule). One to one. */
+  pairedId: string | null;
 };
+
+/**
+ * SPEC.md section 5, payments made outside bapp: a choice made on the card. It waits on the phone
+ * until the next scan applies it to the matching SMS.
+ */
+export type CardChoice = {
+  id: string;
+  amount: Paise;
+  upiRef: string | null;
+  payeeUpiId: string | null;
+  /** When the card saw the SMS. Close to, but not always equal to, the inbox time. */
+  receivedAt: string;
+  /** Null means Skip: ignore the SMS. */
+  walletId: string | null;
+  /** auto: the card added it to a wallet found by memory or brand. user: you picked or skipped. */
+  by: 'auto' | 'user';
+  decidedAt: string;
+};
+
+/** One wallet as the card shows it: a tile, a row in All wallets, and the panel after Add. */
+export type CardWallet = {
+  id: string;
+  name: string;
+  icon: string;
+  accent: WalletColorKey;
+  /** Credits minus expires and debits (pending and confirmed) plus adjusts. Below zero when overspent. */
+  left: Paise;
+  /** The monthly amount. 0 means no limit ("Other"): the card shows the amount spent instead. */
+  limit: Paise;
+  /** Pending and confirmed debits this period. */
+  spent: Paise;
+  /** 0 is the most used: most debits this period, then sort order. Picks the 2 "most used" tiles. */
+  rank: number;
+  /** The system "Other" wallet. It always takes the last tile. */
+  isOther: boolean;
+};
+
+/** What the card needs to decide and draw without opening the app. Written after every change. */
+export type CardState = {
+  /** "Read bank SMS" is on. A bank SMS opens a card only when this is on. */
+  enabled: boolean;
+  /** "Read payment notifications" is on. A UPI app notification opens a card only when this is on. */
+  notificationsEnabled: boolean;
+  askNewMerchants: boolean;
+  /** The app's theme setting. "system" follows the phone. */
+  theme: ThemePreference;
+  /** The app's Haptics setting. */
+  haptics: boolean;
+  /** When this period ends and wallets reset (start of next month, local time), for "22 days left". */
+  resetsAt: string;
+  /**
+   * Active wallets in sort order. `left` and `spent` count entries only: the card itself subtracts
+   * its choices that no scan has applied yet.
+   */
+  wallets: CardWallet[];
+  /** Lower-case payee UPI ID to wallet id, active wallets only. */
+  memory: Record<string, string>;
+  /**
+   * Normalised payee name (`payeeNameKey` in notification-parse.ts) to wallet id, active wallets
+   * only. Checked only for a signal with no payee UPI ID: a UPI ID always uses `memory`, even when
+   * it is unknown (SPEC.md section 5, merchant memory by name).
+   */
+  nameMemory: Record<string, string>;
+  /** Every brand word in match order, resolved to an active wallet, or null when its tag has none. */
+  brands: { word: string; walletId: string | null }[];
+  /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
+  holds: { amount: Paise; startedAt: string }[];
+};
+
+/** Whether the card can show: SMS receive permission, then "Display over other apps". */
+export type CardAccess = 'unavailable' | 'needs-sms' | 'needs-overlay' | 'ready';

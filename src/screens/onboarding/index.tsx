@@ -1,5 +1,11 @@
-// Onboarding, SPEC.md F1 and design `onb-1` to `onb-4`.
-export { OnboardingPermissions } from './permissions';
+// Onboarding, SPEC.md F1 and design `onb-1` to `onb-9`.
+export { OnboardingDone } from './done';
+export { OnboardingHowItWorks } from './how-it-works';
+export { OnboardingNotifications } from './notifications';
+export { OnboardingNotificationsHelp } from './notifications-help';
+export { OnboardingSms } from './sms';
 export { OnboardingUpiApps } from './upi-apps';
+export { OnboardingUpiNotifications } from './upi-notifications';
+export { OnboardingWalletCard } from './wallet-card';
 export { OnboardingWallets } from './wallets';
 export { OnboardingWelcome } from './welcome';

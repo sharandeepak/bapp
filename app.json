@@ -48,7 +48,8 @@
         }
       ],
       "expo-sharing",
-      "./plugins/with-upi-queries"
+      "./plugins/with-upi-queries",
+      "./plugins/with-quick-add-shortcut"
     ],
     "experiments": {
       "typedRoutes": true,

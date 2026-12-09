@@ -1,6 +1,10 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.smsinbox.SmsInboxModule"]
+    "modules": [
+      "expo.modules.smsinbox.SmsInboxModule",
+      "expo.modules.smsinbox.PaymentNotificationsModule",
+      "expo.modules.smsinbox.DeviceSettingsModule"
+    ]
   }
 }

@@ -2,7 +2,7 @@ import type { EntriesRepository, EntryPatch } from '@/repositories/entries';
 import type { Entry } from '@/types/ledger';
 import type { BankSms, BankSmsStatus } from '@/types/payments';
 
-import type { BankSmsPatch, BankSmsRepository } from './index';
+import type { AttachPatch, BankSmsPatch, BankSmsRepository } from './index';
 
 const newestFirst = (a: BankSms, b: BankSms) => {
   const ka = `${a.receivedAt}|${a.id}`;
@@ -30,12 +30,30 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return true;
   }
 
-  async insertMatched(sms: BankSms, entryPatch: EntryPatch, now: string): Promise<boolean> {
+  async insertMatched(sms: BankSms, entryPatch: AttachPatch, now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
     if (sms.entryId === null) throw new Error(`Matched SMS ${sms.id} needs an entry id`);
-    await this.entries.update(sms.entryId, entryPatch, now);
+    await this.patchEntry(sms.entryId, entryPatch, now);
     this.rows.set(sms.id, { ...sms });
     return true;
+  }
+
+  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null, now: string): Promise<boolean> {
+    if (this.rows.has(sms.id)) return false;
+    if (sms.pairedId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
+    const partner = this.rows.get(sms.pairedId);
+    if (!partner) throw new Error(`Signal ${sms.pairedId} not found`);
+    if (partner.pairedId !== null) throw new Error(`Signal ${sms.pairedId} is already paired`);
+    if (sms.entryId !== null && entryPatch !== null) await this.patchEntry(sms.entryId, entryPatch, now);
+    this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: sms.id });
+    this.rows.set(sms.id, { ...sms });
+    return true;
+  }
+
+  /** The memory entries repository spreads the patch, so `merchantUpiId` lands too. */
+  private async patchEntry(entryId: string, patch: AttachPatch, now: string): Promise<void> {
+    if (!(await this.entries.get(entryId))) throw new Error(`Entry ${entryId} not found`);
+    await this.entries.update(entryId, patch as EntryPatch, now);
   }
 
   async assign(smsId: string, entry: Entry, now: string): Promise<void> {
@@ -43,6 +61,8 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     if (!row) throw new Error(`Bank SMS ${smsId} not found`);
     await this.entries.insert(entry, now);
     this.rows.set(smsId, { ...row, status: 'assigned', entryId: entry.id });
+    const paired = row.pairedId === null ? undefined : this.rows.get(row.pairedId);
+    if (paired && paired.entryId === null) this.rows.set(paired.id, { ...paired, entryId: entry.id });
   }
 
   async update(id: string, patch: BankSmsPatch, _now: string): Promise<void> {
@@ -57,6 +77,13 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return [...this.rows.values()]
       .filter((s) => idSet.has(s.id) || (s.upiRef !== null && refSet.has(s.upiRef)))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((s) => ({ ...s }));
+  }
+
+  async listReceivedBetween(from: string, to: string): Promise<BankSms[]> {
+    return [...this.rows.values()]
+      .filter((s) => s.receivedAt >= from && s.receivedAt <= to)
+      .sort((a, b) => -newestFirst(a, b))
       .map((s) => ({ ...s }));
   }
 

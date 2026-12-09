@@ -27,7 +27,7 @@ import { usePay, type PayView } from '@/hooks/use-pay';
 import { useWalletList } from '@/hooks/use-wallets';
 import { useTheme } from '@/theme';
 
-import { NotEnoughSheet } from './not-enough-sheet';
+import { NotEnoughSheet, payNotEnough } from './not-enough-sheet';
 import { OpeningOverlay } from './opening-overlay';
 import { appDisplay } from './upi-app-display';
 
@@ -123,7 +123,7 @@ export function Pay({ raw }: Props) {
               }}
             />
           </Sheet>
-          <NotEnoughSheet phase={state.view.phase} onPayAnyway={() => void pay.payAnyway()} onCancel={pay.backToEditing} />
+          <NotEnoughSheet notEnough={payNotEnough(state.view.phase)} onPayAnyway={() => void pay.payAnyway()} onCancel={pay.backToEditing} />
         </>
       ) : null}
       <Toast toast={toast} onHide={() => setToast(null)} testID="pay-toast" />

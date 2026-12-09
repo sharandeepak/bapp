@@ -6,7 +6,7 @@
 import { BottomSheet, Host, RNHostView, type SnapPoint } from '@expo/ui';
 import { BlurView } from 'expo-blur';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -39,9 +39,8 @@ const MATCH_CONTENTS = Platform.OS === 'web' ? { vertical: true } : true;
 
 export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, children, testID }: Props) {
   const { colors, scheme } = useTheme();
-  const { gutter } = useLayout();
-  const { width } = useWindowDimensions();
-  const hostedWidth = Platform.OS === 'web' ? undefined : Platform.OS === 'android' ? Math.min(width, ANDROID_SHEET_MAX_W) : width;
+  const { gutter, windowWidth } = useLayout();
+  const hostedWidth = Platform.OS === 'web' ? undefined : Platform.OS === 'android' ? Math.min(windowWidth, ANDROID_SHEET_MAX_W) : windowWidth;
   return (
     <>
       <Scrim visible={isPresented} />

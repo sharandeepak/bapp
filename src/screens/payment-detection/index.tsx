@@ -3,7 +3,6 @@
 // bapp's notification reader.
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { SecondaryPill, TextLink } from '@/components/button';
@@ -13,7 +12,7 @@ import { UpiAppLogo } from '@/components/upi-app';
 import { type AppRowView, usePaymentDetection } from '@/hooks/use-payment-detection';
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
 import { useSmsSetting } from '@/hooks/use-settings';
-import { useContentColumn, useTheme } from '@/theme';
+import { useScrollColumn, useTheme } from '@/theme';
 
 import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
 import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
@@ -22,8 +21,7 @@ import { AppNotifSheet } from './app-notif-sheet';
 
 export function PaymentDetection() {
   const { colors, spacing } = useTheme();
-  const insets = useSafeAreaInsets();
-  const column = useContentColumn();
+  const column = useScrollColumn();
   const detection = usePaymentDetection();
   const sms = useSmsSetting();
   const { state, check } = detection;
@@ -42,7 +40,7 @@ export function PaymentDetection() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="payment-detection-screen">
       <SubScreenHeader title="Payment detection" />
-      <ScrollView contentContainerStyle={[column, { paddingTop: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.sectionGap }]}>
+      <ScrollView contentContainerStyle={[column, { gap: spacing.sectionGap }]}>
         {state.status === 'loading' ? (
           <LoadingState rows={4} />
         ) : state.status === 'error' ? (

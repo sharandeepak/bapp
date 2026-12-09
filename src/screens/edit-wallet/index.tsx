@@ -16,7 +16,7 @@ import { Sheet } from '@/components/sheet';
 import { ErrorState, LoadingState } from '@/components/states';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { TextPillInput } from '@/components/text-pill-input';
-import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
+import { EmojiButton, SwatchRow } from '@/components/wallet-form-pickers';
 import { useHaptics } from '@/hooks/use-haptics';
 import { CATEGORY_OPTIONS, useWalletForm } from '@/hooks/use-wallet-form';
 import { useContentColumn, useTheme } from '@/theme';
@@ -89,7 +89,7 @@ export function EditWallet({ walletId }: { walletId?: string }) {
           <>
             <FormCard>
               <View style={styles.centre}>
-                <EmojiCircle
+                <EmojiButton
                   emoji={form.fields.icon}
                   onPress={() => {
                     haptics.impact('light');

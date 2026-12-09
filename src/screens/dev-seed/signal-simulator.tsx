@@ -23,7 +23,7 @@ export function SignalSimulatorPanel() {
 
 function Panel() {
   const { colors, radii, shadows } = useTheme();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const simulator = useSignalSimulator();
@@ -34,7 +34,7 @@ function Panel() {
   const oldest = pending.state.status === 'ready' ? pending.state.data[0] : undefined;
   const busy = simulator.state.status === 'loading';
   const status = simulator.state.status === 'error' ? simulator.state.error.message : simulator.lastSummary;
-  const position = { top: insets.top + 8, right: gutter };
+  const position = { top: insets.top + 8, right: columnInset };
 
   // Collapsed, the chip sits top centre: top right is where screens put Close, Settings and
   // other header buttons, and the chip covered them.
@@ -57,7 +57,7 @@ function Panel() {
   }
 
   return (
-    <View testID="notif-simulator" style={[styles.panel, shadows.floating, position, { left: gutter, backgroundColor: colors.card, borderRadius: radii.card }]}>
+    <View testID="notif-simulator" style={[styles.panel, shadows.floating, position, { left: columnInset, backgroundColor: colors.card, borderRadius: radii.card }]}>
       <AppText variant="micro" style={{ color: colors.textMuted }}>
         DEV · WEB ONLY
       </AppText>

@@ -4,10 +4,10 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
+import { EmojiCircle } from '@/components/emoji-circle';
 import { displayINR } from '@/components/format';
 import { GripIcon, LockIcon, PencilIcon, PlusIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useManageWallets } from '@/hooks/use-manage-wallets';
 import type { WalletView } from '@/hooks/use-wallets';
-import { size, useContentColumn, useTheme } from '@/theme';
+import { size, useScrollColumn, useTheme } from '@/theme';
 
 import { ArchiveIcon } from './icons';
 import { ReorderList } from './reorder-list';
@@ -30,8 +30,7 @@ const ROW_HEIGHT = 68;
 
 export function ManageWallets() {
   const { colors, type, spacing, radii } = useTheme();
-  const insets = useSafeAreaInsets();
-  const column = useContentColumn();
+  const column = useScrollColumn();
   const manage = useManageWallets();
   const [archiving, setArchiving] = useState<WalletView | null>(null);
   // The last wallet asked about stays in the sheet while it slides away.
@@ -56,7 +55,7 @@ export function ManageWallets() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="manage-wallets-screen">
       <SubScreenHeader title="Manage wallets" />
-      <ScrollView contentContainerStyle={[column, { paddingTop: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.cardGap }]}>
+      <ScrollView contentContainerStyle={[column, { gap: spacing.cardGap }]}>
         <AppText variant="body" style={{ color: colors.textMuted }}>Hold a wallet and drag to reorder. Home shows them in this order.</AppText>
         {state.status === 'loading' ? (
           <LoadingState rows={4} />
@@ -160,9 +159,7 @@ function WalletRow({ wallet, divider, onEdit, onArchive, onMove }: RowProps) {
       >
         {locked ? <LockIcon color={colors.textMuted} size={16} /> : <GripIcon color={colors.textMuted} size={18} />}
       </View>
-      <View style={[styles.emoji, { backgroundColor: colors.cardAlt }]}>
-        <AppText variant="body" style={styles.emojiText} maxFontSizeMultiplier={1}>{wallet.icon}</AppText>
-      </View>
+      <EmojiCircle emoji={wallet.icon} background={colors.cardAlt} />
       <View style={styles.labels}>
         <AppText variant="body" style={{ color: colors.text }} numberOfLines={1}>
           {wallet.name}
@@ -182,9 +179,6 @@ const styles = StyleSheet.create({
   card: { paddingHorizontal: 12, overflow: 'hidden' },
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   grip: { width: 24, height: 44, alignItems: 'center', justifyContent: 'center' },
-  emoji: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
-  emojiText: size.emoji.md,
   labels: { flex: 1, minWidth: 0 },
   add: { borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 16 },
   addCircle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

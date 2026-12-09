@@ -596,7 +596,7 @@ Times read "just now" under a minute, then "12 min ago", "2 h ago", "1 day ago",
 - Token names and starting values come from DESIGN_PROMPT.md ("Design language"). Final values come from the Claude Design output.
 - Tokens: `canvas`, `card`, `cardAlt`, `ink`, `onInk`, `text`, `textMuted`, `hairline`, `success`, `warning`, `danger`, and `wallet.{lavender, apricot, teal, lime, coral, sky, rose, sand}` with light and dark values.
 - Font: Poppins through `@expo-google-fonts/poppins` (Regular 400, Medium 500, SemiBold 600).
-- Spacing on a 4 pt grid: gutter 20, card padding 20, card gap 12, section gap 24. Radius: hero 28, card 24, tile 20, sheet 32, pill 999.
+- Spacing on a 4 pt grid: side gutter by size class (16, 20, 24 or 32, see "Screen size and text size"), screen edge 20 above and below the content, card padding 20, card gap 12, section gap 24. Radius: hero 28, card 24, tile 20, sheet 32, pill 999.
 
 ### Motion
 
@@ -658,6 +658,8 @@ Content width is the window width minus two gutters, capped at the content max w
 - Scan viewfinder: the smaller of 270 and the window width minus two gutters.
 - Home summary ring: the smaller of 104 and one third of the content width, rounded down.
 - Welcome picture: a stage with a design width of 350 (the 390 design frame minus two 20 gutters). It scales down uniformly to the content width and never scales up.
+
+Overlays pinned to the window sides (toast, nav bar, Scan controls, banners) line up with the content column: one gutter in from each side, or centred and at most the content max width wide on a wide window.
 
 A font scale under 1 passes through unchanged: text never shrinks below the system setting.
 

@@ -91,6 +91,7 @@ export function OnboardingWalletCard() {
 }
 
 const styles = StyleSheet.create({
+  // Fixed: an illustration with absolutely placed parts and text capped at 1x.
   preview: { height: 180, overflow: 'hidden', position: 'relative' },
   done: { position: 'absolute', left: 0, right: 0, top: 18, alignItems: 'center', gap: 6 },
   check: { width: 36, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },

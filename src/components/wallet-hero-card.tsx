@@ -48,6 +48,7 @@ type Props = {
 const PEEK_RISE = 14;
 /** With a next wallet on the layer, it rises 44 so its label shows and stays a 44 touch target. */
 const PEEK_RISE_WITH_LABEL = 44;
+/** Fixed: the layer tucks under the hero, so only its top PEEK_RISE_WITH_LABEL shows; a taller layer would grow out of sight. */
 const PEEK_HEIGHT = 60;
 const TEXT_DIM = 0.85;
 

@@ -30,7 +30,7 @@ import { TextPillInput } from '@/components/text-pill-input';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { Toggle } from '@/components/toggle';
 import { type UpiAppDisplay, UpiAppLogo, UpiAppPicker, UpiAppRow } from '@/components/upi-app';
-import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
+import { EmojiButton, SwatchRow } from '@/components/wallet-form-pickers';
 import { WalletHeroCard } from '@/components/wallet-hero-card';
 import { type PickerWallet, WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { WalletTile, type WalletTileStatus } from '@/components/wallet-tile';
@@ -623,8 +623,8 @@ function FormPickersSection() {
     <Section title="Wallet form · emoji circle, swatches">
       <Card>
         <Row>
-          <EmojiCircle emoji="🍜" onPress={noop} />
-          <EmojiCircle emoji="☕" variant="compact" onPress={noop} />
+          <EmojiButton emoji="🍜" onPress={noop} />
+          <EmojiButton emoji="☕" variant="compact" onPress={noop} />
         </Row>
         <SwatchRow value={accent} onChange={setAccent} />
       </Card>

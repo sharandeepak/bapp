@@ -8,3 +8,4 @@ export { fontFamily, fontScaleCap, type, type TypeStyle, type TypeVariant } from
 export { useContentColumn } from './use-content-column';
 export { useLayout } from './use-layout';
 export { useReduceMotion } from './use-reduce-motion';
+export { useScrollColumn } from './use-scroll-column';

@@ -73,7 +73,7 @@ function usePaymentConfirmedToast() {
 
 function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
   const { colors, radii, shadows, reduceMotion } = useTheme();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   const insets = useSafeAreaInsets();
   const entering = reduceMotion ? FadeIn.duration(motion.duration.reducedFade) : FadeInUp.duration(motion.duration.standard);
 
@@ -87,7 +87,7 @@ function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
       style={[
         styles.banner,
         shadows.floating,
-        { top: insets.top + 8, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.pill },
+        { top: insets.top + 8, left: columnInset, right: columnInset, backgroundColor: colors.card, borderRadius: radii.pill },
       ]}
     >
       <View style={[styles.icon, { backgroundColor: tint(colors.danger, DANGER_TINT) }]}>
@@ -110,7 +110,7 @@ const NO_PANEL_ROUTES = ['/scan', '/pay'];
  */
 function SmsSimulatorPanel() {
   const { colors, radii, shadows } = useTheme();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   const pathname = usePathname();
   const simulator = useSmsSimulator();
   const pending = usePendingEntries();
@@ -124,7 +124,7 @@ function SmsSimulatorPanel() {
   return (
     <View
       testID="sms-simulator"
-      style={[styles.panel, shadows.floating, { bottom: navClearance + 12, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.card }]}
+      style={[styles.panel, shadows.floating, { bottom: navClearance + 12, left: columnInset, right: columnInset, backgroundColor: colors.card, borderRadius: radii.card }]}
     >
       <AppText variant="micro" style={{ color: colors.textMuted }}>
         DEV · WEB ONLY

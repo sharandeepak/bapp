@@ -25,7 +25,7 @@ const PRESETS: { value: DateRangePreset; label: string }[] = [
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const BAND_ALPHA = 0.1;
 const DAY = 40;
-/** Day cell height: the grid width divided by seven, capped here. */
+/** Day cell side: the available width divided by seven, capped here. */
 const CELL = 44;
 /** The day circle is 4 smaller than its cell; the slop keeps the touch target the cell's size. */
 const DAY_SLOP = (CELL - DAY) / 2;
@@ -108,7 +108,8 @@ export function RangeCalendar({
 }: RangeCalendarProps) {
   const { colors, radii } = useTheme();
   const [gridWidth, setGridWidth] = useState(0);
-  // Seven cells must fit a narrow sheet: each is the grid width over seven, at most 44.
+  // Seven cells must fit a narrow sheet: each is the available width over seven, at most 44. A wide
+  // sheet keeps 44 cells and centres the row.
   const cell = gridWidth > 0 ? Math.min(CELL, Math.floor(gridWidth / 7)) : CELL;
   const day = cell - DAY_SLOP * 2;
   const cells = monthCells(monthKey);
@@ -125,57 +126,60 @@ export function RangeCalendar({
         <IconButton icon={ChevronRightIcon} accessibilityLabel="Next month" surface="card" compact disabled={!canGoNext} onPress={onNextMonth} />
       </View>
 
-      <View style={styles.grid} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
-        {/* Single letters read badly aloud; each day's own label names the date. */}
-        {WEEKDAYS.map((weekday, i) => (
-          <AppText
-            key={`${weekday}${i}`}
-            variant="label"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-            style={[styles.weekday, { color: colors.textMuted }]}
-          >
-            {weekday}
-          </AppText>
-        ))}
-        {cells.map((date, i) => {
-          if (!date) return <View key={`blank${i}`} style={[styles.cell, { height: cell }]} />;
-          const isStart = date.key === start;
-          const isEnd = date.key === last;
-          const isEdge = isStart || isEnd;
-          const inRange = !!start && !!end && start !== end && date.key > start && date.key < end;
-          const future = date.key > todayKey;
-          const isToday = date.key === todayKey;
-          const hasBand = !!start && !!end && start !== end;
-          return (
-            <View key={date.key} style={[styles.cell, { height: cell }]}>
-              {inRange ? <View style={[StyleSheet.absoluteFill, { backgroundColor: band }]} /> : null}
-              {hasBand && isStart ? <View style={[styles.halfRight, { backgroundColor: band }]} /> : null}
-              {hasBand && isEnd ? <View style={[styles.halfLeft, { backgroundColor: band }]} /> : null}
-              <CirclePressable
-                accessibilityRole="button"
-                accessibilityLabel={`${date.day} ${monthLabel}`}
-                aria-selected={isEdge || inRange}
-                aria-disabled={future}
-                disabled={future}
-                onPress={() => onDayPress(date.key)}
-                hitSlop={DAY_SLOP}
-                style={[styles.day, { width: day, height: day, borderRadius: radii.pill, backgroundColor: isEdge ? colors.ink : 'transparent' }]}
-              >
-                <AppText
-                  variant="body"
-                  style={{
-                    lineHeight: 20,
-                    fontFamily: isEdge || isToday ? fontFamily.medium : fontFamily.regular,
-                    color: isEdge ? colors.onInk : future ? colors.textMuted : colors.text,
-                  }}
+      <View onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
+        <View style={[styles.grid, { width: cell * 7 }]}>
+          {/* Single letters read badly aloud; each day's own label names the date. */}
+          {WEEKDAYS.map((weekday, i) => (
+            <AppText
+              key={`${weekday}${i}`}
+              variant="label"
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={[styles.weekday, { width: cell, color: colors.textMuted }]}
+            >
+              {weekday}
+            </AppText>
+          ))}
+          {cells.map((date, i) => {
+            if (!date) return <View key={`blank${i}`} style={[styles.cell, { width: cell, height: cell }]} />;
+            const isStart = date.key === start;
+            const isEnd = date.key === last;
+            const isEdge = isStart || isEnd;
+            const inRange = !!start && !!end && start !== end && date.key > start && date.key < end;
+            const future = date.key > todayKey;
+            const isToday = date.key === todayKey;
+            const hasBand = !!start && !!end && start !== end;
+            return (
+              <View key={date.key} style={[styles.cell, { width: cell, height: cell }]}>
+                {inRange ? <View style={[StyleSheet.absoluteFill, { backgroundColor: band }]} /> : null}
+                {hasBand && isStart ? <View style={[styles.halfRight, { backgroundColor: band }]} /> : null}
+                {hasBand && isEnd ? <View style={[styles.halfLeft, { backgroundColor: band }]} /> : null}
+                <CirclePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${date.day} ${monthLabel}`}
+                  aria-selected={isEdge || inRange}
+                  aria-disabled={future}
+                  disabled={future}
+                  onPress={() => onDayPress(date.key)}
+                  hitSlop={DAY_SLOP}
+                  style={[styles.day, { width: day, height: day, borderRadius: radii.pill, backgroundColor: isEdge ? colors.ink : 'transparent' }]}
                 >
-                  {date.day}
-                </AppText>
-              </CirclePressable>
-            </View>
-          );
-        })}
+                  <AppText
+                    variant="body"
+                    maxFontSizeMultiplier={1}
+                    style={{
+                      lineHeight: 20,
+                      fontFamily: isEdge || isToday ? fontFamily.medium : fontFamily.regular,
+                      color: isEdge ? colors.onInk : future ? colors.textMuted : colors.text,
+                    }}
+                  >
+                    {date.day}
+                  </AppText>
+                </CirclePressable>
+              </View>
+            );
+          })}
+        </View>
       </View>
 
       <View style={styles.picked}>
@@ -234,9 +238,9 @@ const styles = StyleSheet.create({
   calendar: { gap: 16 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   monthLabel: { flexShrink: 1, textAlign: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4 },
-  weekday: { width: `${100 / 7}%`, textAlign: 'center', lineHeight: 32 },
-  cell: { width: `${100 / 7}%`, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4, alignSelf: 'center' },
+  weekday: { textAlign: 'center', lineHeight: 32 },
+  cell: { alignItems: 'center', justifyContent: 'center' },
   halfRight: { position: 'absolute', top: 0, bottom: 0, left: '50%', right: 0 },
   halfLeft: { position: 'absolute', top: 0, bottom: 0, left: 0, right: '50%' },
   day: { alignItems: 'center', justifyContent: 'center' },

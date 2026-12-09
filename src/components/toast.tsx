@@ -34,7 +34,7 @@ const HIDDEN_Y = -80;
 
 export function Toast({ toast, onHide, testID }: Props) {
   const { top } = useSafeAreaInsets();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   // The pill stays mounted while it slides out after `toast` turns null.
   const [current, setCurrent] = useState<ToastMessage | null>(toast);
   const [leaving, setLeaving] = useState(false);
@@ -46,7 +46,7 @@ export function Toast({ toast, onHide, testID }: Props) {
   }
 
   return (
-    <View pointerEvents="box-none" style={[styles.layer, { top: top + TOP_GAP, left: gutter, right: gutter }]}>
+    <View pointerEvents="box-none" style={[styles.layer, { top: top + TOP_GAP, left: columnInset, right: columnInset }]}>
       {current ? (
         <ToastPill
           key={current.id}

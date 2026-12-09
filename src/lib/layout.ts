@@ -5,10 +5,17 @@ export type SizeClass = 'narrow' | 'compact' | 'medium' | 'expanded';
 
 export type Layout = {
   sizeClass: SizeClass;
+  /** Window width the tokens were computed for. For views sized to the window, such as a native sheet. */
+  windowWidth: number;
   /** Side margin of a screen. */
   gutter: number;
   /** Width of the centred content column, or `null` for the full window width. */
   contentMaxWidth: number | null;
+  /**
+   * Distance from each window edge to the content column: the gutter, or more on a wide window.
+   * Overlays pinned with `left` and `right` use it so they line up with the column.
+   */
+  columnInset: number;
   /** Wallet cards per row on Home, the wallet picker and onboarding. */
   walletColumns: number;
   /** Side of the Scan viewfinder square. */
@@ -51,7 +58,9 @@ export function layoutFor({ width, fontScale }: { width: number; fontScale: numb
   const contentWidth = tokens.contentMaxWidth === null ? inner : Math.min(inner, tokens.contentMaxWidth);
   return {
     sizeClass,
+    windowWidth: width,
     ...tokens,
+    columnInset: (width - contentWidth) / 2,
     walletColumns,
     viewfinder: Math.min(VIEWFINDER, inner),
     summaryRing: Math.min(SUMMARY_RING, Math.floor(contentWidth / 3)),

@@ -1,7 +1,7 @@
 import { layoutFor, type SizeClass } from './layout';
 
 // SPEC.md section 9, "Screen size and text size": size classes, gutters and content max width.
-describe('layoutFor size class', () => {
+describe('SPEC.md section 9, Screen size and text size: size class', () => {
   it.each<{ case: string; width: number; sizeClass: SizeClass; gutter: number; contentMaxWidth: number | null }>([
     { case: 'cover screen is narrow', width: 280, sizeClass: 'narrow', gutter: 16, contentMaxWidth: null },
     { case: 'small phone is narrow', width: 320, sizeClass: 'narrow', gutter: 16, contentMaxWidth: null },
@@ -21,7 +21,7 @@ describe('layoutFor size class', () => {
 });
 
 // SPEC.md section 9, "Screen size and text size": wallet grid columns by size class and font scale.
-describe('layoutFor wallet columns', () => {
+describe('SPEC.md section 9, Screen size and text size: wallet grid columns', () => {
   it.each<{ case: string; width: number; fontScale: number; expected: number }>([
     { case: 'narrow, small font passes through', width: 320, fontScale: 0.85, expected: 2 },
     { case: 'narrow, default font', width: 320, fontScale: 1, expected: 2 },
@@ -46,7 +46,7 @@ describe('layoutFor wallet columns', () => {
 });
 
 // SPEC.md section 9, "Screen size and text size": the Scan viewfinder is the smaller of 270 and the width minus two gutters.
-describe('layoutFor viewfinder', () => {
+describe('SPEC.md section 9, Screen size and text size: Scan viewfinder', () => {
   it.each<{ case: string; width: number; expected: number }>([
     { case: 'cover screen caps it at the screen', width: 280, expected: 248 },
     { case: 'one below the full size', width: 301, expected: 269 },
@@ -60,7 +60,7 @@ describe('layoutFor viewfinder', () => {
 });
 
 // SPEC.md section 9, "Screen size and text size": the summary ring is the smaller of 104 and a third of the content width.
-describe('layoutFor summary ring', () => {
+describe('SPEC.md section 9, Screen size and text size: Home summary ring', () => {
   it.each<{ case: string; width: number; expected: number }>([
     { case: 'cover screen rounds down', width: 280, expected: 82 },
     { case: 'small phone', width: 320, expected: 96 },
@@ -74,7 +74,7 @@ describe('layoutFor summary ring', () => {
 });
 
 // SPEC.md section 9, "Screen size and text size": the Welcome stage (350 wide) scales down to the content width, never up.
-describe('layoutFor welcome scale', () => {
+describe('SPEC.md section 9, Screen size and text size: Welcome picture scale', () => {
   it.each<{ case: string; width: number; expected: number }>([
     { case: 'cover screen', width: 280, expected: 0.708571 },
     { case: 'small phone', width: 320, expected: 0.822857 },
@@ -84,5 +84,35 @@ describe('layoutFor welcome scale', () => {
     { case: 'tablet never scales up', width: 1200, expected: 1 },
   ])('$case', ({ width, expected }) => {
     expect(layoutFor({ width, fontScale: 1 }).welcomeScale).toBeCloseTo(expected, 5);
+  });
+});
+
+// SPEC.md section 9, "Screen size and text size": layout follows the window width, so the width itself passes through.
+describe('SPEC.md section 9, Screen size and text size: window width', () => {
+  it.each<{ case: string; width: number; fontScale: number; expected: number }>([
+    { case: 'cover screen', width: 280, fontScale: 1, expected: 280 },
+    { case: 'one below compact', width: 359, fontScale: 1, expected: 359 },
+    { case: 'normal phone', width: 412, fontScale: 1, expected: 412 },
+    { case: 'large font does not change it', width: 412, fontScale: 2, expected: 412 },
+    { case: 'exactly medium', width: 600, fontScale: 1, expected: 600 },
+    { case: 'tablet, wider than the content column', width: 1200, fontScale: 1, expected: 1200 },
+  ])('$case', ({ width, fontScale, expected }) => {
+    expect(layoutFor({ width, fontScale }).windowWidth).toBe(expected);
+  });
+});
+
+// SPEC.md section 9, "Screen size and text size": overlays pinned to the window edges line up with the
+// content column: one gutter in, or centred at the content max width on a wide window.
+describe('SPEC.md section 9, Screen size and text size: content column inset', () => {
+  it.each<{ case: string; width: number; expected: number }>([
+    { case: 'cover screen uses the narrow gutter', width: 280, expected: 16 },
+    { case: 'normal phone uses the gutter', width: 412, expected: 20 },
+    { case: 'exactly medium, column narrower than 640', width: 600, expected: 24 },
+    { case: 'column exactly 640', width: 688, expected: 24 },
+    { case: 'one step past 640, centred', width: 690, expected: 25 },
+    { case: 'exactly expanded, centred', width: 840, expected: 100 },
+    { case: 'tablet, centred', width: 1200, expected: 280 },
+  ])('$case', ({ width, expected }) => {
+    expect(layoutFor({ width, fontScale: 1 }).columnInset).toBe(expected);
   });
 });

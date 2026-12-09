@@ -1,9 +1,10 @@
 // Onboarding step 6, design `onb-6`: one row per UPI app picked in step 3 (SPEC.md F1 step 6).
 // "Open settings" opens that app's Android notification page; on return the "Are <app>
 // notifications on now?" sheet springs up and the answer saves at once.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { SecondaryPill } from '@/components/button';
 import { InfoIcon } from '@/components/icons';
 import { ErrorState, LoadingState } from '@/components/states';
@@ -19,7 +20,7 @@ import { OnboardingFrame } from './frame';
 import { Card, goToStep, InkButton, MutedLine, Pill, rowDivider, useCrossfadeIn } from './parts';
 
 export function OnboardingUpiNotifications() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('upi-notifications');
   const { state, retry, check } = useUpiNotificationsStep();
@@ -64,9 +65,9 @@ export function OnboardingUpiNotifications() {
         <ErrorState title="Couldn't check your UPI apps" line={state.error.message} onRetry={retry} />
       ) : rows.length === 0 ? (
         <Card>
-          <Text style={[type.body, { color: colors.textMuted }]} testID="upi-notifications-empty">
+          <AppText variant="body" style={{ color: colors.textMuted }} testID="upi-notifications-empty">
             No UPI apps picked. Go back to pick the apps you pay with, or skip this step.
-          </Text>
+          </AppText>
         </Card>
       ) : (
         <Card row>
@@ -84,13 +85,13 @@ export function OnboardingUpiNotifications() {
 }
 
 function AppRow({ row, last, onOpen }: { row: AppRowView; last: boolean; onOpen: () => void }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const fadeIn = useCrossfadeIn();
   return (
     <View style={[styles.row, rowDivider(last, colors.hairline)]} testID={`upi-notif-${row.id}`}>
       <UpiAppLogo app={row} size={44} />
       <View style={styles.labels}>
-        <Text style={[type.body, { color: colors.text }]}>{row.name}</Text>
+        <AppText variant="body" style={{ color: colors.text }}>{row.name}</AppText>
         {/* The pill crossfades when the answer changes (design: row status crossfades). */}
         <Animated.View key={row.pill.text} entering={fadeIn}>
           <Pill pill={row.pill} testID={`upi-notif-${row.id}-pill`} />

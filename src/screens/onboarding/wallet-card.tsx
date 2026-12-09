@@ -1,7 +1,8 @@
 // Onboarding step 8, design `onb-8`: the wallet card over your UPI app (SPEC.md F1 step 8,
 // section 10). "Allow display over apps" opens the Android page; on return "Allowed" crossfades in.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { CheckIcon } from '@/components/icons';
 import { permissionCardView } from '@/hooks/use-camera-permission';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -12,7 +13,7 @@ import { OnboardingFrame } from './frame';
 import { AllowBlock, Card, CheckLine, goToStep } from './parts';
 
 export function OnboardingWalletCard() {
-  const { colors, type, radii, shadows } = useTheme();
+  const { colors, radii, shadows } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('wallet-card');
   const overlay = useWalletCardStep();
@@ -33,34 +34,36 @@ export function OnboardingWalletCard() {
       onNext={next}
       footerNote={
         overlay.openerState.status === 'error' ? (
-          <Text style={[type.label, styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          <AppText variant="label" style={[styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
             {"Couldn't open Android settings. Allow it later in Settings > Payment detection."}
-          </Text>
+          </AppText>
         ) : null
       }
       testID="onboarding-wallet-card-screen"
     >
       <Card testID="wallet-card-card">
+        {/* A picture of the card (one image to screen readers) in a fixed 180 box with absolute
+            parts, so its text keeps the design size: grown text would clip in the box. */}
         <View style={[styles.preview, { backgroundColor: colors.cardAlt, borderRadius: radii.tile }]} accessible accessibilityRole="image" accessibilityLabel="Preview of the wallet card over a UPI app">
           <View style={styles.done}>
             <View style={[styles.check, { backgroundColor: tint(colors.success, tintAlpha.successTag) }]}>
               <CheckIcon color={colors.successInk} size={18} />
             </View>
-            <Text style={[type.label, { color: colors.textMuted }]}>Payment done in GPay</Text>
+            <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1} maxFontSizeMultiplier={1}>Payment done in GPay</AppText>
           </View>
           <View style={[styles.sheet, { backgroundColor: colors.sheet, borderRadius: radii.tile }, shadows.floating]}>
             <View>
-              <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]}>₹120 paid to Sharma Tea Stall</Text>
-              <Text style={[type.label, { color: colors.textMuted }]}>Add to which wallet?</Text>
+              <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }} numberOfLines={1} maxFontSizeMultiplier={1}>₹120 paid to Sharma Tea Stall</AppText>
+              <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1} maxFontSizeMultiplier={1}>Add to which wallet?</AppText>
             </View>
             <View style={styles.chips}>
               {['🍜 Food', '🛒 Groceries'].map((chip) => (
                 <View key={chip} style={[styles.chip, { backgroundColor: colors.cardAlt, borderRadius: radii.pill }]}>
-                  <Text style={[type.label, { fontFamily: fontFamily.medium, color: colors.text }]}>{chip}</Text>
+                  <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.text }} numberOfLines={1} maxFontSizeMultiplier={1}>{chip}</AppText>
                 </View>
               ))}
               <View style={styles.chip}>
-                <Text style={[type.label, { fontFamily: fontFamily.medium, color: colors.ink }]}>Skip</Text>
+                <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.ink }} numberOfLines={1} maxFontSizeMultiplier={1}>Skip</AppText>
               </View>
             </View>
           </View>
@@ -82,7 +85,7 @@ export function OnboardingWalletCard() {
         <CheckLine ok text="Shops you paid before go in on their own" />
         <CheckLine ok text="Your pick is remembered for that shop" />
       </Card>
-      <Text style={[type.label, styles.inset, { color: colors.textMuted }]}>On Xiaomi, Oppo or Vivo, also turn on Autostart and pop-up windows for bapp.</Text>
+      <AppText variant="label" style={[styles.inset, { color: colors.textMuted }]}>On Xiaomi, Oppo or Vivo, also turn on Autostart and pop-up windows for bapp.</AppText>
     </OnboardingFrame>
   );
 }
@@ -93,7 +96,7 @@ const styles = StyleSheet.create({
   check: { width: 36, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   sheet: { position: 'absolute', left: 10, right: 10, bottom: 10, paddingVertical: 12, paddingHorizontal: 14, gap: 8 },
   chips: { flexDirection: 'row', gap: 6 },
-  chip: { height: 32, paddingHorizontal: 12, justifyContent: 'center' },
+  chip: { minHeight: 32, paddingHorizontal: 12, justifyContent: 'center' },
   center: { textAlign: 'center' },
   inset: { paddingHorizontal: 4 },
 });

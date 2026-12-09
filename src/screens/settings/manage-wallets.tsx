@@ -3,9 +3,10 @@
 // has only the Settings row for it.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { GripIcon, LockIcon, PencilIcon, PlusIcon } from '@/components/icons';
@@ -15,17 +16,23 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useManageWallets } from '@/hooks/use-manage-wallets';
 import type { WalletView } from '@/hooks/use-wallets';
-import { useTheme } from '@/theme';
+import { size, useTheme } from '@/theme';
 
 import { ArchiveIcon } from './icons';
 import { ReorderList } from './reorder-list';
+import { useContentColumn } from './column';
 import { SubScreenHeader } from './rows';
 
+/**
+ * Fixed, not `minHeight`: ReorderList places rows at `index * rowHeight` for the drag maths. The
+ * name and amount lines are one line each, and at their caps (1.4) they need 56 of the 68.
+ */
 const ROW_HEIGHT = 68;
 
 export function ManageWallets() {
-  const { colors, type, spacing, radii, size } = useTheme();
+  const { colors, type, spacing, radii } = useTheme();
   const insets = useSafeAreaInsets();
+  const column = useContentColumn();
   const manage = useManageWallets();
   const [archiving, setArchiving] = useState<WalletView | null>(null);
   // The last wallet asked about stays in the sheet while it slides away.
@@ -50,8 +57,8 @@ export function ManageWallets() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="manage-wallets-screen">
       <SubScreenHeader title="Manage wallets" />
-      <ScrollView contentContainerStyle={{ padding: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.cardGap }}>
-        <Text style={[type.body, { color: colors.textMuted }]}>Hold a wallet and drag to reorder. Home shows them in this order.</Text>
+      <ScrollView contentContainerStyle={[column, { paddingTop: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.cardGap }]}>
+        <AppText variant="body" style={{ color: colors.textMuted }}>Hold a wallet and drag to reorder. Home shows them in this order.</AppText>
         {state.status === 'loading' ? (
           <LoadingState rows={4} />
         ) : state.status === 'error' ? (
@@ -83,9 +90,9 @@ export function ManageWallets() {
           </View>
         )}
         {failure ? (
-          <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
             {`Couldn't save the order. ${failure}`}
-          </Text>
+          </AppText>
         ) : null}
         <PressScale
           accessibilityRole="button"
@@ -97,7 +104,7 @@ export function ManageWallets() {
           <View style={[styles.addCircle, { backgroundColor: colors.card }]}>
             <PlusIcon color={colors.text} size={22} />
           </View>
-          <Text style={[type.label, { color: colors.textMuted, fontFamily: type.micro.fontFamily }]}>Add wallet</Text>
+          <AppText variant="label" style={{ color: colors.textMuted, fontFamily: type.micro.fontFamily }}>Add wallet</AppText>
         </PressScale>
       </ScrollView>
 
@@ -109,7 +116,7 @@ export function ManageWallets() {
         testID="archive-sheet"
       >
         <View style={styles.sheetActions}>
-          {manage.archiveState.status === 'error' ? <Text style={[type.label, { color: colors.dangerInk }]}>{manage.archiveState.error.message}</Text> : null}
+          {manage.archiveState.status === 'error' ? <AppText variant="label" style={{ color: colors.dangerInk }}>{manage.archiveState.error.message}</AppText> : null}
           <PrimaryPill
             label={manage.archiveState.status === 'running' ? 'Archiving…' : 'Archive wallet'}
             onPress={() => void confirmArchive()}
@@ -140,7 +147,7 @@ const MOVE_ACTIONS = [
 ];
 
 function WalletRow({ wallet, divider, onEdit, onArchive, onMove }: RowProps) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const locked = wallet.isSystem;
   return (
     <View style={[styles.row, { borderBottomColor: colors.hairline, borderBottomWidth: divider ? StyleSheet.hairlineWidth * 2 : 0 }]}>
@@ -155,15 +162,15 @@ function WalletRow({ wallet, divider, onEdit, onArchive, onMove }: RowProps) {
         {locked ? <LockIcon color={colors.textMuted} size={16} /> : <GripIcon color={colors.textMuted} size={18} />}
       </View>
       <View style={[styles.emoji, { backgroundColor: colors.cardAlt }]}>
-        <Text style={styles.emojiText}>{wallet.icon}</Text>
+        <AppText variant="body" style={styles.emojiText} maxFontSizeMultiplier={1}>{wallet.icon}</AppText>
       </View>
       <View style={styles.labels}>
-        <Text style={[type.body, { color: colors.text }]} numberOfLines={1}>
+        <AppText variant="body" style={{ color: colors.text }} numberOfLines={1}>
           {wallet.name}
-        </Text>
-        <Text style={[type.label, { color: colors.textMuted }]} numberOfLines={1}>
+        </AppText>
+        <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1}>
           {wallet.hasLimit ? `${displayINR(wallet.monthlyAmount)} a month` : 'No limit. Always on'}
-        </Text>
+        </AppText>
       </View>
       <IconButton icon={PencilIcon} accessibilityLabel={`Edit ${wallet.name}`} onPress={onEdit} surface="card" compact testID={`edit-${wallet.name}`} />
       {locked ? null : <IconButton icon={ArchiveIcon} accessibilityLabel={`Archive ${wallet.name}`} onPress={onArchive} surface="card" compact testID={`archive-${wallet.name}`} />}
@@ -177,7 +184,8 @@ const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   grip: { width: 24, height: 44, alignItems: 'center', justifyContent: 'center' },
   emoji: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  emojiText: { fontSize: 20, lineHeight: 24 },
+  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
+  emojiText: size.emoji.md,
   labels: { flex: 1, minWidth: 0 },
   add: { borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 16 },
   addCircle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

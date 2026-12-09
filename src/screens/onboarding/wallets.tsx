@@ -2,20 +2,22 @@
 // dashed "Add wallet" tile (SPEC.md F1 step 2).
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { LockIcon, PencilIcon, PlusIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { Notch } from '@/components/shapes';
 import { useHaptics } from '@/hooks/use-haptics';
 import { OTHER_WALLET_NAME, useOnboardingWallets, type WalletDraft, type WalletDraftTile } from '@/hooks/use-onboarding';
-import { useTheme } from '@/theme';
+import { size, useLayout, useTheme } from '@/theme';
 
 import { OnboardingFrame } from './frame';
 import { WalletSheet } from './wallet-sheet';
 
 export function OnboardingWallets() {
   const { colors, type } = useTheme();
+  const { walletColumns } = useLayout();
   const haptics = useHaptics();
   const wallets = useOnboardingWallets();
   const [editing, setEditing] = useState<{ index: number | null; draft: WalletDraft } | null>(null);
@@ -30,7 +32,8 @@ export function OnboardingWallets() {
     router.push('/onboarding/upi-apps');
   };
 
-  // Tiles flow in two columns; the Other tile and Add tile follow the wallets.
+  // Tiles flow in `walletColumns` columns; the Other tile and Add tile follow the wallets. Tiles
+  // after the first row carry the notch.
   const count = wallets.tiles.length;
 
   return (
@@ -43,18 +46,18 @@ export function OnboardingWallets() {
       ctaDisabled={wallets.problem !== null}
       footerNote={
         wallets.problem ? (
-          <Text style={[type.label, styles.note, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          <AppText variant="label" style={[styles.note, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
             {wallets.problem}
-          </Text>
+          </AppText>
         ) : null
       }
       overlay={<WalletSheet editing={editing} onSave={wallets.save} onRemove={wallets.remove} canRemove={wallets.canRemove} onClose={() => setEditing(null)} />}
       testID="onboarding-wallets-screen"
     >
       <View style={styles.grid}>
-        {pairs([
-          ...wallets.tiles.map((tile, index) => <DraftTile key={`w-${index}`} tile={tile} notch={index >= 2} onPress={() => open(index, tile)} />),
-          <OtherTile key="other" notch={count >= 2} />,
+        {rowsOf(walletColumns, [
+          ...wallets.tiles.map((tile, index) => <DraftTile key={`w-${index}`} tile={tile} notch={index >= walletColumns} onPress={() => open(index, tile)} />),
+          <OtherTile key="other" notch={count >= walletColumns} />,
           <PressScale
             key="add"
             accessibilityRole="button"
@@ -67,12 +70,14 @@ export function OnboardingWallets() {
             <View style={[styles.circle, { backgroundColor: colors.card }]}>
               <PlusIcon color={colors.text} size={22} />
             </View>
-            <Text style={[type.label, { color: colors.textMuted, fontFamily: type.micro.fontFamily }]}>Add wallet</Text>
+            <AppText variant="label" style={{ color: colors.textMuted, fontFamily: type.micro.fontFamily }}>Add wallet</AppText>
           </PressScale>,
-        ]).map(([left, right], row) => (
+        ]).map((tiles, row) => (
           <View key={row} style={styles.gridRow}>
-            {left}
-            {right ?? <View style={styles.cell} />}
+            {tiles}
+            {Array.from({ length: walletColumns - tiles.length }, (_, i) => (
+              <View key={`gap-${i}`} style={styles.cell} />
+            ))}
           </View>
         ))}
       </View>
@@ -80,15 +85,15 @@ export function OnboardingWallets() {
   );
 }
 
-/** Two tiles per row; an odd last tile keeps half the width. */
-function pairs<T>(items: T[]): [T, T | undefined][] {
-  const rows: [T, T | undefined][] = [];
-  for (let i = 0; i < items.length; i += 2) rows.push([items[i], items[i + 1]]);
+/** `columns` tiles per row; a short last row keeps each tile one column wide. */
+function rowsOf<T>(columns: number, items: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   return rows;
 }
 
 function DraftTile({ tile, notch, onPress }: { tile: WalletDraftTile; notch: boolean; onPress: () => void }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
@@ -101,25 +106,25 @@ function DraftTile({ tile, notch, onPress }: { tile: WalletDraftTile; notch: boo
       {notch ? <Notch /> : null}
       <View style={styles.top}>
         <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-          <Text style={styles.emoji}>{tile.icon}</Text>
+          <AppText variant="body" style={styles.emoji} maxFontSizeMultiplier={1}>{tile.icon}</AppText>
         </View>
         <View style={[styles.pencil, { backgroundColor: colors.cardAlt }]}>
           <PencilIcon color={colors.textMuted} size={16} />
         </View>
       </View>
-      <Text style={[type.label, styles.name, { color: colors.textMuted }]} numberOfLines={1}>
+      <AppText variant="label" style={[styles.name, { color: colors.textMuted }]} numberOfLines={1}>
         {tile.name}
-      </Text>
-      <Text style={[type.amount, { color: colors.text }]} numberOfLines={2}>
+      </AppText>
+      <AppText variant="amount" style={{ color: colors.text }} numberOfLines={2}>
         {tile.amountLabel}
-      </Text>
+      </AppText>
       <View style={[styles.bar, { backgroundColor: colors.wallet[tile.colorKey] }]} />
     </PressScale>
   );
 }
 
 function OtherTile({ notch }: { notch: boolean }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     // The padded tile sits inside the cell, as in DraftTile. Padding on the flex cell itself
     // made this tile 32 wider than the Add tile beside it.
@@ -128,16 +133,16 @@ function OtherTile({ notch }: { notch: boolean }) {
         {notch ? <Notch /> : null}
         <View style={styles.top}>
           <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-            <Text style={styles.emoji}>🧾</Text>
+            <AppText variant="body" style={styles.emoji} maxFontSizeMultiplier={1}>🧾</AppText>
           </View>
           <View style={[styles.lock, { backgroundColor: colors.cardAlt }]}>
             <LockIcon color={colors.textMuted} size={12} />
-            <Text style={[type.micro, { color: colors.textMuted }]}>Always on</Text>
+            <AppText variant="micro" style={{ color: colors.textMuted }}>Always on</AppText>
           </View>
         </View>
-        <Text style={[type.label, styles.name, { color: colors.textMuted }]}>{OTHER_WALLET_NAME}</Text>
-        <Text style={[type.amount, { color: colors.text }]}>No limit</Text>
-        <Text style={[type.micro, styles.otherNote, { color: colors.textMuted }]}>Catches anything unassigned</Text>
+        <AppText variant="label" style={[styles.name, { color: colors.textMuted }]}>{OTHER_WALLET_NAME}</AppText>
+        <AppText variant="amount" style={{ color: colors.text }}>No limit</AppText>
+        <AppText variant="micro" style={[styles.otherNote, { color: colors.textMuted }]}>Catches anything unassigned</AppText>
       </View>
     </View>
   );
@@ -151,7 +156,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 20, lineHeight: 24 },
+  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
+  emoji: size.emoji.md,
   pencil: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   lock: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
   name: { marginTop: 18 },

@@ -3,14 +3,17 @@
 // the bottom with an optional text link under it ("Skip, I'll add payments myself").
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { BackIcon } from '@/components/icons';
 import { ProgressBar } from '@/components/progress-bar';
 import { onboardingProgress, type OnboardingStep } from '@/hooks/use-onboarding';
 import { useTheme } from '@/theme';
+
+import { useContentColumn } from '../settings/column';
 
 const PROGRESS_HEIGHT = 6;
 
@@ -33,7 +36,8 @@ type Props = {
 };
 
 export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisabled, secondary, footerNote, children, overlay, testID }: Props) {
-  const { colors, type, spacing, size } = useTheme();
+  const { colors, spacing, size } = useTheme();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, 16) + 18;
   const progress = onboardingProgress(step);
@@ -41,7 +45,7 @@ export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisable
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID={testID}>
-      <View style={[styles.header, { paddingTop: insets.top + 10, paddingHorizontal: spacing.gutter, minHeight: insets.top + 10 + size.iconButton }]}>
+      <View style={[styles.header, column, { paddingTop: insets.top + 10, minHeight: insets.top + 10 + size.iconButton }]}>
         {step !== 'welcome' ? <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={() => router.back()} testID="onboarding-back" /> : null}
         <ProgressBar
           progress={progress.fraction}
@@ -50,25 +54,31 @@ export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisable
           accessibilityLabel={step === 'done' ? 'Setup done' : `Step ${progress.label}`}
           style={[styles.progress, { height: PROGRESS_HEIGHT }]}
         />
-        <Text style={[type.micro, { color: colors.textMuted }]}>{progress.label}</Text>
+        <AppText variant="micro" style={{ color: colors.textMuted }}>
+          {progress.label}
+        </AppText>
       </View>
       <ScrollView
         style={styles.fill}
-        contentContainerStyle={[styles.body, { paddingHorizontal: spacing.gutter, paddingBottom: hasFooter ? spacing.gutter : bottom }]}
+        contentContainerStyle={[styles.body, column, { paddingBottom: hasFooter ? spacing.gutter : bottom }]}
         keyboardShouldPersistTaps="handled"
       >
         {title ? (
           <View style={styles.titles}>
-            <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
+            <AppText variant="greeting" accessibilityRole="header" style={{ color: colors.text }}>
               {title}
-            </Text>
-            {subtitle ? <Text style={[type.body, { color: colors.textMuted }]}>{subtitle}</Text> : null}
+            </AppText>
+            {subtitle ? (
+              <AppText variant="body" style={{ color: colors.textMuted }}>
+                {subtitle}
+              </AppText>
+            ) : null}
           </View>
         ) : null}
         {children}
       </ScrollView>
       {hasFooter ? (
-        <View style={[styles.footer, { paddingHorizontal: spacing.gutter, paddingBottom: secondary ? bottom - 12 : bottom }]}>
+        <View style={[styles.footer, column, { paddingBottom: secondary ? bottom - 12 : bottom }]}>
           {footerNote}
           {cta !== undefined && onNext ? <PrimaryPill label={cta} onPress={onNext} disabled={ctaDisabled} testID="onboarding-next" /> : null}
           {secondary ? (

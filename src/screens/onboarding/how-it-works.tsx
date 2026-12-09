@@ -3,8 +3,9 @@
 // Android, straight to You're set elsewhere. "Skip" jumps to You're set with every source off.
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { ShieldIcon, type IconProps } from '@/components/icons';
 import { Notch } from '@/components/shapes';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -16,7 +17,7 @@ import { OnboardingFrame } from './frame';
 import { Card, goToStep, IconCircle, rowDivider, stepHref } from './parts';
 
 export function OnboardingHowItWorks() {
-  const { colors, type, radii, size } = useTheme();
+  const { colors, radii, size } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('how-it-works');
 
@@ -51,8 +52,8 @@ export function OnboardingHowItWorks() {
           <ShieldIcon color={colors.successInk} size={22} />
         </View>
         <View style={styles.grow}>
-          <Text style={[type.cardTitle, { color: colors.successInk }]}>Everything stays on this phone</Text>
-          <Text style={[type.label, { color: colors.successInk }]}>bapp has no account and no server. It reads the amount, who you paid and the time. Nothing is uploaded.</Text>
+          <AppText variant="cardTitle" style={{ color: colors.successInk }}>Everything stays on this phone</AppText>
+          <AppText variant="label" style={{ color: colors.successInk }}>bapp has no account and no server. It reads the amount, who you paid and the time. Nothing is uploaded.</AppText>
         </View>
       </View>
     </OnboardingFrame>
@@ -68,20 +69,20 @@ type SourceProps = {
 };
 
 function Source({ icon, title, tag, line, last = false }: SourceProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <View style={[styles.source, rowDivider(last, colors.hairline)]}>
       <IconCircle icon={icon} />
       <View style={styles.grow}>
         <View style={styles.titleRow}>
-          <Text style={[type.body, styles.medium, { color: colors.text }]}>{title}</Text>
+          <AppText variant="body" style={[styles.medium, { color: colors.text }]}>{title}</AppText>
           {tag ? (
             <View style={[styles.tag, { backgroundColor: tag.bg, borderRadius: radii.pill }]}>
-              <Text style={[type.micro, { color: tag.fg }]}>{tag.text}</Text>
+              <AppText variant="micro" style={{ color: tag.fg }}>{tag.text}</AppText>
             </View>
           ) : null}
         </View>
-        <Text style={[type.label, { color: colors.textMuted }]}>{line}</Text>
+        <AppText variant="label" style={{ color: colors.textMuted }}>{line}</AppText>
       </View>
     </View>
   );
@@ -90,7 +91,8 @@ function Source({ icon, title, tag, line, last = false }: SourceProps) {
 const styles = StyleSheet.create({
   source: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 14 },
   grow: { flex: 1, gap: 2 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // Wraps so the tag drops under a long title at a large font size or on a narrow window.
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
   medium: { fontFamily: fontFamily.medium },
   tag: { paddingHorizontal: 8, paddingVertical: 3 },
   privacy: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 20, position: 'relative' },

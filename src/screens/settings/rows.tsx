@@ -4,23 +4,26 @@
 // UPI apps.
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton } from '@/components/button';
 import { BackIcon, ChevronRightIcon, type IconProps } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { tint, useTheme } from '@/theme';
 
+import { useContentColumn } from './column';
+
 type Icon = (props: IconProps) => ReactNode;
 
 export function Section({ title, children, testID }: { title: string; children: ReactNode; testID?: string }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <View style={styles.section} testID={testID}>
-      <Text accessibilityRole="header" style={[type.label, styles.sectionTitle, { color: colors.textMuted }]}>
+      <AppText variant="label" accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textMuted }]}>
         {title}
-      </Text>
+      </AppText>
       <View style={[styles.card, { backgroundColor: colors.card, borderRadius: radii.card }]}>{children}</View>
     </View>
   );
@@ -46,7 +49,7 @@ type RowProps = {
 };
 
 export function Row({ icon: IconComponent, label, value, status, accessory, control, onPress, destructive, divider = true, accessibilityLabel, testID }: RowProps) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   const ink = destructive ? colors.dangerInk : colors.text;
   const body = (
     <>
@@ -54,10 +57,10 @@ export function Row({ icon: IconComponent, label, value, status, accessory, cont
         <IconComponent color={ink} size={20} />
       </View>
       <View style={styles.labels}>
-        <Text style={[type.body, { color: ink }]}>{label}</Text>
-        {status ? <Text style={[type.label, { color: status.color }]}>{status.text}</Text> : null}
+        <AppText variant="body" style={{ color: ink }}>{label}</AppText>
+        {status ? <AppText variant="label" style={{ color: status.color }}>{status.text}</AppText> : null}
       </View>
-      {value ? <Text style={[type.body, styles.value, { color: colors.textMuted }]} numberOfLines={1}>{value}</Text> : null}
+      {value ? <AppText variant="body" style={[styles.value, { color: colors.textMuted }]} numberOfLines={1}>{value}</AppText> : null}
       {accessory}
       {control}
       {onPress && !destructive && !control ? <ChevronRightIcon color={colors.textMuted} size={18} /> : null}
@@ -81,31 +84,32 @@ export function Row({ icon: IconComponent, label, value, status, accessory, cont
 
 /** A row whose control sits under the label at full width (Theme, Wallet cards). */
 export function StackedRow({ icon: IconComponent, label, note, children, divider = true }: { icon: Icon; label: string; note?: string; children: ReactNode; divider?: boolean }) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   return (
     <View style={[styles.stacked, { borderBottomColor: colors.hairline, borderBottomWidth: divider ? StyleSheet.hairlineWidth * 2 : 0 }]}>
       <View style={styles.stackedHead}>
         <View style={[styles.iconCircle, { width: size.iconButtonInRow, height: size.iconButtonInRow, backgroundColor: colors.cardAlt }]}>
           <IconComponent color={colors.text} size={20} />
         </View>
-        <Text style={[type.body, { color: colors.text }]}>{label}</Text>
+        <AppText variant="body" style={{ color: colors.text }}>{label}</AppText>
       </View>
       {children}
-      {note ? <Text style={[type.label, styles.note, { color: colors.textMuted }]}>{note}</Text> : null}
+      {note ? <AppText variant="label" style={[styles.note, { color: colors.textMuted }]}>{note}</AppText> : null}
     </View>
   );
 }
 
 /** Back circle and centred title for screens pushed from Settings. */
 export function SubScreenHeader({ title }: { title: string }) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   const insets = useSafeAreaInsets();
+  const column = useContentColumn();
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+    <View style={[styles.header, column, { paddingTop: insets.top + 10 }]}>
       <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={() => router.back()} testID="back-button" />
-      <Text accessibilityRole="header" style={[type.screenTitle, styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+      <AppText variant="screenTitle" accessibilityRole="header" style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
         {title}
-      </Text>
+      </AppText>
       <View style={{ width: size.iconButton }} />
     </View>
   );
@@ -122,6 +126,6 @@ const styles = StyleSheet.create({
   stacked: { gap: 12, paddingTop: 12, paddingBottom: 14 },
   stackedHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   note: { paddingLeft: 4 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 },
+  header: { flexDirection: 'row', alignItems: 'center' },
   headerTitle: { flex: 1, textAlign: 'center' },
 });

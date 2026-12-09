@@ -2,8 +2,9 @@
 // to that step, the Quick add hint, and "Go to Home", which saves wallets and UPI apps, runs the
 // first cycle and fires the success haptic.
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { TextLink } from '@/components/button';
 import { PlusIcon } from '@/components/icons';
 import { ErrorState, LoadingState } from '@/components/states';
@@ -21,7 +22,7 @@ import { Card, IconCircle, Pill, rowDivider, stepHref } from './parts';
 const ROW_ICONS: Record<SetupRow['kind'], typeof BellIcon> = { notifications: BellIcon, app: BellIcon, sms: MessageIcon, card: LayersIcon };
 
 export function OnboardingDone() {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('done');
   const summary = useSetupSummary();
@@ -46,9 +47,9 @@ export function OnboardingDone() {
       ctaDisabled={running}
       footerNote={
         failure ? (
-          <Text style={[type.label, styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID="onboarding-error">
+          <AppText variant="label" style={[styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID="onboarding-error">
             {`Couldn't finish setup. ${failure}`}
-          </Text>
+          </AppText>
         ) : null
       }
       testID="onboarding-done-screen"
@@ -62,7 +63,7 @@ export function OnboardingDone() {
           {summary.state.data.map((row, i, rows) => (
             <View key={row.id} style={[styles.row, { minHeight: size.minTouch }, rowDivider(i === rows.length - 1, colors.hairline)]} testID={`setup-${row.id}`}>
               {row.app ? <UpiAppLogo app={{ id: row.app, name: row.label, short: row.short ?? '' }} size={40} /> : <IconCircle icon={ROW_ICONS[row.kind]} />}
-              <Text style={[type.body, styles.grow, { color: colors.text }]}>{row.label}</Text>
+              <AppText variant="body" style={[styles.grow, { color: colors.text }]}>{row.label}</AppText>
               <Pill pill={row.pill} />
               {row.fix ? (
                 <View style={{ minWidth: size.minTouch }}>
@@ -79,8 +80,8 @@ export function OnboardingDone() {
             <PlusIcon color={colors.text} size={22} />
           </View>
           <View style={styles.grow}>
-            <Text style={[type.cardTitle, { fontFamily: fontFamily.medium, color: colors.text }]}>Missed a payment?</Text>
-            <Text style={[type.label, { color: colors.textMuted }]}>Add it in 3 taps from the Quick add tile, or long-press the bapp icon.</Text>
+            <AppText variant="cardTitle" style={{ fontFamily: fontFamily.medium, color: colors.text }}>Missed a payment?</AppText>
+            <AppText variant="label" style={{ color: colors.textMuted }}>Add it in 3 taps from the Quick add tile, or long-press the bapp icon.</AppText>
           </View>
         </View>
       </Card>

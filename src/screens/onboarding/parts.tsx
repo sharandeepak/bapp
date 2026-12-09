@@ -2,9 +2,10 @@
 // the allow block that crossfades to "Allowed", check and cross lists, notes, and the status pill.
 import { type Href, router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { TextLink } from '@/components/button';
 import { AlertIcon, CheckIcon, CloseIcon, InfoIcon, type IconProps } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
@@ -60,42 +61,42 @@ type AllowProps = {
 
 /** The ask pill and "Not now", or "Allowed" crossfading in. */
 export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, unavailableText, onRetry, testID }: AllowProps) {
-  const { colors, type, radii, size } = useTheme();
+  const { colors, radii, size } = useTheme();
   const fadeIn = useCrossfadeIn();
   if (view === 'allowed') {
     return (
       <Animated.View
         entering={fadeIn}
-        style={[styles.allowed, { backgroundColor: tint(colors.success, tintAlpha.successTag), borderRadius: radii.pill, height: size.secondaryPill }]}
+        style={[styles.allowed, { backgroundColor: tint(colors.success, tintAlpha.successTag), borderRadius: radii.pill, minHeight: size.secondaryPill }]}
         accessibilityLiveRegion="polite"
         testID={`${testID}-allowed`}
       >
         <CheckIcon color={colors.successInk} size={18} />
-        <Text style={[type.secondaryPill, { color: colors.successInk }]}>Allowed</Text>
+        <AppText variant="secondaryPill" style={{ color: colors.successInk }}>Allowed</AppText>
       </Animated.View>
     );
   }
   if (view === 'loading') return <View />;
   if (view === 'unavailable') {
     return (
-      <Text style={[type.label, { color: colors.textMuted }]} testID={`${testID}-unavailable`}>
+      <AppText variant="label" style={{ color: colors.textMuted }} testID={`${testID}-unavailable`}>
         {unavailableText}
-      </Text>
+      </AppText>
     );
   }
   if (view === 'error') {
     return (
       <View style={styles.actions}>
-        <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID={`${testID}-error`}>
+        <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite" testID={`${testID}-error`}>
           {"Couldn't check this. Try again, or set it up later in Settings."}
-        </Text>
+        </AppText>
         <View style={styles.center}>{onRetry ? <TextLink label="Try again" onPress={onRetry} testID={`${testID}-retry`} /> : null}</View>
       </View>
     );
   }
   return (
     <View style={styles.actions}>
-      {view === 'denied' && deniedText ? <Text style={[type.label, { color: colors.warningInk }]}>{deniedText}</Text> : null}
+      {view === 'denied' && deniedText ? <AppText variant="label" style={{ color: colors.warningInk }}>{deniedText}</AppText> : null}
       <InkButton label={allowLabel} onPress={onAllow} testID={`${testID}-allow`} />
       <View style={styles.center}>
         <TextLink label="Not now" onPress={onNotNow} testID={`${testID}-not-now`} />
@@ -109,7 +110,7 @@ export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, un
  * stays for the screen's main action at the bottom.
  */
 export function InkButton({ label, onPress, accessibilityLabel, compact, testID }: { label: string; onPress: () => void; accessibilityLabel?: string; compact?: boolean; testID?: string }) {
-  const { colors, type, radii, size } = useTheme();
+  const { colors, radii, size } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
@@ -117,35 +118,35 @@ export function InkButton({ label, onPress, accessibilityLabel, compact, testID 
       onPress={onPress}
       testID={testID}
       containerStyle={compact ? styles.selfCenter : null}
-      style={[styles.inkButton, { height: size.secondaryPill, borderRadius: radii.pill, backgroundColor: colors.ink, paddingHorizontal: compact ? 16 : 20 }]}
+      style={[styles.inkButton, { minHeight: size.secondaryPill, borderRadius: radii.pill, backgroundColor: colors.ink, paddingHorizontal: compact ? 16 : 20 }]}
     >
-      <Text style={[type.secondaryPill, { color: colors.onInk }]} numberOfLines={1}>
+      <AppText variant="secondaryPill" style={{ color: colors.onInk }} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
     </PressScale>
   );
 }
 
 /** A check (kept) or cross (ignored) line. */
 export function CheckLine({ text, ok }: { text: string; ok: boolean }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={styles.line}>
       {ok ? <CheckIcon color={colors.successInk} size={18} /> : <CloseIcon color={colors.dangerInk} size={18} />}
-      <Text style={[type.label, styles.grow, { color: colors.text }]}>{text}</Text>
+      <AppText variant="label" style={[styles.grow, { color: colors.text }]}>{text}</AppText>
     </View>
   );
 }
 
 /** A warning-tinted note card, such as the 1 Jan 2027 SMS change. */
 export function WarningNote({ text, icon = 'alert', children, testID }: { text: string; icon?: 'alert' | 'info'; children?: ReactNode; testID?: string }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const IconComponent = icon === 'alert' ? AlertIcon : InfoIcon;
   return (
     <View style={[styles.note, { backgroundColor: tint(colors.warning, tintAlpha.warningTag), borderRadius: radii.card }]} testID={testID}>
       <View style={styles.line}>
         <IconComponent color={colors.warningInk} size={20} />
-        <Text style={[type.label, styles.grow, { color: colors.warningInk }]}>{text}</Text>
+        <AppText variant="label" style={[styles.grow, { color: colors.warningInk }]}>{text}</AppText>
       </View>
       {children}
     </View>
@@ -154,11 +155,11 @@ export function WarningNote({ text, icon = 'alert', children, testID }: { text: 
 
 /** A muted line with a leading icon, under a card. */
 export function MutedLine({ icon: IconComponent, text }: { icon: Icon; text: string }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={[styles.line, styles.inset]}>
       <IconComponent color={colors.textMuted} size={16} />
-      <Text style={[type.label, styles.grow, { color: colors.textMuted }]}>{text}</Text>
+      <AppText variant="label" style={[styles.grow, { color: colors.textMuted }]}>{text}</AppText>
     </View>
   );
 }
@@ -175,7 +176,7 @@ export function IconCircle({ icon: IconComponent }: { icon: Icon }) {
 
 /** A status tag: On, Working, Not checked, Off, Not now, Android app only. */
 export function Pill({ pill, testID }: { pill: StatusPill; testID?: string }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const look =
     pill.tone === 'success'
       ? { bg: tint(colors.success, tintAlpha.successTag), fg: colors.successInk }
@@ -184,9 +185,9 @@ export function Pill({ pill, testID }: { pill: StatusPill; testID?: string }) {
         : { bg: colors.cardAlt, fg: colors.textMuted };
   return (
     <View style={[styles.pill, { backgroundColor: look.bg, borderRadius: radii.pill }]} testID={testID}>
-      <Text style={[type.micro, { color: look.fg }]} numberOfLines={1}>
+      <AppText variant="micro" style={{ color: look.fg }} numberOfLines={1}>
         {pill.text}
-      </Text>
+      </AppText>
     </View>
   );
 }

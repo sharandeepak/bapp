@@ -1,7 +1,8 @@
 // Onboarding step 7, design `onb-7`: bank SMS as a backup (SPEC.md F1 step 7, section 10). Allow
 // opens the Android SMS dialog and turns "Read bank SMS" on; "Allowed" crossfades in.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { permissionCardView } from '@/hooks/use-camera-permission';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
@@ -12,7 +13,7 @@ import { OnboardingFrame } from './frame';
 import { AllowBlock, Card, CheckLine, goToStep, WarningNote } from './parts';
 
 export function OnboardingSms() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('sms');
   const sms = useSmsPermission();
@@ -40,10 +41,10 @@ export function OnboardingSms() {
     >
       <Card testID="sms-card">
         <View style={[styles.sample, { backgroundColor: colors.cardAlt }]} accessibilityLabel="Example bank SMS: Rs 120 debited via UPI to sharmatea@ybl">
-          <Text style={[type.label, { fontFamily: fontFamily.medium, color: colors.text }]}>AX-BANK</Text>
-          <Text style={[type.label, { color: colors.textMuted }]}>
-            <Text style={bold}>Rs 120</Text> debited from A/c XX1234 via UPI to <Text style={bold}>sharmatea@ybl</Text>. Ref <Text style={bold}>602412015547</Text>.
-          </Text>
+          <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.text }}>AX-BANK</AppText>
+          <AppText variant="label" style={{ color: colors.textMuted }}>
+            <AppText variant="label" style={bold}>Rs 120</AppText> debited from A/c XX1234 via UPI to <AppText variant="label" style={bold}>sharmatea@ybl</AppText>. Ref <AppText variant="label" style={bold}>602412015547</AppText>.
+          </AppText>
         </View>
         <AllowBlock
           view={view}

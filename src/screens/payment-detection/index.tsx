@@ -1,10 +1,11 @@
 // Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
 // bapp's notification reader.
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { SecondaryPill, TextLink } from '@/components/button';
 import { ErrorState, LoadingState } from '@/components/states';
 import { Toggle } from '@/components/toggle';
@@ -15,13 +16,15 @@ import { useSmsSetting } from '@/hooks/use-settings';
 import { useTheme } from '@/theme';
 
 import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
+import { useContentColumn } from '../settings/column';
 import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
 
 export function PaymentDetection() {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const column = useContentColumn();
   const detection = usePaymentDetection();
   const sms = useSmsSetting();
   const { state, check } = detection;
@@ -40,7 +43,7 @@ export function PaymentDetection() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="payment-detection-screen">
       <SubScreenHeader title="Payment detection" />
-      <ScrollView contentContainerStyle={{ padding: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.sectionGap }}>
+      <ScrollView contentContainerStyle={[column, { paddingTop: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.sectionGap }]}>
         {state.status === 'loading' ? (
           <LoadingState rows={4} />
         ) : state.status === 'error' ? (
@@ -53,9 +56,9 @@ export function PaymentDetection() {
               </WarningNote>
             ) : null}
             {detection.openerState.status === 'error' ? (
-              <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+              <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
                 {"Couldn't open Android settings. Open them yourself from the Settings app."}
-              </Text>
+              </AppText>
             ) : null}
 
             <Section title="Sources">
@@ -100,9 +103,9 @@ export function PaymentDetection() {
 
             <Section title="UPI apps">
               {apps.length === 0 ? (
-                <Text style={[type.body, styles.empty, { color: muted }]} testID="detection-apps-empty">
+                <AppText variant="body" style={[styles.empty, { color: muted }]} testID="detection-apps-empty">
                   No UPI apps picked. Pick them in Settings, UPI apps.
-                </Text>
+                </AppText>
               ) : (
                 apps.map((app, i) => <AppRow key={app.id} app={app} last={i === apps.length - 1} onOpen={() => void check.open(app.id)} />)
               )}
@@ -129,7 +132,7 @@ export function PaymentDetection() {
  * so the parser can be tuned to real wording. Turning it off clears them. Share sends them as a file.
  */
 function SamplesSection() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const samples = useNotificationSamples();
   const muted = colors.textMuted;
   const count = samples.samples.status === 'ready' ? samples.samples.data.length : 0;
@@ -165,25 +168,25 @@ function SamplesSection() {
         />
       ) : null}
       {failure ? (
-        <Text style={[type.label, styles.empty, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+        <AppText variant="label" style={[styles.empty, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
           {failure}
-        </Text>
+        </AppText>
       ) : null}
     </Section>
   );
 }
 
 function AppRow({ app, last, onOpen }: { app: AppRowView; last: boolean; onOpen: () => void }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const fadeIn = useCrossfadeIn();
   return (
     <View style={[styles.row, rowDivider(last, colors.hairline)]} testID={`detection-app-${app.id}`}>
       <UpiAppLogo app={app} size={40} />
       <View style={styles.labels}>
-        <Text style={[type.body, { color: colors.text }]}>{app.name}</Text>
+        <AppText variant="body" style={{ color: colors.text }}>{app.name}</AppText>
         {/* The status crossfades after an answer in the "Is it on?" sheet (design `onb-6-sheet`). */}
         <Animated.View key={app.line} entering={fadeIn}>
-          <Text style={[type.label, { color: app.lineTone === 'warning' ? colors.warningInk : colors.textMuted }]}>{app.line}</Text>
+          <AppText variant="label" style={{ color: app.lineTone === 'warning' ? colors.warningInk : colors.textMuted }}>{app.line}</AppText>
         </Animated.View>
       </View>
       {app.state === 'working' ? <Pill pill={app.pill} /> : null}

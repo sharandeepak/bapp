@@ -8,10 +8,11 @@
 import { CameraView } from 'expo-camera';
 import { router, useNavigation } from 'expo-router';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Linking, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
+import { Linking, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill } from '@/components/button';
 import { fixedWhite } from '@/components/format';
 import { CheckIcon, CloseIcon } from '@/components/icons';
@@ -19,14 +20,15 @@ import { CirclePressable, PressScale } from '@/components/press-scale';
 import { TextPillInput } from '@/components/text-pill-input';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useScan, useScanCamera } from '@/hooks/use-scan';
-import { fontFamily, motion, tint, useTheme } from '@/theme';
+import { fontFamily, motion, tint, useLayout, useTheme } from '@/theme';
 
 import { ArrowRightIcon, CameraIcon, ImageIcon, SwitchCameraIcon, TorchIcon } from './icons';
 import { useKeyboardLift } from './keyboard-lift';
 
-const VIEWFINDER = 270;
-/** Detected: the corners close in by this much on each side, as the design's 50 px inset. */
-const SNAP_INSET = 50;
+/** Design side of the viewfinder. The live side is `useLayout().viewfinder`. */
+const DESIGN_VIEWFINDER = 270;
+/** Detected: the corners close in by this much on each side of the design square (50 px), scaled with the square. */
+const DESIGN_SNAP_INSET = 50;
 const CORNER = 46;
 const CORNER_WIDTH = 4;
 /** Time for the snap to land before Pay opens. */
@@ -35,10 +37,11 @@ const SNAP_MS = motion.duration.emphasis;
 const CLOSE_DRAG = 120;
 const GLASS = 0.16;
 /** Detected corners scale to the snapped square. */
-const SNAPPED = (VIEWFINDER - SNAP_INSET * 2) / VIEWFINDER;
+const SNAPPED = (DESIGN_VIEWFINDER - DESIGN_SNAP_INSET * 2) / DESIGN_VIEWFINDER;
 
 export function Scan() {
-  const { colors, type, spacing, radii } = useTheme();
+  const { colors, radii } = useTheme();
+  const { gutter } = useLayout();
   const insets = useSafeAreaInsets();
   const { state, permission, requestPermission, pickFromGallery, onScanned, submitLink, reset } = useScan();
   const [torch, setTorch] = useState(false);
@@ -130,13 +133,13 @@ export function Scan() {
           />
         ) : null}
 
-        <View style={[styles.header, { top: insets.top + 12, left: spacing.gutter, right: spacing.gutter }]}>
+        <View style={[styles.header, { top: insets.top + 12, left: gutter, right: gutter }]}>
           <GlassButton label="Close" onPress={closeScan} background={glass}>
             <CloseIcon color={white} size={22} />
           </GlassButton>
-          <Text accessibilityRole="header" style={[type.screenTitle, { color: white }]}>
+          <AppText variant="screenTitle" accessibilityRole="header" style={[styles.headerTitle, { color: white }]} numberOfLines={1}>
             Scan & pay
-          </Text>
+          </AppText>
           {cameraOn && backCamera ? (
             <GlassButton label={torch ? 'Turn torch off' : 'Turn torch on'} selected={torch} onPress={() => setTorch((on) => !on)} background={torch ? white : glass}>
               <TorchIcon color={torch ? colors.summary : white} size={22} />
@@ -147,14 +150,16 @@ export function Scan() {
         </View>
 
         {cameraOff ? (
-          <View testID="scan-camera-off" style={[styles.deniedCard, { top: insets.top + 112, left: spacing.gutter, right: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.hero }]}>
+          <View testID="scan-camera-off" style={[styles.deniedCard, { top: insets.top + 112, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.hero }]}>
             <View style={[styles.deniedIcon, { backgroundColor: colors.cardAlt }]}>
               <CameraIcon color={colors.text} size={24} />
             </View>
-            <Text style={[type.cardTitle, { color: colors.text }]}>Camera is off</Text>
-            <Text style={[type.body, styles.centre, { color: colors.textMuted }]}>
+            <AppText variant="cardTitle" style={{ color: colors.text }}>
+              Camera is off
+            </AppText>
+            <AppText variant="body" style={[styles.centre, { color: colors.textMuted }]}>
               Wallets needs the camera to scan shop QR codes. You can still pick a QR from your gallery.
-            </Text>
+            </AppText>
             <PrimaryPill label="Allow camera" onPress={allowCamera} style={styles.allow} testID="scan-allow-camera" />
           </View>
         ) : (
@@ -166,18 +171,20 @@ export function Scan() {
                   <View style={[styles.detectedIcon, { backgroundColor: colors.success }]}>
                     <CheckIcon color={white} size={18} />
                   </View>
-                  <Text style={[type.label, { fontFamily: fontFamily.medium, color: white }]} numberOfLines={1}>
+                  <AppText variant="label" style={[styles.detectedLabel, { color: white }]} numberOfLines={1}>
                     {state.qr.payeeName ? `${state.qr.payeeName} · ${state.qr.payeeUpiId}` : state.qr.payeeUpiId}
-                  </Text>
+                  </AppText>
                 </View>
               ) : cameraOn ? (
-                <Text style={[type.body, styles.centre, { color: tint(white, 0.85) }]}>Point at the shop&apos;s UPI QR</Text>
+                <AppText variant="body" style={[styles.centre, { color: tint(white, 0.85) }]}>
+                  Point at the shop&apos;s UPI QR
+                </AppText>
               ) : null}
             </View>
           </View>
         )}
 
-        <Animated.View style={[styles.bottomArea, { bottom: bottomOffset, left: spacing.gutter, right: spacing.gutter }, lift]}>
+        <Animated.View style={[styles.bottomArea, { bottom: bottomOffset, left: gutter, right: gutter }, lift]}>
           {cameraOn && camera.facing !== null ? (
             <View style={styles.switchRow}>
               <GlassButton label={backCamera ? 'Use front camera' : 'Use back camera'} onPress={switchCamera} background={glass} testID="scan-switch-camera">
@@ -229,7 +236,7 @@ function GlassButton({ label, onPress, background, selected, testID, children }:
 
 /** "Pick from gallery": a 52 pill on cardAlt with a leading icon. */
 function SourcePill({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
@@ -239,9 +246,9 @@ function SourcePill({ label, onPress, testID }: { label: string; onPress: () => 
       style={[styles.source, { backgroundColor: colors.cardAlt, borderRadius: radii.pill }]}
     >
       <ImageIcon color={colors.text} size={18} />
-      <Text style={[type.label, styles.sourceLabel, { fontFamily: fontFamily.medium, color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+      <AppText variant="label" style={[styles.sourceLabel, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
         {label}
-      </Text>
+      </AppText>
     </PressScale>
   );
 }
@@ -253,6 +260,7 @@ function SourcePill({ label, onPress, testID }: { label: string; onPress: () => 
  */
 function Viewfinder({ detected }: { detected: boolean }) {
   const { colors, reduceMotion } = useTheme();
+  const { viewfinder } = useLayout();
   const breathe = useSharedValue(1);
   const snap = useSharedValue(0);
 
@@ -275,7 +283,7 @@ function Viewfinder({ detected }: { detected: boolean }) {
   const color = detected ? colors.success : fixedWhite(colors);
 
   return (
-    <View style={styles.finder} accessible accessibilityLabel={detected ? 'UPI QR found' : 'Viewfinder'}>
+    <View style={{ width: viewfinder, height: viewfinder }} accessible accessibilityLabel={detected ? 'UPI QR found' : 'Viewfinder'}>
       <Animated.View style={[StyleSheet.absoluteFill, style]}>
         <View style={[styles.corner, styles.tl, { borderColor: color }]} />
         <View style={[styles.corner, styles.tr, { borderColor: color }]} />
@@ -324,16 +332,17 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   centre: { textAlign: 'center' },
   header: { position: 'absolute', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerTitle: { flexShrink: 1, textAlign: 'center' },
   headerSpacer: { width: 48, height: 48 },
   glass: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   finderArea: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 28 },
-  finder: { width: VIEWFINDER, height: VIEWFINDER },
   corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: 'transparent' },
   tl: { top: 0, left: 0, borderTopWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderTopLeftRadius: 28 },
   tr: { top: 0, right: 0, borderTopWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderTopRightRadius: 28 },
   bl: { bottom: 0, left: 0, borderBottomWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderBottomLeftRadius: 28 },
   br: { bottom: 0, right: 0, borderBottomWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderBottomRightRadius: 28 },
   hint: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 20 },
+  detectedLabel: { flexShrink: 1, fontFamily: fontFamily.medium },
   detected: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingLeft: 8, paddingRight: 18, maxWidth: '100%' },
   detectedIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   deniedCard: { position: 'absolute', alignItems: 'center', gap: 8, paddingTop: 28, paddingHorizontal: 24, paddingBottom: 24 },
@@ -346,6 +355,6 @@ const styles = StyleSheet.create({
   bottom: { padding: 12, gap: 12 },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   submit: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  source: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6 },
-  sourceLabel: { flexShrink: 1 },
+  source: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6 },
+  sourceLabel: { flexShrink: 1, fontFamily: fontFamily.medium },
 });

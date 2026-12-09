@@ -2,10 +2,11 @@
 // no pending payment matched. "Assign to wallet" opens a wallet picker and adds a confirmed
 // debit; "Ignore" drops the card.
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { Notch } from '@/components/shapes';
@@ -16,7 +17,7 @@ import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useReview } from '@/hooks/use-review';
 import { useWalletList } from '@/hooks/use-wallets';
-import { motion, navClearance, useTheme } from '@/theme';
+import { motion, navClearance, useLayout, useTheme } from '@/theme';
 import type { BankSms } from '@/types/payments';
 
 import { MessageIcon } from '../scan/icons';
@@ -25,7 +26,8 @@ import { payeeLabel, timeLabel } from './labels';
 const ICON_CIRCLE = 44;
 
 export function Review() {
-  const { colors, type, spacing, reduceMotion } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const { state, assign, ignore, retry } = useReview();
@@ -78,20 +80,20 @@ export function Review() {
 
   return (
     <View testID="review-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <View style={[styles.header, { marginTop: insets.top + 12 }]}>
-        <Text accessibilityRole="header" style={[type.screenTitle, { color: colors.text }]}>
+      <View style={[styles.header, { marginTop: insets.top + 12, paddingHorizontal: gutter }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Review
-        </Text>
+        </AppText>
       </View>
 
       {state.status === 'loading' ? <LoadingState rows={2} testID="review-loading" /> : null}
       {state.status === 'error' ? (
-        <View style={{ padding: spacing.gutter }}>
+        <View style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, padding: gutter }]}>
           <ErrorState title="Couldn't load To review" line={state.error.message} onRetry={retry} testID="review-error" />
         </View>
       ) : null}
       {state.status === 'ready' && state.items.length === 0 ? (
-        <Animated.View entering={FadeIn.duration(fade)} style={[styles.empty, { paddingBottom: navClearance }]}>
+        <Animated.View entering={FadeIn.duration(fade)} style={[styles.empty, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: navClearance }]}>
           <EmptyState bare title="Nothing to review" line="Bank debits we can't match to a payment will show up here." testID="review-empty" />
         </Animated.View>
       ) : null}
@@ -100,9 +102,11 @@ export function Review() {
           data={state.items}
           itemLayoutAnimation={closeGap}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={[styles.list, { paddingHorizontal: spacing.gutter, paddingBottom: navClearance + insets.bottom }]}
+          contentContainerStyle={[styles.list, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: navClearance + insets.bottom }]}
           ListHeaderComponent={
-            <Text style={[type.body, styles.intro, { color: colors.textMuted }]}>Bank debits we couldn&apos;t match to a payment.</Text>
+            <AppText variant="body" style={[styles.intro, { color: colors.textMuted }]}>
+              Bank debits we couldn&apos;t match to a payment.
+            </AppText>
           }
           renderItem={({ item, index }) => (
             <ReviewCard
@@ -150,7 +154,7 @@ export function Review() {
 type CardProps = { sms: BankSms; notch: boolean; enterDelay: number; busy: boolean; onAssign: () => void; onIgnore: () => void };
 
 function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardProps) {
-  const { colors, type, radii, spacing, reduceMotion } = useTheme();
+  const { colors, radii, spacing, reduceMotion } = useTheme();
   // Rows fade and rise 8 pt, staggered 30 ms (SPEC.md section 9). Reduce Motion fades only.
   const opacity = useSharedValue(0);
   const rise = useSharedValue(reduceMotion ? 0 : motion.list.rise);
@@ -178,12 +182,16 @@ function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardPr
           <MessageIcon color={colors.text} size={22} />
         </View>
         <View style={styles.text}>
-          <Text style={[type.body, { color: colors.text }]} numberOfLines={1}>
+          <AppText variant="body" style={{ color: colors.text }} numberOfLines={1}>
             {payee}
-          </Text>
-          <Text style={[type.label, { color: colors.textMuted }]}>{meta}</Text>
+          </AppText>
+          <AppText variant="label" style={{ color: colors.textMuted }}>
+            {meta}
+          </AppText>
         </View>
-        <Text style={[type.amount, { color: colors.text }]}>{amount}</Text>
+        <AppText variant="amount" style={{ color: colors.text }}>
+          {amount}
+        </AppText>
       </View>
       <View style={styles.actions}>
         <PrimaryPill label="Assign to wallet" onPress={onAssign} disabled={busy} style={styles.grow} testID={`review-assign-${sms.id}`} />
@@ -195,8 +203,10 @@ function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardPr
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: { height: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  empty: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
+  header: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
+  empty: { flex: 1, justifyContent: 'center' },
   list: { gap: 12, paddingTop: 12 },
   intro: { paddingHorizontal: 4 },
   card: { position: 'relative', gap: 16 },

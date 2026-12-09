@@ -6,11 +6,12 @@
 // - vivid: solid accent, text in the accent's on-colour, white 30% circles.
 // - plain: the card surface, accent only in the bar.
 import { useId } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { CountChip } from '@/components/chips';
 import { AmountText } from '@/components/amount-text';
+import { AppText } from '@/components/app-text';
 import { displayINR, fixedWhite } from '@/components/format';
 import { PressScale } from '@/components/press-scale';
 import { ProgressBar } from '@/components/progress-bar';
@@ -18,7 +19,7 @@ import { Notch } from '@/components/shapes';
 import { StatusTag } from '@/components/status-tag';
 import type { Paise } from '@/types/ledger';
 import type { TileStyle } from '@/types/settings';
-import { type ThemeColors, tint, tintAlpha, useTheme, type WalletAccent } from '@/theme';
+import { size, type ThemeColors, tint, tintAlpha, useTheme, type WalletAccent } from '@/theme';
 
 /** From the hook: under 25% left is `low`, below zero is `overspent`, "Other" is `noLimit`. */
 export type WalletTileStatus = 'normal' | 'low' | 'overspent' | 'noLimit';
@@ -79,7 +80,7 @@ function tileLook(tileStyle: TileStyle, accent: WalletAccent, overspent: boolean
 }
 
 export function WalletTile({ emoji, name, accent, countLabel, amount, progress, status, tileStyle, notch, onPress, testID }: Props) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const overspent = status === 'overspent';
   const noLimit = status === 'noLimit';
   const look = tileLook(tileStyle, accent, overspent, colors);
@@ -100,15 +101,18 @@ export function WalletTile({ emoji, name, accent, countLabel, amount, progress, 
       {notch ? <Notch /> : null}
       <View style={styles.top}>
         <View style={[styles.circle, { backgroundColor: look.circle }]}>
-          <Text style={styles.emoji}>{emoji}</Text>
+          {/* The circle keeps its size at any font scale, so the emoji does too. */}
+          <AppText variant="body" style={size.emoji.md} maxFontSizeMultiplier={1}>
+            {emoji}
+          </AppText>
         </View>
         <CountChip label={countLabel} backgroundColor={look.chip} color={look.fg} />
       </View>
-      <Text style={[type.label, styles.name, { color: look.muted }]} numberOfLines={1}>
+      <AppText variant="label" style={[styles.name, { color: look.muted }]} numberOfLines={1}>
         {name}
-      </Text>
+      </AppText>
       <View style={styles.amountRow}>
-        <AmountText amount={amount} style={[type.amount, { color: look.amount }]} />
+        <AmountText amount={amount} variant="amount" style={[styles.amount, { color: look.amount }]} />
         {status === 'low' || overspent ? (
           <StatusTag
             kind={overspent ? 'overspent' : 'low'}
@@ -117,10 +121,16 @@ export function WalletTile({ emoji, name, accent, countLabel, amount, progress, 
             color={tileStyle === 'vivid' ? look.fg : undefined}
           />
         ) : null}
-        {noLimit ? <Text style={[type.label, { color: look.muted }]}>spent</Text> : null}
+        {noLimit ? (
+          <AppText variant="label" style={{ color: look.muted }}>
+            spent
+          </AppText>
+        ) : null}
       </View>
       {noLimit ? (
-        <Text style={[type.micro, styles.noLimit, { color: look.muted }]}>No monthly limit</Text>
+        <AppText variant="micro" style={[styles.noLimit, { color: look.muted }]}>
+          No monthly limit
+        </AppText>
       ) : (
         <ProgressBar progress={overspent ? 0 : progress} fillColor={look.fill} trackColor={look.track} style={styles.bar} />
       )}
@@ -152,9 +162,9 @@ const styles = StyleSheet.create({
   tile: { padding: 16, position: 'relative' },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   circle: { width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2, alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 20, lineHeight: 24 },
   name: { marginTop: 18 },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, minHeight: 22 },
+  amount: { flexShrink: 1 },
   bar: { marginTop: 12 },
   noLimit: { marginTop: 8 },
 });

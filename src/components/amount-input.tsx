@@ -2,11 +2,13 @@
 // Editing shows a blinking caret. Empty shows a muted "₹0", or just "₹" and the caret while
 // focused. Error adds a danger-ink line, and locked (amount set by the shop's QR) shows a lock
 // circle and a note. A transparent TextInput on top takes the typing and focus, so the system
-// keyboard and paste still work.
+// keyboard and paste still work. The digits stay on one line and shrink to fit, down to 70%.
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
+import { DISPLAY_MIN_SCALE } from '@/components/amount-text';
+import { AppText } from '@/components/app-text';
 import { typedAmountLabel, displayINR } from '@/components/format';
 import { LockIcon } from '@/components/icons';
 import type { Paise } from '@/types/ledger';
@@ -39,18 +41,22 @@ const RUPEE = '₹';
 const LOCK_CIRCLE = 32;
 
 export function AmountInput(props: Props) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
 
   if (props.locked) {
     return (
       <View testID={props.testID} accessible accessibilityLabel={`${props.accessibilityLabel}, ${displayINR(props.amount)}, ${props.note}`}>
         <View style={styles.row}>
-          <Text style={[type.display, { color: colors.text }]}>{displayINR(props.amount)}</Text>
+          <AppText variant="display" style={[styles.digits, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={DISPLAY_MIN_SCALE}>
+            {displayINR(props.amount)}
+          </AppText>
           <View style={[styles.lock, { backgroundColor: colors.cardAlt }]}>
             <LockIcon color={colors.textMuted} size={16} />
           </View>
         </View>
-        <Text style={[type.label, { color: colors.textMuted }]}>{props.note}</Text>
+        <AppText variant="label" style={{ color: colors.textMuted }}>
+          {props.note}
+        </AppText>
       </View>
     );
   }
@@ -59,7 +65,7 @@ export function AmountInput(props: Props) {
 }
 
 function EditableAmount({ text, onChangeText, error, autoFocus, accessibilityLabel, testID }: EditingProps & { accessibilityLabel: string; testID?: string }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const empty = text === '';
 
@@ -67,9 +73,15 @@ function EditableAmount({ text, onChangeText, error, autoFocus, accessibilityLab
     <View>
       <View style={styles.row}>
         {/* Empty and focused shows "₹" then the caret, so the first digit lands where the caret is. */}
-        <Text style={[type.display, { color: empty ? colors.textMuted : colors.text }]} numberOfLines={1}>
+        <AppText
+          variant="display"
+          style={[styles.digits, { color: empty ? colors.textMuted : colors.text }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={DISPLAY_MIN_SCALE}
+        >
           {empty && focused ? RUPEE : typedAmountLabel(text)}
-        </Text>
+        </AppText>
         {focused ? <Caret /> : null}
         <TextInput
           value={text}
@@ -87,7 +99,11 @@ function EditableAmount({ text, onChangeText, error, autoFocus, accessibilityLab
           style={[StyleSheet.absoluteFill, styles.input]}
         />
       </View>
-      {error ? <Text style={[type.label, { color: colors.dangerInk }]}>{error}</Text> : null}
+      {error ? (
+        <AppText variant="label" style={{ color: colors.dangerInk }}>
+          {error}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -113,6 +129,8 @@ function Caret() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  // Lets the digits shrink inside the row instead of pushing the caret or lock off screen.
+  digits: { flexShrink: 1 },
   lock: { width: LOCK_CIRCLE, height: LOCK_CIRCLE, borderRadius: LOCK_CIRCLE / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 10 },
   caret: { width: 2, height: 36, borderRadius: 2, marginLeft: 4 },
   // Transparent text and no outline: the display digits above are what the person sees.

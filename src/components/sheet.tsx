@@ -6,11 +6,12 @@
 import { BottomSheet, Host, RNHostView, type SnapPoint } from '@expo/ui';
 import { BlurView } from 'expo-blur';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { motion, useTheme } from '@/theme';
+import { AppText } from '@/components/app-text';
+import { motion, useLayout, useTheme } from '@/theme';
 
 type Props = {
   isPresented: boolean;
@@ -37,7 +38,8 @@ const ANDROID_SHEET_MAX_W = 640;
 const MATCH_CONTENTS = Platform.OS === 'web' ? { vertical: true } : true;
 
 export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, children, testID }: Props) {
-  const { colors, type, spacing, scheme } = useTheme();
+  const { colors, scheme } = useTheme();
+  const { gutter } = useLayout();
   const { width } = useWindowDimensions();
   const hostedWidth = Platform.OS === 'web' ? undefined : Platform.OS === 'android' ? Math.min(width, ANDROID_SHEET_MAX_W) : width;
   return (
@@ -59,14 +61,18 @@ export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, chi
               render only through RNHostView; without it the sheet opens empty. matchContents sizes
               the native sheet to this view, which takes the window width explicitly. */}
           <RNHostView matchContents={MATCH_CONTENTS}>
-            <View style={[styles.content, { width: hostedWidth, paddingHorizontal: spacing.gutter }]}>
+            <View style={[styles.content, { width: hostedWidth, paddingHorizontal: gutter }]}>
               <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.handle, { backgroundColor: colors.hairline }]} />
               {title ? (
                 <View style={styles.titles}>
-                  <Text accessibilityRole="header" style={[type.screenTitle, { color: colors.text }]}>
+                  <AppText variant="screenTitle" accessibilityRole="header" style={{ color: colors.text }}>
                     {title}
-                  </Text>
-                  {subtitle ? <Text style={[type.label, { color: colors.textMuted }]}>{subtitle}</Text> : null}
+                  </AppText>
+                  {subtitle ? (
+                    <AppText variant="label" style={{ color: colors.textMuted }}>
+                      {subtitle}
+                    </AppText>
+                  ) : null}
                 </View>
               ) : null}
               {children}

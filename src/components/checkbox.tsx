@@ -2,9 +2,10 @@
 // check that fades in over 120 ms; unchecked is a muted 1.5 border. The whole row,
 // label included, is the 44 touch target.
 // Custom-built: @expo/ui Checkbox renders the platform's own box, not this ink square.
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { CheckIcon } from '@/components/icons';
 import { motion, useTheme } from '@/theme';
 
@@ -24,7 +25,7 @@ type Props = {
 const CHECK_IN = FadeIn.duration(motion.duration.micro);
 
 export function Checkbox({ checked, onChange, label, accessibilityLabel, disabled, boxSize = 20, testID }: Props) {
-  const { colors, type, size, radii, reduceMotion } = useTheme();
+  const { colors, size, radii, reduceMotion } = useTheme();
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -38,7 +39,11 @@ export function Checkbox({ checked, onChange, label, accessibilityLabel, disable
       style={[styles.row, { minHeight: label ? size.minTouch : boxSize, opacity: disabled ? 0.4 : 1 }]}
     >
       <CheckboxBox checked={checked} boxSize={boxSize} animate={!reduceMotion} radius={boxSize > 20 ? radii.checkbox + 1 : radii.checkbox} />
-      {label ? <Text style={[type.label, styles.label, { color: colors.text }]}>{label}</Text> : null}
+      {label ? (
+        <AppText variant="label" style={[styles.label, { color: colors.text }]}>
+          {label}
+        </AppText>
+      ) : null}
     </Pressable>
   );
 }

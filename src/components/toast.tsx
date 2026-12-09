@@ -2,14 +2,15 @@
 // check or an error alert in a 32 circle, and leaves after 2.5 s. Reduce Motion swaps the
 // slide for the 160 ms fade. Render it as the last child of the screen root.
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { fixedWhite } from '@/components/format';
 import { AlertIcon, CheckIcon } from '@/components/icons';
-import { fontFamily, motion, useTheme } from '@/theme';
+import { fontFamily, motion, useLayout, useTheme } from '@/theme';
 
 export type ToastMessage = {
   /** A new id shows a new toast, even with the same text. */
@@ -33,7 +34,7 @@ const HIDDEN_Y = -80;
 
 export function Toast({ toast, onHide, testID }: Props) {
   const { top } = useSafeAreaInsets();
-  const { spacing } = useTheme();
+  const { gutter } = useLayout();
   // The pill stays mounted while it slides out after `toast` turns null.
   const [current, setCurrent] = useState<ToastMessage | null>(toast);
   const [leaving, setLeaving] = useState(false);
@@ -45,7 +46,7 @@ export function Toast({ toast, onHide, testID }: Props) {
   }
 
   return (
-    <View pointerEvents="box-none" style={[styles.layer, { top: top + TOP_GAP, left: spacing.gutter, right: spacing.gutter }]}>
+    <View pointerEvents="box-none" style={[styles.layer, { top: top + TOP_GAP, left: gutter, right: gutter }]}>
       {current ? (
         <ToastPill
           key={current.id}
@@ -66,7 +67,7 @@ export function Toast({ toast, onHide, testID }: Props) {
 type PillProps = { toast: ToastMessage; leaving: boolean; onHide: () => void; onExited: () => void; testID?: string };
 
 function ToastPill({ toast, leaving, onHide, onExited, testID }: PillProps) {
-  const { colors, type, radii, shadows, reduceMotion } = useTheme();
+  const { colors, radii, shadows, reduceMotion } = useTheme();
   const y = useSharedValue(reduceMotion ? 0 : HIDDEN_Y);
   const opacity = useSharedValue(reduceMotion ? 0 : 1);
 
@@ -114,7 +115,9 @@ function ToastPill({ toast, leaving, onHide, onExited, testID }: PillProps) {
       <View style={[styles.icon, { backgroundColor: success ? colors.success : colors.danger }]}>
         {success ? <CheckIcon color={fixedWhite(colors)} size={18} /> : <AlertIcon color={fixedWhite(colors)} size={18} />}
       </View>
-      <Text style={[type.label, styles.text, { color: colors.onInk }]}>{toast.text}</Text>
+      <AppText variant="label" style={[styles.text, { color: colors.onInk }]}>
+        {toast.text}
+      </AppText>
     </Animated.View>
   );
 }

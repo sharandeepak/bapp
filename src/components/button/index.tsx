@@ -3,9 +3,10 @@
 // and the 48 circle icon button. Built from Pressable and Reanimated: @expo/ui Button
 // cannot hold the leading logo circle, trailing chevron or the press scale this design needs.
 import type { ReactNode } from 'react';
-import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { ChevronDownIcon, type IconProps } from '@/components/icons';
 import { CirclePressable, PressScale, usePressScale } from '@/components/press-scale';
 import { tint, useTheme } from '@/theme';
@@ -37,7 +38,7 @@ type PrimaryPillProps = {
 };
 
 export function PrimaryPill({ label, onPress, disabled, leading, trailing, accessibilityLabel, testID, style }: PrimaryPillProps) {
-  const { colors, type, size, radii } = useTheme();
+  const { colors, size, radii } = useTheme();
   const { pressed, animatedStyle } = usePressScale();
   const hasSides = leading !== undefined || trailing !== undefined;
   const spacer = <View style={{ width: LEADING_CIRCLE }} />;
@@ -77,9 +78,9 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         ) : hasSides ? (
           spacer
         ) : null}
-        <Text style={[type.primaryPill, styles.grow, styles.centre, { color: colors.onInk }]} numberOfLines={1}>
+        <AppText variant="primaryPill" style={[styles.grow, styles.centre, { color: colors.onInk }]} numberOfLines={1}>
           {label}
-        </Text>
+        </AppText>
         {hasSides && !trailing ? spacer : null}
       </Pressable>
       {trailing ? (
@@ -110,7 +111,7 @@ type ActionPillProps = {
 
 /** The 52 pill with a leading 36 circle that sits in a card's cut-out corner. */
 export function ActionPill({ label, icon: IconComponent, onPress, tone, testID }: ActionPillProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const bg = tone === 'summary' ? colors.summaryPill : colors.ink;
   const fg = tone === 'summary' ? colors.summaryPillText : colors.onInk;
   const circleBg = tone === 'summary' ? colors.summary : colors.onInk;
@@ -127,9 +128,9 @@ export function ActionPill({ label, icon: IconComponent, onPress, tone, testID }
       <View style={[styles.circle, { width: ACTION_CIRCLE, height: ACTION_CIRCLE, backgroundColor: circleBg }]}>
         <IconComponent color={circleFg} size={20} />
       </View>
-      <Text style={[type.primaryPill, { color: fg }]} numberOfLines={1}>
+      <AppText variant="primaryPill" style={[styles.shrink, { color: fg }]} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
     </PressScale>
   );
 }
@@ -146,7 +147,7 @@ type SecondaryPillProps = {
 };
 
 export function SecondaryPill({ label, onPress, surface = 'canvas', disabled, icon: IconComponent, accessibilityLabel, testID, style }: SecondaryPillProps) {
-  const { colors, type, size, radii } = useTheme();
+  const { colors, size, radii } = useTheme();
   const fg = disabled ? colors.textMuted : colors.text;
 
   return (
@@ -171,9 +172,9 @@ export function SecondaryPill({ label, onPress, surface = 'canvas', disabled, ic
       ]}
     >
       {IconComponent ? <IconComponent color={fg} size={18} /> : null}
-      <Text style={[type.secondaryPill, { color: fg }]} numberOfLines={1}>
+      <AppText variant="secondaryPill" style={{ color: fg }} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
     </PressScale>
   );
 }
@@ -188,7 +189,7 @@ type TextLinkProps = {
 };
 
 export function TextLink({ label, onPress, destructive, disabled, testID }: TextLinkProps) {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
@@ -199,7 +200,9 @@ export function TextLink({ label, onPress, destructive, disabled, testID }: Text
       testID={testID}
       style={[styles.link, { minHeight: size.minTouch, opacity: disabled ? DISABLED_SECONDARY : 1 }]}
     >
-      <Text style={[type.secondaryPill, { lineHeight: 22, color: destructive ? colors.dangerInk : colors.ink }]}>{label}</Text>
+      <AppText variant="secondaryPill" style={{ lineHeight: 22, color: destructive ? colors.dangerInk : colors.ink }}>
+        {label}
+      </AppText>
     </PressScale>
   );
 }
@@ -250,7 +253,9 @@ const styles = StyleSheet.create({
   centre: { textAlign: 'center' },
   fullHeight: { alignSelf: 'stretch' },
   circle: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  action: { height: 52, paddingLeft: 8, paddingRight: 22 },
+  // minHeight: the cut-out slot is 52, and a larger font grows the pill rather than clipping the label.
+  action: { minHeight: 52, paddingLeft: 8, paddingRight: 22 },
+  shrink: { flexShrink: 1 },
   secondary: { paddingHorizontal: 18, gap: 8 },
   selfStart: { alignSelf: 'flex-start' },
   link: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },

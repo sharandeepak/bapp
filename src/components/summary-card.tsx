@@ -2,17 +2,18 @@
 // month, total left, a segmented ring (one segment per limited wallet, sized by its monthly
 // amount, with round gaps), a legend, the reset date and a cut-out "Scan & pay" pill.
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
 import { AmountText } from '@/components/amount-text';
+import { AppText } from '@/components/app-text';
 import { ActionPill } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { ScanIcon } from '@/components/icons';
 import { CutOutSlot } from '@/components/shapes';
 import type { Paise } from '@/types/ledger';
-import { fontFamily, motion, tint, useTheme, type WalletAccent } from '@/theme';
+import { fontFamily, motion, tint, useLayout, useTheme, type WalletAccent } from '@/theme';
 
 export type SummarySegment = {
   id: string;
@@ -41,6 +42,7 @@ type Props = {
   testID?: string;
 };
 
+/** Design size of the ring. The SVG draws at this size and scales to `summaryRing` from `useLayout()`. */
 const RING = 104;
 const RADIUS = 44;
 const STROKE = 10;
@@ -52,7 +54,8 @@ const TRACK_OPACITY = 0.28;
 const LEGEND_RING_ALPHA = 0.3;
 
 export function SummaryCard({ monthLabel, totalLeft, totalMonthly, segments, resetLabel, actionLabel = 'Scan & pay', onActionPress, testID }: Props) {
-  const { colors, type, radii, spacing } = useTheme();
+  const { colors, radii, spacing } = useTheme();
+  const { summaryRing } = useLayout();
   const arcs = ringArcs(segments);
 
   return (
@@ -63,14 +66,18 @@ export function SummaryCard({ monthLabel, totalLeft, totalMonthly, segments, res
         { borderRadius: radii.hero, padding: spacing.cardPadding, backgroundColor: colors.summary, borderColor: colors.summaryLine },
       ]}
     >
-      <Text style={[type.label, { color: colors.summaryMuted }]}>{monthLabel}</Text>
-      <AmountText amount={totalLeft} accessibilityLabel={`Left in ${monthLabel}`} style={[type.display, styles.total, { color: colors.summaryText }]} />
-      <Text style={[type.label, { color: colors.summaryMuted }]}>{`left of ${displayINR(totalMonthly)}`}</Text>
+      <AppText variant="label" style={{ color: colors.summaryMuted }}>
+        {monthLabel}
+      </AppText>
+      <AmountText amount={totalLeft} accessibilityLabel={`Left in ${monthLabel}`} variant="display" style={[styles.total, { color: colors.summaryText }]} />
+      <AppText variant="label" style={{ color: colors.summaryMuted }}>
+        {`left of ${displayINR(totalMonthly)}`}
+      </AppText>
 
       <View style={styles.ringRow}>
         {/* Rotated a quarter turn so the first segment starts at 12 o'clock. */}
-        <View style={styles.ring}>
-          <Svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`}>
+        <View style={[styles.ring, { width: summaryRing, height: summaryRing }]}>
+          <Svg width={summaryRing} height={summaryRing} viewBox={`0 0 ${RING} ${RING}`}>
             {arcs.map(({ segment, start: from, length }) => (
               <RingSegment key={segment.id} color={colors.wallet[segment.accent]} start={from} length={length} progress={segment.progress} />
             ))}
@@ -87,17 +94,19 @@ export function SummaryCard({ monthLabel, totalLeft, totalMonthly, segments, res
               <View style={[styles.legendRing, { backgroundColor: tint(colors.wallet[segment.accent], LEGEND_RING_ALPHA) }]}>
                 <View style={[styles.legendDot, { backgroundColor: colors.wallet[segment.accent] }]} />
               </View>
-              <Text style={[type.label, styles.legendName, { color: colors.summaryText }]} numberOfLines={1}>
+              <AppText variant="label" style={[styles.legendName, { color: colors.summaryText }]} numberOfLines={1}>
                 {`${segment.emoji} ${segment.name}`}
-              </Text>
-              <AmountText amount={segment.left} style={[type.label, styles.legendAmount, { color: segment.isOverspent ? colors.danger : colors.summaryText }]} />
+              </AppText>
+              <AmountText amount={segment.left} variant="label" style={[styles.legendAmount, { color: segment.isOverspent ? colors.danger : colors.summaryText }]} />
             </View>
           ))}
         </View>
       </View>
 
       <View style={styles.resetRow}>
-        <Text style={[type.label, { color: colors.summaryMuted }]}>{resetLabel}</Text>
+        <AppText variant="label" style={{ color: colors.summaryMuted }}>
+          {resetLabel}
+        </AppText>
       </View>
 
       <CutOutSlot offset={1}>
@@ -162,7 +171,7 @@ function RingSegment({ color, start, length, progress }: { color: string; start:
 const styles = StyleSheet.create({
   card: { borderWidth: 1, position: 'relative' },
   total: { marginTop: 4 },
-  ring: { width: RING, height: RING, transform: [{ rotate: '-90deg' }] },
+  ring: { transform: [{ rotate: '-90deg' }] },
   ringRow: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 20 },
   legend: { flex: 1, minWidth: 0, gap: 8 },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -170,5 +179,5 @@ const styles = StyleSheet.create({
   legendDot: { width: 10, height: 10, borderRadius: 5 },
   legendName: { flex: 1, minWidth: 0, fontFamily: fontFamily.medium },
   legendAmount: { fontFamily: fontFamily.medium },
-  resetRow: { height: 52, marginTop: 12, justifyContent: 'center' },
+  resetRow: { minHeight: 52, marginTop: 12, justifyContent: 'center' },
 });

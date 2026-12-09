@@ -27,6 +27,8 @@ export const size = {
     sm: { fontSize: 16, lineHeight: 20 },
     md: { fontSize: 20, lineHeight: 24 },
     lg: { fontSize: 24, lineHeight: 30 },
+    /** The 80 emoji circle on the wallet form. */
+    xl: { fontSize: 36, lineHeight: 42 },
   },
   nav: {
     height: 64,

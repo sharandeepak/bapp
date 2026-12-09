@@ -3,9 +3,10 @@
 // Archive with a confirm (never for "Other").
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { WalletChip } from '@/components/chips';
 import { BackIcon, InfoIcon } from '@/components/icons';
@@ -18,7 +19,7 @@ import { TextPillInput } from '@/components/text-pill-input';
 import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
 import { useHaptics } from '@/hooks/use-haptics';
 import { CATEGORY_OPTIONS, useWalletForm } from '@/hooks/use-wallet-form';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 const EMOJIS = ['🍜', '☕', '🛒', '🎬', '🚕', '✈️', '🛍️', '💊', '🏠', '📚', '🎮', '🎁', '🐶', '💡', '🏋️', '🍺', '⛽', '👕', '💇', '🧾', '✨', '🎵', '🍕', '🚌'];
 
@@ -30,7 +31,8 @@ const UNUSED_OPTIONS = [
 type SubSheet = 'none' | 'emoji' | 'archive';
 
 export function EditWallet({ walletId }: { walletId?: string }) {
-  const { colors, type, spacing, size } = useTheme();
+  const { colors, spacing, size } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const form = useWalletForm(walletId);
@@ -71,16 +73,16 @@ export function EditWallet({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="edit-wallet-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: spacing.gutter, paddingTop: 8, paddingBottom: spacing.cardGap }}>
+      <StickyHeader scrolled={scroll.scrolled} style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
         <View style={styles.nav}>
           <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
-          <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
+          <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
             {title}
-          </Text>
+          </AppText>
           <View style={{ width: size.iconButton }} />
         </View>
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }}>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }]}>
         {form.state.status === 'loading' ? <LoadingState rows={3} /> : null}
         {form.state.status === 'error' ? <ErrorState title="Couldn't load this wallet" line={form.state.error.message} onRetry={form.retry} /> : null}
         {form.state.status === 'ready' ? (
@@ -109,7 +111,9 @@ export function EditWallet({ walletId }: { walletId?: string }) {
               </Field>
               {form.isSystem ? (
                 <Field label="Monthly amount">
-                  <Text style={[type.body, { color: colors.textMuted }]}>No monthly limit. Other catches anything unassigned.</Text>
+                  <AppText variant="body" style={{ color: colors.textMuted }}>
+                    No monthly limit. Other catches anything unassigned.
+                  </AppText>
                 </Field>
               ) : (
                 <Field label="Monthly amount">
@@ -162,13 +166,15 @@ export function EditWallet({ walletId }: { walletId?: string }) {
             {form.appliesFromLabel ? (
               <View style={styles.note} testID="applies-from">
                 <InfoIcon color={colors.textMuted} size={16} />
-                <Text style={[type.label, { color: colors.textMuted }]}>{form.appliesFromLabel}</Text>
+                <AppText variant="label" style={[styles.noteText, { color: colors.textMuted }]}>
+                  {form.appliesFromLabel}
+                </AppText>
               </View>
             ) : null}
             {form.saveError ? (
-              <Text accessibilityRole="alert" style={[type.label, { color: colors.dangerInk }]}>
+              <AppText variant="label" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
                 {form.saveError}
-              </Text>
+              </AppText>
             ) : null}
             <PrimaryPill label={form.isNew ? 'Create wallet' : 'Save wallet'} onPress={save} disabled={form.saving} testID="wallet-save" />
             {form.canArchive ? (
@@ -212,9 +218,9 @@ export function EditWallet({ walletId }: { walletId?: string }) {
         testID="archive-sheet"
       >
         {form.archiveError ? (
-          <Text accessibilityRole="alert" style={[type.label, { color: colors.dangerInk }]}>
+          <AppText variant="label" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
             {form.archiveError}
-          </Text>
+          </AppText>
         ) : null}
         <PrimaryPill label="Archive wallet" onPress={archive} disabled={form.archiving} testID="wallet-archive-confirm" />
         <View style={styles.centre}>
@@ -231,17 +237,19 @@ function FormCard({ children }: { children: ReactNode }) {
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   return (
     <View style={styles.field}>
-      <Text style={[type.label, { color: colors.textMuted }]}>{label}</Text>
+      <AppText variant="label" style={{ color: colors.textMuted }}>
+        {label}
+      </AppText>
       {children}
     </View>
   );
 }
 
 function EmojiChoice({ emoji, selected, onPress }: { emoji: string; selected: boolean; onPress: () => void }) {
-  const { colors } = useTheme();
+  const { colors, size } = useTheme();
   return (
     <CirclePressable
       accessibilityRole="button"
@@ -250,7 +258,9 @@ function EmojiChoice({ emoji, selected, onPress }: { emoji: string; selected: bo
       onPress={onPress}
       style={[styles.emojiChoice, { backgroundColor: selected ? colors.ink : colors.cardAlt }]}
     >
-      <Text style={styles.emoji}>{emoji}</Text>
+      <AppText variant="micro" style={size.emoji.lg}>
+        {emoji}
+      </AppText>
     </CirclePressable>
   );
 }
@@ -258,13 +268,15 @@ function EmojiChoice({ emoji, selected, onPress }: { emoji: string; selected: bo
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
   title: { flex: 1, textAlign: 'center' },
   centre: { alignItems: 'center' },
   card: { gap: 18 },
   field: { gap: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
+  noteText: { flexShrink: 1 },
   emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
   emojiChoice: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 24, lineHeight: 30 },
 });

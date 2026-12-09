@@ -6,11 +6,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { scheduleOnRN } from 'react-native-worklets';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { FlatList, GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton } from '@/components/button';
 import { FilterChip } from '@/components/chips';
 import { DateRangeSheet } from '@/components/date-range-sheet';
@@ -25,7 +26,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useWalletDetail, type WalletHeaderView } from '@/hooks/use-wallet-detail';
 import { EntryListItem, ListFooter, toListItems } from '@/screens/activity/entry-list';
 import { PendingSlot } from '@/screens/home/pending-slot';
-import { motion, useTheme } from '@/theme';
+import { motion, useLayout, useTheme } from '@/theme';
 
 /** Drag past this, or flick faster than SWIPE_VELOCITY, to switch wallets. */
 const SWIPE_DISTANCE = 60;
@@ -34,7 +35,8 @@ const SWIPE_VELOCITY = 500;
 const DRAG_FOLLOW = 0.5;
 
 export function WalletDetail({ walletId }: { walletId: string }) {
-  const { colors, type, spacing, size } = useTheme();
+  const { colors, spacing, size } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const detail = useWalletDetail(walletId);
@@ -89,9 +91,9 @@ export function WalletDetail({ walletId }: { walletId: string }) {
           <View style={styles.filterRow}>
             <FilterChip label={filter.rangeLabel} accessibilityLabel={`Date range, ${filter.rangeLabel}`} onPress={filter.openSheet} testID="detail-range" />
             {entries.status === 'ready' ? (
-              <Text style={[type.label, styles.summary, { color: colors.textMuted }]} numberOfLines={1} testID="detail-summary">
+              <AppText variant="label" style={[styles.summary, { color: colors.textMuted }]} numberOfLines={1} testID="detail-summary">
                 {entries.summary}
-              </Text>
+              </AppText>
             ) : null}
           </View>
         </>
@@ -114,11 +116,11 @@ export function WalletDetail({ walletId }: { walletId: string }) {
 
   return (
     <GestureHandlerRootView testID="wallet-detail-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={[styles.nav, { paddingHorizontal: spacing.gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[styles.nav, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
         <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
-        <Text accessibilityRole="header" numberOfLines={1} style={[type.screenTitle, styles.title, { color: colors.text }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: colors.text }]}>
           {title}
-        </Text>
+        </AppText>
         {header.status === 'ready' ? (
           <IconButton
             icon={PencilIcon}
@@ -156,7 +158,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
           if (entries.status === 'ready' && entries.hasMore && !entries.loadMoreFailed) detail.loadMore();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: insets.bottom + spacing.sectionGap }}
+        contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sectionGap }]}
       />
       <DateRangeSheet {...filter.sheet} />
       <Toast toast={toast} onHide={() => setToast(null)} />
@@ -262,6 +264,8 @@ function Hero({ view, swipe, onArchived }: { view: WalletHeaderView; swipe: Retu
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
   title: { flex: 1, textAlign: 'center' },
   filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   summary: { flexShrink: 1 },

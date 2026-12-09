@@ -5,5 +5,6 @@ export * as motion from './motion';
 export { type ColorScheme, type Theme, useTheme } from './theme-context';
 export { ThemeProvider } from './theme-provider';
 export { fontFamily, fontScaleCap, type, type TypeStyle, type TypeVariant } from './typography';
+export { useContentColumn } from './use-content-column';
 export { useLayout } from './use-layout';
 export { useReduceMotion } from './use-reduce-motion';

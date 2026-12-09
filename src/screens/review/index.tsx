@@ -17,7 +17,7 @@ import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useReview } from '@/hooks/use-review';
 import { useWalletList } from '@/hooks/use-wallets';
-import { motion, navClearance, useLayout, useTheme } from '@/theme';
+import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 import type { BankSms } from '@/types/payments';
 
 import { MessageIcon } from '../scan/icons';
@@ -27,7 +27,8 @@ const ICON_CIRCLE = 44;
 
 export function Review() {
   const { colors, reduceMotion } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const { gutter } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const { state, assign, ignore, retry } = useReview();
@@ -88,12 +89,12 @@ export function Review() {
 
       {state.status === 'loading' ? <LoadingState rows={2} testID="review-loading" /> : null}
       {state.status === 'error' ? (
-        <View style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, padding: gutter }]}>
+        <View style={[column, { paddingVertical: gutter }]}>
           <ErrorState title="Couldn't load To review" line={state.error.message} onRetry={retry} testID="review-error" />
         </View>
       ) : null}
       {state.status === 'ready' && state.items.length === 0 ? (
-        <Animated.View entering={FadeIn.duration(fade)} style={[styles.empty, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: navClearance }]}>
+        <Animated.View entering={FadeIn.duration(fade)} style={[styles.empty, column, { paddingBottom: navClearance }]}>
           <EmptyState bare title="Nothing to review" line="Bank debits we can't match to a payment will show up here." testID="review-empty" />
         </Animated.View>
       ) : null}
@@ -102,7 +103,7 @@ export function Review() {
           data={state.items}
           itemLayoutAnimation={closeGap}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={[styles.list, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: navClearance + insets.bottom }]}
+          contentContainerStyle={[styles.list, column, { paddingBottom: navClearance + insets.bottom }]}
           ListHeaderComponent={
             <AppText variant="body" style={[styles.intro, { color: colors.textMuted }]}>
               Bank debits we couldn&apos;t match to a payment.
@@ -204,8 +205,6 @@ function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardPr
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   empty: { flex: 1, justifyContent: 'center' },
   list: { gap: 12, paddingTop: 12 },
   intro: { paddingHorizontal: 4 },

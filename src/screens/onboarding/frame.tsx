@@ -11,9 +11,7 @@ import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { BackIcon } from '@/components/icons';
 import { ProgressBar } from '@/components/progress-bar';
 import { onboardingProgress, type OnboardingStep } from '@/hooks/use-onboarding';
-import { useTheme } from '@/theme';
-
-import { useContentColumn } from '../settings/column';
+import { useContentColumn, useTheme } from '@/theme';
 
 const PROGRESS_HEIGHT = 6;
 

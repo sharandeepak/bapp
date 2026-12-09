@@ -9,10 +9,9 @@ import { ErrorState, LoadingState } from '@/components/states';
 import { UpiAppPicker, UpiAppRow } from '@/components/upi-app';
 import { useUpiAppSettings } from '@/hooks/use-upi-apps';
 import type { UpiAppId } from '@/types/settings';
-import { useTheme } from '@/theme';
+import { useContentColumn, useTheme } from '@/theme';
 
 import { ReorderList } from './reorder-list';
-import { useContentColumn } from './column';
 import { SubScreenHeader } from './rows';
 
 /**

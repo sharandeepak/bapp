@@ -29,11 +29,10 @@ import {
   useWalletCounts,
 } from '@/hooks/use-settings';
 import { useUpiAppSummary } from '@/hooks/use-upi-apps';
-import { navClearance, useTheme } from '@/theme';
+import { navClearance, useContentColumn, useTheme } from '@/theme';
 import type { ThemePreference, TileStyle } from '@/types/settings';
 
 import { ArchiveIcon, BellIcon, CardIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
-import { useContentColumn } from './column';
 import { Row, Section, StackedRow } from './rows';
 
 export { ArchivedWallets } from './archived-wallets';

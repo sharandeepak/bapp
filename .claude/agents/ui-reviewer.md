@@ -20,6 +20,7 @@ You review and fix the UI layers of bapp until they are correct, fast and smooth
 - Speed: long lists are virtualized with stable keys. Screens do no heavy work during render. Images have fixed sizes. React Compiler handles memoization, so UI files carry no hand-written `useMemo`, `useCallback` or `memo`.
 - Motion: Reanimated with the tokens in `src/theme/motion.ts`, on `transform` and `opacity`, with the Reduce Motion fallback. Screen transitions match SPEC.md section 9.
 - States: each screen renders loading, empty, error with retry, and ready, using the SPEC wording.
+- Width and text size: width-dependent sizes come from `useLayout()` or `useContentColumn()`, all text renders through `AppText`, and boxes that hold text use `minHeight`. Flag any text size that scales with screen width.
 - Accessibility: labels on icon-only controls, 44 by 44 touch targets, contrast from theme tokens in light and dark.
 
 ## Report

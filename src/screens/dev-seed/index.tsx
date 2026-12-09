@@ -3,12 +3,13 @@
 // once onboarded it only goes Home. Production builds redirect home.
 import { Redirect, router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { ErrorState } from '@/components/states';
 import { useSetting } from '@/hooks/use-setting';
 import { useCompleteOnboarding } from '@/hooks/use-wallets';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 import type { WalletInput } from '@/types/ledger';
 import type { UpiAppId } from '@/types/settings';
 
@@ -27,7 +28,8 @@ export function DevSeed() {
 }
 
 function Seed() {
-  const { colors, type, spacing } = useTheme();
+  const { colors } = useTheme();
+  const { gutter } = useLayout();
   const onboarded = useSetting('onboardedAt');
   const onboarding = useCompleteOnboarding();
   const status = onboarded.state.status;
@@ -50,11 +52,13 @@ function Seed() {
 
   const failed = onboarded.state.status === 'error' || onboarding.state.status === 'error';
   return (
-    <View testID="dev-seed-screen" style={[styles.fill, { backgroundColor: colors.canvas, padding: spacing.gutter }]}>
+    <View testID="dev-seed-screen" style={[styles.fill, { backgroundColor: colors.canvas, padding: gutter }]}>
       {failed ? (
         <ErrorState title="Couldn't seed" line={onboarding.state.status === 'error' ? onboarding.state.error.message : 'Settings did not load.'} onRetry={() => onboarding.run(WALLETS, UPI_APPS).then((created) => created && router.replace('/'))} />
       ) : (
-        <Text style={[type.body, { color: colors.textMuted }]}>Setting up sample wallets…</Text>
+        <AppText variant="body" style={{ color: colors.textMuted }}>
+          Setting up sample wallets…
+        </AppText>
       )}
     </View>
   );

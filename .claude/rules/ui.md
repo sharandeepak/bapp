@@ -17,4 +17,5 @@ UI files render. Every decision about data, money, time or validity lives in a s
 - Motion: Reanimated on the UI thread, with values from `src/theme/motion.ts` (durations, springs, press scale 0.985 on a 120 ms ease, no bounce). Reduce Motion swaps slides and springs for short crossfades (SPEC.md section 9). Animate `transform` and `opacity`, not layout size.
 - Every screen renders all of its states: loading, empty, error with a retry, and ready.
 - Colours come from theme tokens, never raw hex. Touch targets are at least 44 by 44. Icon-only buttons carry an `accessibilityLabel`.
+- Width and text size (SPEC.md section 9, "Screen size and text size"): take gutters, columns and sizes that depend on width from `useLayout()` or `useContentColumn()`, and render text with `AppText` from `@/components/app-text`, never `Text` from `react-native`. Boxes that hold text use `minHeight`, not `height`, and text never scales with screen width.
 - Haptics fire through one wrapper, one per action, with the table in SPEC.md section 9.

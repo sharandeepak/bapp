@@ -17,13 +17,13 @@ import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { TextPillInput } from '@/components/text-pill-input';
 import { useAddExpenseForm } from '@/hooks/use-add-expense-form';
 import { useHaptics } from '@/hooks/use-haptics';
-import { tint, useLayout, useTheme } from '@/theme';
+import { tint, useContentColumn, useTheme } from '@/theme';
 
 const WARNING_TINT = 0.22;
 
 export function AddExpense({ walletId }: { walletId?: string }) {
   const { colors, spacing } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const scroll = useScrolled();
   const haptics = useHaptics();
@@ -52,15 +52,15 @@ export function AddExpense({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="add-expense-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
-      <StickyHeader scrolled={scroll.scrolled} surface="sheet" safeTop={false} style={{ paddingHorizontal: gutter, paddingTop: 20, paddingBottom: spacing.cardGap }}>
-        <View style={[styles.titleRow, styles.column, { maxWidth: contentMaxWidth ?? undefined }]}>
+      <StickyHeader scrolled={scroll.scrolled} surface="sheet" safeTop={false} style={[column, { paddingTop: 20, paddingBottom: spacing.cardGap }]}>
+        <View style={styles.titleRow}>
           <AppText variant="screenTitle" accessibilityRole="header" style={[styles.grow, { color: colors.text }]}>
             Add expense
           </AppText>
           <IconButton icon={CloseIcon} accessibilityLabel="Close" surface="card" compact onPress={close} />
         </View>
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 20 - spacing.cardGap, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }]}>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[column, { paddingTop: 20 - spacing.cardGap, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }]}>
         {form.wallets.status === 'loading' ? <LoadingState rows={2} bare /> : null}
         {form.wallets.status === 'error' ? <ErrorState bare title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={form.wallets.retry} /> : null}
         {form.wallets.status === 'ready' ? (
@@ -152,8 +152,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   notEnough: { alignItems: 'center', gap: 6 },
   warnCircle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },

@@ -7,10 +7,11 @@
 // - on web in development, the "Simulate bank SMS" and "Simulate UPI notification" panels.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { AlertIcon } from '@/components/icons';
@@ -23,7 +24,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useSmsSimulator } from '@/hooks/use-sms-simulator';
 import { useSmsSync } from '@/hooks/use-sms-sync';
 import { useWalletList } from '@/hooks/use-wallets';
-import { motion, navClearance, tint, useTheme } from '@/theme';
+import { motion, navClearance, tint, useLayout, useTheme } from '@/theme';
 
 import { SignalSimulatorPanel } from '../dev-seed/signal-simulator';
 
@@ -71,7 +72,8 @@ function usePaymentConfirmedToast() {
 }
 
 function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
-  const { colors, type, spacing, radii, shadows, reduceMotion } = useTheme();
+  const { colors, radii, shadows, reduceMotion } = useTheme();
+  const { gutter } = useLayout();
   const insets = useSafeAreaInsets();
   const entering = reduceMotion ? FadeIn.duration(motion.duration.reducedFade) : FadeInUp.duration(motion.duration.standard);
 
@@ -85,13 +87,15 @@ function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
       style={[
         styles.banner,
         shadows.floating,
-        { top: insets.top + 8, left: spacing.gutter, right: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.pill },
+        { top: insets.top + 8, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.pill },
       ]}
     >
       <View style={[styles.icon, { backgroundColor: tint(colors.danger, DANGER_TINT) }]}>
         <AlertIcon color={colors.dangerInk} size={18} />
       </View>
-      <Text style={[type.label, styles.grow, { color: colors.text }]}>{text}</Text>
+      <AppText variant="label" style={[styles.grow, { color: colors.text }]}>
+        {text}
+      </AppText>
       <SecondaryPill label="Try again" surface="card" onPress={onRetry} testID="app-error-retry" />
     </Animated.View>
   );
@@ -105,7 +109,8 @@ const NO_PANEL_ROUTES = ['/scan', '/pay'];
  * inbox and runs the matcher, so the confirm toast can be seen without a phone.
  */
 function SmsSimulatorPanel() {
-  const { colors, type, spacing, radii, shadows } = useTheme();
+  const { colors, radii, shadows } = useTheme();
+  const { gutter } = useLayout();
   const pathname = usePathname();
   const simulator = useSmsSimulator();
   const pending = usePendingEntries();
@@ -119,13 +124,19 @@ function SmsSimulatorPanel() {
   return (
     <View
       testID="sms-simulator"
-      style={[styles.panel, shadows.floating, { bottom: navClearance + 12, left: spacing.gutter, right: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.card }]}
+      style={[styles.panel, shadows.floating, { bottom: navClearance + 12, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.card }]}
     >
-      <Text style={[type.micro, { color: colors.textMuted }]}>DEV · WEB ONLY</Text>
-      <Text style={[type.label, { color: colors.text }]}>
+      <AppText variant="micro" style={{ color: colors.textMuted }}>
+        DEV · WEB ONLY
+      </AppText>
+      <AppText variant="label" style={{ color: colors.text }}>
         Pending: {displayINR(oldest.amount)} to {payee}
-      </Text>
-      {failed ? <Text style={[type.label, { color: colors.dangerInk }]}>{failed}</Text> : null}
+      </AppText>
+      {failed ? (
+        <AppText variant="label" style={{ color: colors.dangerInk }}>
+          {failed}
+        </AppText>
+      ) : null}
       <PrimaryPill
         label={busy ? 'Sending…' : 'Simulate bank SMS'}
         disabled={busy}

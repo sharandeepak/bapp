@@ -11,9 +11,7 @@ import { AppText } from '@/components/app-text';
 import { IconButton } from '@/components/button';
 import { BackIcon, ChevronRightIcon, type IconProps } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
-import { tint, useTheme } from '@/theme';
-
-import { useContentColumn } from './column';
+import { tint, useContentColumn, useTheme } from '@/theme';
 
 type Icon = (props: IconProps) => ReactNode;
 

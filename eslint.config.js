@@ -9,6 +9,28 @@ const banGroups = (groups) => ({
   'no-restricted-imports': ['error', { patterns: groups.map(([group, message]) => ({ group, message })) }],
 });
 
+// Import fence for UI files. Text from react-native is banned so every label gets its type-scale
+// cap (SPEC.md section 9, "Screen size and text size"); `allowText` is for the two exceptions.
+const uiImports = ({ allowText }) => ({
+  'no-restricted-imports': [
+    'error',
+    {
+      paths: [
+        {
+          name: 'react-native',
+          importNames: ['Image', 'Button', 'Switch', 'Modal', 'Animated', 'TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'],
+          message: 'Use the Expo equivalent: expo-image, @expo/ui Button/Switch/BottomSheet, react-native-reanimated, or Pressable with a Reanimated press scale.',
+        },
+        ...(allowText ? [] : [{ name: 'react-native', importNames: ['Text'], message: 'Use the shared text component, AppText from @/components/app-text.' }]),
+      ],
+      patterns: [
+        { group: ['@/services', '@/services/*'], message: 'UI must not call services. Use a hook from @/hooks.' },
+        { group: ['@/repositories', '@/repositories/*', 'drizzle-orm', 'drizzle-orm/*', 'expo-sqlite'], message: 'UI must not touch storage. Use a hook from @/hooks.' },
+      ],
+    },
+  ],
+});
+
 module.exports = defineConfig([
   expoConfig,
   { ignores: ['dist/*', 'drizzle/*', 'playwright-report/*', 'test-results/*', '.expo/*', '.claude/worktrees/*'] },
@@ -16,24 +38,12 @@ module.exports = defineConfig([
   // UI: routes, screens, components. Render only. Data comes from hooks.
   {
     files: ['src/app/**', 'src/screens/**', 'src/components/**'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'react-native',
-              importNames: ['Image', 'Button', 'Switch', 'Modal', 'Animated', 'TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'],
-              message: 'Use the Expo equivalent: expo-image, @expo/ui Button/Switch/BottomSheet, react-native-reanimated, or Pressable with a Reanimated press scale.',
-            },
-          ],
-          patterns: [
-            { group: ['@/services', '@/services/*'], message: 'UI must not call services. Use a hook from @/hooks.' },
-            { group: ['@/repositories', '@/repositories/*', 'drizzle-orm', 'drizzle-orm/*', 'expo-sqlite'], message: 'UI must not touch storage. Use a hook from @/hooks.' },
-          ],
-        },
-      ],
-    },
+    rules: uiImports({ allowText: false }),
+  },
+  // The shared text component wraps Text. The startup error screen renders before the theme loads.
+  {
+    files: ['src/components/app-text.tsx', 'src/components/startup-error.tsx'],
+    rules: uiImports({ allowText: true }),
   },
 
   // Hooks: React glue between UI and services.

@@ -16,11 +16,10 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useManageWallets } from '@/hooks/use-manage-wallets';
 import type { WalletView } from '@/hooks/use-wallets';
-import { size, useTheme } from '@/theme';
+import { size, useContentColumn, useTheme } from '@/theme';
 
 import { ArchiveIcon } from './icons';
 import { ReorderList } from './reorder-list';
-import { useContentColumn } from './column';
 import { SubScreenHeader } from './rows';
 
 /**

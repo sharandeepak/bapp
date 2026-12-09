@@ -20,14 +20,14 @@ import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
 import { RiseIn } from '@/screens/activity/entry-list';
-import { navClearance, useLayout, useTheme } from '@/theme';
+import { navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 import type { TileStyle } from '@/types/settings';
 
 import { PendingSlot } from './pending-slot';
 
 export function Home() {
   const { colors, spacing } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
@@ -56,10 +56,10 @@ export function Home() {
 
   return (
     <View testID="home-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: gutter, paddingTop: 16, paddingBottom: spacing.cardGap }}>
+      <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 16, paddingBottom: spacing.cardGap }]}>
         {state.status === 'ready' ? <Greeting view={state.view} /> : null}
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} contentContainerStyle={{ width: '100%', maxWidth: contentMaxWidth ?? undefined, alignSelf: 'center', paddingHorizontal: gutter, paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
+      <ScrollView {...scroll.scrollProps} contentContainerStyle={[column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }]}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={retry} /> : null}
         {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} /> : null}
@@ -72,9 +72,8 @@ export function Home() {
 /** Greeting, what's left and the Settings gear. Stays above the scrolling content. */
 function Greeting({ view }: { view: HomeView }) {
   const { colors } = useTheme();
-  const { contentMaxWidth } = useLayout();
   return (
-    <View style={[styles.header, { maxWidth: contentMaxWidth ?? undefined }]}>
+    <View style={styles.header}>
       <View style={styles.grow}>
         <AppText variant="greeting" accessibilityRole="header" style={{ color: colors.text }}>
           {view.greeting}
@@ -242,7 +241,7 @@ function RecentCard({ recent, onRetry }: { recent: RecentState; onRetry: () => v
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
-  header: { width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   subtitle: { marginTop: 2 },
   tileRow: { flexDirection: 'row' },
   newTile: { flex: 1, minHeight: 148, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10 },

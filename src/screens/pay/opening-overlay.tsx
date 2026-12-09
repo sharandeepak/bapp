@@ -13,7 +13,7 @@ import { PrimaryPill } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { UpiAppLogo } from '@/components/upi-app';
 import type { PayView } from '@/hooks/use-pay';
-import { motion, tint, useLayout, useTheme } from '@/theme';
+import { motion, tint, useContentColumn, useTheme } from '@/theme';
 
 import { appDisplay } from './upi-app-display';
 
@@ -28,7 +28,7 @@ type Props = { view: PayView; onDone: () => void };
 
 export function OpeningOverlay({ view, onDone }: Props) {
   const { colors, reduceMotion } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const { phase } = view;
   const visible = phase.name === 'opening' || phase.name === 'open-failed' || (phase.name === 'shared' && !phase.shared);
   if (!visible) return null;
@@ -61,7 +61,7 @@ export function OpeningOverlay({ view, onDone }: Props) {
     >
       <BlurView intensity={BLUR} style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: tint(colors.canvas, CANVAS_TINT) }]} />
-      <View style={[styles.body, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter }]}>
+      <View style={[column, styles.body]}>
         {app ? <PulsingLogo app={appDisplay(app, appName)} pulse={waiting && !reduceMotion} /> : null}
         <AppText variant="body" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.centre, { color: colors.text }]} testID="pay-opening-text">
           {message}
@@ -109,7 +109,7 @@ function PulsingLogo({ app, pulse }: { app: ReturnType<typeof appDisplay>; pulse
 
 const styles = StyleSheet.create({
   layer: { zIndex: 50 },
-  body: { flex: 1, width: '100%', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', gap: 20 },
+  body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 },
   logo: { borderRadius: LOGO / 2 },
   centre: { textAlign: 'center' },
   stretch: { alignSelf: 'stretch', marginTop: 4 },

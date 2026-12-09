@@ -16,13 +16,14 @@ import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { useActivity } from '@/hooks/use-activity';
 import { DIRECTION_OPTIONS } from '@/hooks/use-entry-filter';
 import { useHaptics } from '@/hooks/use-haptics';
-import { navClearance, useLayout, useTheme } from '@/theme';
+import { navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 
 import { EntryListItem, ListFooter, toListItems } from './entry-list';
 
 export function Activity() {
   const { colors, spacing } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const { gutter } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const activity = useActivity();
@@ -64,7 +65,7 @@ export function Activity() {
   return (
     <View testID="activity-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
       {/* Title and direction stay put. Date range and wallet chips scroll with the list. */}
-      <StickyHeader scrolled={scroll.scrolled} style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 8, paddingBottom: spacing.cardGap, gap: spacing.cardGap }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 8, paddingBottom: spacing.cardGap, gap: spacing.cardGap }]}>
         <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
           Activity
         </AppText>
@@ -100,7 +101,7 @@ export function Activity() {
           if (entries.status === 'ready' && entries.hasMore && !entries.loadMoreFailed) activity.loadMore();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: insets.bottom + navClearance }]}
+        contentContainerStyle={[column, { paddingBottom: insets.bottom + navClearance }]}
       />
       <DateRangeSheet {...filter.sheet} />
     </View>
@@ -109,8 +110,6 @@ export function Activity() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   title: { textAlign: 'center', paddingVertical: 11 },
   filterRow: { flexDirection: 'row', alignItems: 'center' },
   chips: { gap: 8, alignItems: 'center' },

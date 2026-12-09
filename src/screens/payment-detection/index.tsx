@@ -13,10 +13,9 @@ import { UpiAppLogo } from '@/components/upi-app';
 import { type AppRowView, usePaymentDetection } from '@/hooks/use-payment-detection';
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
 import { useSmsSetting } from '@/hooks/use-settings';
-import { useTheme } from '@/theme';
+import { useContentColumn, useTheme } from '@/theme';
 
 import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
-import { useContentColumn } from '../settings/column';
 import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';

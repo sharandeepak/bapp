@@ -19,7 +19,7 @@ import { TextPillInput } from '@/components/text-pill-input';
 import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
 import { useHaptics } from '@/hooks/use-haptics';
 import { CATEGORY_OPTIONS, useWalletForm } from '@/hooks/use-wallet-form';
-import { useLayout, useTheme } from '@/theme';
+import { useContentColumn, useTheme } from '@/theme';
 
 const EMOJIS = ['🍜', '☕', '🛒', '🎬', '🚕', '✈️', '🛍️', '💊', '🏠', '📚', '🎮', '🎁', '🐶', '💡', '🏋️', '🍺', '⛽', '👕', '💇', '🧾', '✨', '🎵', '🍕', '🚌'];
 
@@ -32,7 +32,7 @@ type SubSheet = 'none' | 'emoji' | 'archive';
 
 export function EditWallet({ walletId }: { walletId?: string }) {
   const { colors, spacing, size } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const form = useWalletForm(walletId);
@@ -73,7 +73,7 @@ export function EditWallet({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="edit-wallet-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 8, paddingBottom: spacing.cardGap }]}>
         <View style={styles.nav}>
           <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
           <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
@@ -82,7 +82,7 @@ export function EditWallet({ walletId }: { walletId?: string }) {
           <View style={{ width: size.iconButton }} />
         </View>
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }]}>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[column, { paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.cardGap }]}>
         {form.state.status === 'loading' ? <LoadingState rows={3} /> : null}
         {form.state.status === 'error' ? <ErrorState title="Couldn't load this wallet" line={form.state.error.message} onRetry={form.retry} /> : null}
         {form.state.status === 'ready' ? (
@@ -258,7 +258,8 @@ function EmojiChoice({ emoji, selected, onPress }: { emoji: string; selected: bo
       onPress={onPress}
       style={[styles.emojiChoice, { backgroundColor: selected ? colors.ink : colors.cardAlt }]}
     >
-      <AppText variant="micro" style={size.emoji.lg}>
+      {/* The circle keeps its size at any font scale, so the emoji does too. */}
+      <AppText variant="micro" style={size.emoji.lg} maxFontSizeMultiplier={1}>
         {emoji}
       </AppText>
     </CirclePressable>
@@ -268,8 +269,6 @@ function EmojiChoice({ emoji, selected, onPress }: { emoji: string; selected: bo
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   title: { flex: 1, textAlign: 'center' },
   centre: { alignItems: 'center' },
   card: { gap: 18 },

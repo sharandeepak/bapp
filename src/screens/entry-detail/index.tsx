@@ -16,13 +16,13 @@ import { StatusTag } from '@/components/status-tag';
 import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { type EntryDetailView, useEntryDetail, type VerifyLine } from '@/hooks/use-entry-detail';
 import { useHaptics } from '@/hooks/use-haptics';
-import { useLayout, useTheme } from '@/theme';
+import { useContentColumn, useTheme } from '@/theme';
 
 type SubSheet = 'none' | 'move' | 'delete';
 
 export function EntryDetail({ entryId }: { entryId: string }) {
   const { colors, spacing } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const detail = useEntryDetail(entryId);
@@ -52,7 +52,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
 
   return (
     <View testID="entry-detail-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
-      <ScrollView contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 36, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.sectionGap }]}>
+      <ScrollView contentContainerStyle={[column, { paddingTop: 36, paddingBottom: insets.bottom + spacing.sectionGap, gap: spacing.sectionGap }]}>
         {detail.state.status === 'loading' ? <LoadingState rows={3} bare /> : null}
         {detail.state.status === 'error' ? (
           detail.notFound ? (
@@ -168,7 +168,7 @@ function InfoCard({ view }: { view: EntryDetailView }) {
     <View style={[styles.card, { backgroundColor: colors.cardAlt, borderRadius: radii.tile }]}>
       <InfoRow label="Wallet">
         <View style={[styles.walletChip, { backgroundColor: colors.sheet, borderRadius: radii.pill }]}>
-          <AppText variant="micro" style={size.emoji.sm}>
+          <AppText variant="micro" style={size.emoji.sm} maxFontSizeMultiplier={1}>
             {view.wallet.emoji}
           </AppText>
           <AppText variant="label" style={[styles.walletName, { color: colors.text, fontFamily: type.micro.fontFamily }]} numberOfLines={1}>
@@ -243,8 +243,6 @@ const styles = StyleSheet.create({
   summary: { alignItems: 'center' },
   centreText: { textAlign: 'center' },
   title: { marginTop: 6 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   centre: { alignItems: 'center' },
   struck: { textDecorationLine: 'line-through' },
   card: { paddingHorizontal: 14 },

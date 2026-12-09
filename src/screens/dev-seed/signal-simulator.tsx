@@ -4,13 +4,14 @@
 // small pill so it never covers a screen. Mount once beside the "Simulate bank SMS" panel.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill } from '@/components/button';
 import { usePendingEntries } from '@/hooks/use-entries';
 import { useSignalSimulator } from '@/hooks/use-sms-simulator';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 /** Full-screen routes with their own footer buttons. */
 const NO_PANEL_ROUTES = ['/scan', '/pay'];
@@ -21,7 +22,8 @@ export function SignalSimulatorPanel() {
 }
 
 function Panel() {
-  const { colors, type, spacing, radii, shadows } = useTheme();
+  const { colors, radii, shadows } = useTheme();
+  const { gutter } = useLayout();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const simulator = useSignalSimulator();
@@ -32,7 +34,7 @@ function Panel() {
   const oldest = pending.state.status === 'ready' ? pending.state.data[0] : undefined;
   const busy = simulator.state.status === 'loading';
   const status = simulator.state.status === 'error' ? simulator.state.error.message : simulator.lastSummary;
-  const position = { top: insets.top + 8, right: spacing.gutter };
+  const position = { top: insets.top + 8, right: gutter };
 
   // Collapsed, the chip sits top centre: top right is where screens put Close, Settings and
   // other header buttons, and the chip covered them.
@@ -46,20 +48,26 @@ function Panel() {
           testID="notif-simulator-open"
           style={[styles.chip, shadows.floating, { backgroundColor: colors.card, borderRadius: radii.pill }]}
         >
-          <Text style={[type.micro, { color: colors.textMuted }]}>DEV · UPI</Text>
+          <AppText variant="micro" style={{ color: colors.textMuted }}>
+            DEV · UPI
+          </AppText>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View testID="notif-simulator" style={[styles.panel, shadows.floating, position, { left: spacing.gutter, backgroundColor: colors.card, borderRadius: radii.card }]}>
-      <Text style={[type.micro, { color: colors.textMuted }]}>DEV · WEB ONLY</Text>
-      <Text style={[type.label, { color: colors.text }]}>{oldest ? 'GPay notification for the pending payment' : 'GPay notification: ₹120 to Swiggy'}</Text>
+    <View testID="notif-simulator" style={[styles.panel, shadows.floating, position, { left: gutter, backgroundColor: colors.card, borderRadius: radii.card }]}>
+      <AppText variant="micro" style={{ color: colors.textMuted }}>
+        DEV · WEB ONLY
+      </AppText>
+      <AppText variant="label" style={{ color: colors.text }}>
+        {oldest ? 'GPay notification for the pending payment' : 'GPay notification: ₹120 to Swiggy'}
+      </AppText>
       {status ? (
-        <Text testID="notif-simulator-status" style={[type.label, { color: simulator.state.status === 'error' ? colors.dangerInk : colors.textMuted }]}>
+        <AppText variant="label" testID="notif-simulator-status" style={{ color: simulator.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
           {status}
-        </Text>
+        </AppText>
       ) : null}
       <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
       <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />

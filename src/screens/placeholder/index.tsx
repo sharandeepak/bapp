@@ -1,10 +1,9 @@
 // Shared stand-in body for screens that later PRs build. Delete this folder once every
 // screen that imports it has its real UI.
-// Uses React Native Text rather than @expo/ui Text: the custom Poppins family must resolve
-// through expo-font on every platform, which React Native Text guarantees.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { useTheme } from '@/theme';
+import { AppText } from '@/components/app-text';
+import { useLayout, useTheme } from '@/theme';
 
 type Props = {
   title: string;
@@ -14,17 +13,19 @@ type Props = {
 };
 
 export function PlaceholderScreen({ title, detail, testID }: Props) {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
+  const { gutter } = useLayout();
 
   return (
-    <View
-      testID={testID}
-      style={[styles.fill, { backgroundColor: colors.canvas, padding: spacing.gutter, gap: spacing.cardGap }]}
-    >
-      <Text accessibilityRole="header" style={[type.greeting, styles.centre, { color: colors.text }]}>
+    <View testID={testID} style={[styles.fill, { backgroundColor: colors.canvas, padding: gutter, gap: spacing.cardGap }]}>
+      <AppText variant="greeting" accessibilityRole="header" style={[styles.centre, { color: colors.text }]}>
         {title}
-      </Text>
-      {detail ? <Text style={[type.label, styles.centre, { color: colors.textMuted }]}>{detail}</Text> : null}
+      </AppText>
+      {detail ? (
+        <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>
+          {detail}
+        </AppText>
+      ) : null}
     </View>
   );
 }

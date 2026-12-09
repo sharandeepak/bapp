@@ -670,7 +670,7 @@ Each style in the type scale carries a `maxScale` cap, applied as `maxFontSizeMu
 | `body`, `label` | 1.4 |
 | `micro`, `navLabel` | 1.2 |
 
-Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoji.lg` 24.
+Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoji.lg` 24, `size.emoji.xl` 36. An emoji or letter mark inside a fixed circle keeps its size at any font scale (`maxFontSizeMultiplier` 1).
 
 ## 10. Permissions
 

@@ -26,7 +26,7 @@ import { UpiAppLogo, UpiAppPicker } from '@/components/upi-app';
 import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { usePay, type PayView } from '@/hooks/use-pay';
 import { useWalletList } from '@/hooks/use-wallets';
-import { useLayout, useTheme } from '@/theme';
+import { useContentColumn, useLayout, useTheme } from '@/theme';
 
 import { NotEnoughSheet, payNotEnough } from './not-enough-sheet';
 import { OpeningOverlay } from './opening-overlay';
@@ -43,7 +43,8 @@ const FOOTER_CLEARANCE = 20;
 
 export function Pay({ raw }: Props) {
   const { colors } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const { gutter } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const pay = usePay(raw);
   const walletList = useWalletList();
@@ -74,7 +75,7 @@ export function Pay({ raw }: Props) {
 
   return (
     <View testID="pay-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <View style={[styles.header, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingTop: insets.top + 12, paddingHorizontal: gutter }]}>
+      <View style={[styles.header, column, { paddingTop: insets.top + 12 }]}>
         <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
         <AppText variant="screenTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Pay
@@ -84,7 +85,7 @@ export function Pay({ raw }: Props) {
 
       {state.status === 'loading' ? <LoadingState rows={4} testID="pay-loading" /> : null}
       {state.status === 'error' ? (
-        <View style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, padding: gutter }]}>
+        <View style={[column, { paddingVertical: gutter }]}>
           <ErrorState title={state.error.message} line="Scan the QR again, or try once more." onRetry={pay.retry} testID="pay-error" />
         </View>
       ) : null}
@@ -145,7 +146,7 @@ type PayFormProps = {
 
 function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
   const { colors, type, spacing, radii, reduceMotion } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const selected = view.wallets.find((w) => w.id === view.selectedWalletId) ?? null;
   const noLimit = selected !== null && noLimitIds.includes(selected.id);
@@ -177,10 +178,8 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
-          styles.column,
+          column,
           {
-            maxWidth: contentMaxWidth ?? undefined,
-            paddingHorizontal: gutter,
             paddingBottom: footerHeight > 0 ? footerHeight + FOOTER_CLEARANCE : FOOTER_FALLBACK + insets.bottom,
           },
         ]}
@@ -274,13 +273,12 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
         style={[
           styles.footer,
           {
-            paddingHorizontal: gutter,
             paddingBottom: insets.bottom + 26,
             backgroundColor: colors.canvas,
           },
         ]}
       >
-        <View style={[styles.column, styles.footerColumn, { maxWidth: contentMaxWidth ?? undefined }]}>
+        <View style={[column, styles.footerColumn]}>
           <PrimaryPill
           label={saving ? 'Saving…' : payLabel}
           onPress={() => void pay.pay()}
@@ -346,7 +344,5 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   footerColumn: { gap: 4 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8 },
 });

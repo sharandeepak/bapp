@@ -1,9 +1,9 @@
-// The screen column for onboarding and Settings screens (SPEC.md section 9, "Screen size and
-// text size"): side padding of one gutter, and on a wide window a column `contentMaxWidth` wide,
-// centred. Spread it into a ScrollView's `contentContainerStyle` or a header row.
+// The screen column (SPEC.md section 9, "Screen size and text size"): side padding of one
+// gutter, and on a wide window a column `contentMaxWidth` wide, centred. Spread it into a
+// ScrollView's `contentContainerStyle`, a header row or a footer.
 import type { ViewStyle } from 'react-native';
 
-import { useLayout } from '@/theme';
+import { useLayout } from './use-layout';
 
 export function useContentColumn(): ViewStyle {
   const { gutter, contentMaxWidth } = useLayout();

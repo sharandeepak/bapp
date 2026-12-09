@@ -26,7 +26,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useWalletDetail, type WalletHeaderView } from '@/hooks/use-wallet-detail';
 import { EntryListItem, ListFooter, toListItems } from '@/screens/activity/entry-list';
 import { PendingSlot } from '@/screens/home/pending-slot';
-import { motion, useLayout, useTheme } from '@/theme';
+import { motion, useContentColumn, useTheme } from '@/theme';
 
 /** Drag past this, or flick faster than SWIPE_VELOCITY, to switch wallets. */
 const SWIPE_DISTANCE = 60;
@@ -36,7 +36,7 @@ const DRAG_FOLLOW = 0.5;
 
 export function WalletDetail({ walletId }: { walletId: string }) {
   const { colors, spacing, size } = useTheme();
-  const { gutter, contentMaxWidth } = useLayout();
+  const column = useContentColumn();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const detail = useWalletDetail(walletId);
@@ -116,7 +116,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
 
   return (
     <GestureHandlerRootView testID="wallet-detail-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={[styles.nav, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 8, paddingBottom: spacing.cardGap }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[styles.nav, column, { paddingTop: 8, paddingBottom: spacing.cardGap }]}>
         <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
         <AppText variant="screenTitle" accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: colors.text }]}>
           {title}
@@ -158,7 +158,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
           if (entries.status === 'ready' && entries.hasMore && !entries.loadMoreFailed) detail.loadMore();
         }}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sectionGap }]}
+        contentContainerStyle={[column, { paddingBottom: insets.bottom + spacing.sectionGap }]}
       />
       <DateRangeSheet {...filter.sheet} />
       <Toast toast={toast} onHide={() => setToast(null)} />
@@ -264,8 +264,6 @@ function Hero({ view, swipe, onArchived }: { view: WalletHeaderView; swipe: Retu
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
-  column: { width: '100%', alignSelf: 'center' },
   title: { flex: 1, textAlign: 'center' },
   filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   summary: { flexShrink: 1 },

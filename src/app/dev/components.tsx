@@ -4,11 +4,12 @@
 // Production builds redirect home.
 import { Redirect } from 'expo-router';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AmountInput } from '@/components/amount-input';
 import { AmountText } from '@/components/amount-text';
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, SecondaryPill, TextLink } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
 import { CountChip, FilterChip, WalletChip } from '@/components/chips';
@@ -34,7 +35,7 @@ import { WalletHeroCard } from '@/components/wallet-hero-card';
 import { type PickerWallet, WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { WalletTile, type WalletTileStatus } from '@/components/wallet-tile';
 import type { TileStyle } from '@/types/settings';
-import { useTheme, type WalletAccent } from '@/theme';
+import { useLayout, useTheme, type WalletAccent } from '@/theme';
 import { darkColors, lightColors } from '@/theme/colors';
 import { darkShadows, lightShadows } from '@/theme/layout';
 import { type Theme, ThemeContext } from '@/theme/theme-context';
@@ -104,18 +105,19 @@ type GalleryProps = {
 };
 
 function Gallery({ choice, onChoice, reduceMotion, onReduceMotion }: GalleryProps) {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
+  const { gutter } = useLayout();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [sheet, setSheet] = useState<'none' | 'picker' | 'range'>('none');
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="dev-components-screen">
-      <ScrollView contentContainerStyle={{ padding: spacing.gutter, paddingTop: insets.top + spacing.gutter, paddingBottom: 80, gap: spacing.sectionGap }}>
+      <ScrollView contentContainerStyle={{ padding: gutter, paddingTop: insets.top + gutter, paddingBottom: 80, gap: spacing.sectionGap }}>
         <View style={{ gap: 12 }}>
-          <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
+          <AppText variant="greeting" accessibilityRole="header" style={{ color: colors.text }}>
             Components
-          </Text>
+          </AppText>
           <SegmentedControl
             accessibilityLabel="Theme"
             options={[
@@ -127,7 +129,9 @@ function Gallery({ choice, onChoice, reduceMotion, onReduceMotion }: GalleryProp
             onChange={onChoice}
           />
           <Row>
-            <Text style={[type.body, styles.grow, { color: colors.text }]}>Reduce motion</Text>
+            <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
+              Reduce motion
+            </AppText>
             <Toggle value={reduceMotion} onValueChange={onReduceMotion} accessibilityLabel="Reduce motion" />
           </Row>
         </View>
@@ -171,9 +175,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   const { colors, type } = useTheme();
   return (
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header" style={[type.label, { fontFamily: type.micro.fontFamily, color: colors.textMuted }]}>
+      <AppText variant="label" accessibilityRole="header" style={{ fontFamily: type.micro.fontFamily, color: colors.textMuted }}>
         {title}
-      </Text>
+      </AppText>
       {children}
     </View>
   );
@@ -302,7 +306,7 @@ function ChipsSection() {
 }
 
 function ControlsSection() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const [on, setOn] = useState(true);
   const [off, setOff] = useState(false);
   const [checked, setChecked] = useState(true);
@@ -321,7 +325,9 @@ function ControlsSection() {
       </Row>
       <Card>
         <Checkbox checked={checked} onChange={setChecked} label="Remember Food for Sharma Tea Stall" />
-        <Text style={[type.label, { color: colors.textMuted }]}>Card surface</Text>
+        <AppText variant="label" style={{ color: colors.textMuted }}>
+          Card surface
+        </AppText>
       </Card>
     </Section>
   );
@@ -482,13 +488,13 @@ function BannerSection() {
 }
 
 function MotionSection() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const [left, setLeft] = useState(rupees(640));
   const progress = Math.max(0, Math.min(1, left / rupees(1000)));
   return (
     <Section title="Amount text counts · progress bar fills">
       <Card>
-        <AmountText amount={left} style={[type.display, { color: colors.text }]} />
+        <AmountText amount={left} variant="display" style={{ color: colors.text }} />
         <ProgressBar progress={progress} fillColor={colors.wallet.lavender} trackColor={colors.hairline} accessibilityLabel="Food spent" />
         <ProgressBar progress={0} fillColor={colors.wallet.sky} trackColor={colors.hairline} />
         <Row wrap>
@@ -562,7 +568,7 @@ function RangeSheetDemo({ isPresented, onDismiss }: { isPresented: boolean; onDi
 }
 
 function SheetsSection({ onOpenPicker, onOpenRange }: { onOpenPicker: () => void; onOpenRange: () => void }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const [preset, setPreset] = useState<DateRangePreset>('lastMonth');
   const [picked, setPicked] = useState('food');
   const [app, setApp] = useState('gpay');
@@ -574,18 +580,24 @@ function SheetsSection({ onOpenPicker, onOpenRange }: { onOpenPicker: () => void
         <SecondaryPill label="Date range sheet" onPress={onOpenRange} />
       </Row>
       <Card surface="sheet">
-        <Text style={[type.screenTitle, { color: colors.text }]}>Assign ₹420 to</Text>
+        <AppText variant="screenTitle" style={{ color: colors.text }}>
+          Assign ₹420 to
+        </AppText>
         <WalletPickerGrid wallets={pickerWallets()} selectedId={picked} onSelect={setPicked} />
       </Card>
       <Card surface="sheet">
-        <Text style={[type.screenTitle, { color: colors.text }]}>Show entries from</Text>
+        <AppText variant="screenTitle" style={{ color: colors.text }}>
+          Show entries from
+        </AppText>
         <DateRangePresets preset={preset} onPresetPress={setPreset} />
       </Card>
       <Card surface="sheet">
         <RangeCalendar {...calendar} />
       </Card>
       <Card surface="sheet">
-        <Text style={[type.screenTitle, { color: colors.text }]}>Pay with</Text>
+        <AppText variant="screenTitle" style={{ color: colors.text }}>
+          Pay with
+        </AppText>
         <UpiAppPicker apps={APPS} selectedId={app} onSelect={setApp} />
       </Card>
     </Section>

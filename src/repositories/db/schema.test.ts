@@ -1,7 +1,13 @@
 /**
  * @jest-environment node
  */
+import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { createTestDb } from '../test-db';
 
@@ -62,6 +68,12 @@ describe('checks', () => {
     { case: 'null category tag is allowed', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: null })).run(), throws: false },
     { case: 'entry for a missing wallet fails', insert: (db) => db.insert(entries).values(entryRow('x', { walletId: 'nope' })).run(), throws: true },
     { case: 'unknown SMS status fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'new', ...stamps }).run(), throws: true },
+    // .scratch/payment-signals/spec.md: notification signals and entries.
+    { case: 'notification entry source and verification are allowed', insert: (db) => db.insert(entries).values(entryRow('x', { source: 'notification', verification: 'notification' })).run(), throws: false },
+    { case: 'SMS signal defaults to source sms', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'unassigned', ...stamps }).run(), throws: false },
+    { case: 'notification signal with a UPI app is allowed', insert: (db) => db.insert(bankSms).values({ id: 'n-1', receivedAt: NOW, sender: 'GPay', amount: 100, status: 'unassigned', source: 'notification', app: 'gpay', ...stamps }).run(), throws: false },
+    { case: 'unknown signal source fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'email', ...stamps }).run(), throws: true },
+    { case: 'unknown UPI app fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'notification', app: 'amazonpay', ...stamps }).run(), throws: true },
   ])('$case', ({ insert, throws }) => {
     const db = seeded();
     if (throws) expect(() => insert(db)).toThrow();
@@ -82,5 +94,33 @@ describe('entries list query plan', () => {
     const details = plan.map((p) => p.detail).join('\n');
     expect(details).toContain(index);
     expect(details).not.toContain('TEMP B-TREE');
+  });
+});
+
+// .scratch/payment-signals/spec.md: the signal migrations rebuild `entries` and `bank_sms` on a phone
+// that already has matched SMS. Every row must survive, with SMS as the source.
+describe('payment signal migrations on existing data', () => {
+  it('keeps entries and bank SMS rows and marks old signals as SMS', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bapp-migrations-'));
+    const drizzleDir = join(__dirname, '../../../drizzle');
+    cpSync(drizzleDir, dir, { recursive: true });
+    const journalPath = join(dir, 'meta/_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
+    writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.tag < '0002') }));
+
+    const sqlite = new Database(':memory:');
+    sqlite.pragma('foreign_keys = ON');
+    const db = drizzle(sqlite);
+    migrate(db, { migrationsFolder: dir });
+    sqlite.exec(`
+      insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');
+      insert into entries (id, wallet_id, kind, status, amount, period_key, occurred_at, source, verification, upi_ref, sms_id, created_at, updated_at) values ('e1', 'food', 'debit', 'confirmed', 100, '2026-12', '${NOW}', 'qr', 'sms', '612345678901', 's1', '${NOW}', '${NOW}');
+      insert into bank_sms (id, received_at, sender, amount, status, entry_id, upi_ref, created_at, updated_at) values ('s1', '${NOW}', 'AX-HDFCBK', 100, 'matched', 'e1', '612345678901', '${NOW}', '${NOW}');
+    `);
+    migrate(db, { migrationsFolder: drizzleDir });
+
+    expect(sqlite.prepare('select id, upi_ref from entries').all()).toEqual([{ id: 'e1', upi_ref: '612345678901' }]);
+    expect(sqlite.prepare('select id, entry_id, source, app, paired_id from bank_sms').all()).toEqual([{ id: 's1', entry_id: 'e1', source: 'sms', app: null, paired_id: null }]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
   });
 });

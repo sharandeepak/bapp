@@ -23,6 +23,7 @@ import {
   useExport,
   useResetApp,
   useSettingWriter,
+  useCardSetting,
   useSmsSetting,
   useWalletCounts,
 } from '@/hooks/use-settings';
@@ -30,7 +31,7 @@ import { useUpiAppSummary } from '@/hooks/use-upi-apps';
 import { navClearance, useTheme } from '@/theme';
 import type { ThemePreference, TileStyle } from '@/types/settings';
 
-import { ArchiveIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
+import { ArchiveIcon, BellIcon, CardIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
 import { Row, Section, StackedRow } from './rows';
 
 export { ArchivedWallets } from './archived-wallets';
@@ -141,13 +142,24 @@ function WalletsSection() {
 }
 
 function PaymentsSection() {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const apps = useUpiAppSummary();
   const sms = useSmsSetting();
+  const card = useCardSetting();
+  const askNew = useSetting('askNewMerchants');
+  const writer = useSettingWriter();
+
+  const toneColor = (tone: 'success' | 'warning' | 'muted') => (tone === 'success' ? colors.successInk : tone === 'warning' ? colors.warningInk : colors.textMuted);
+  const cardStatus =
+    card.state.status === 'ready'
+      ? { text: card.state.view.status, color: toneColor(card.state.view.tone) }
+      : card.state.status === 'error'
+        ? { text: "Couldn't check permission. Tap to try again", color: colors.dangerInk }
+        : { text: 'Checking…', color: colors.textMuted };
 
   const smsStatus =
     sms.state.status === 'ready'
-      ? { text: sms.state.view.status, color: sms.state.view.tone === 'success' ? colors.successInk : sms.state.view.tone === 'warning' ? colors.warningInk : colors.textMuted }
+      ? { text: sms.state.view.status, color: toneColor(sms.state.view.tone) }
       : sms.state.status === 'error'
         ? { text: "Couldn't check permission", color: colors.dangerInk }
         : { text: 'Checking…', color: colors.textMuted };
@@ -164,6 +176,13 @@ function PaymentsSection() {
         testID="upi-apps-row"
       />
       <Row
+        icon={BellIcon}
+        label="Payment detection"
+        status={{ text: 'Notifications, SMS and wallet card', color: colors.textMuted }}
+        onPress={() => router.push('/settings/payment-detection')}
+        testID="payment-detection-row"
+      />
+      <Row
         icon={MessageIcon}
         label="Read bank SMS"
         status={smsStatus}
@@ -177,7 +196,37 @@ function PaymentsSection() {
           />
         }
       />
+      <Row
+        icon={CardIcon}
+        label="Payment cards"
+        status={cardStatus}
+        onPress={card.state.status === 'error' ? card.retry : card.state.status === 'ready' && card.state.view.actionable ? () => void card.request() : undefined}
+        accessibilityLabel={`Payment cards, ${cardStatus.text}`}
+        testID="card-row"
+      />
+      <Row
+        icon={WalletIcon}
+        label="Ask about new merchants"
+        status={{ text: 'A card asks which wallet for an unknown merchant', color: colors.textMuted }}
+        control={
+          <Toggle
+            value={askNew.state.status === 'ready' && askNew.state.value}
+            onValueChange={(on) => writer.run('askNewMerchants', on)}
+            disabled={askNew.state.status !== 'ready'}
+            accessibilityLabel="Ask about new merchants"
+            testID="ask-new-merchants-toggle"
+          />
+        }
+      />
       <Row icon={ClockIcon} label="Auto-confirm after" value={AUTO_CONFIRM_LABEL} divider={false} />
+      {askNew.state.status === 'error' ? (
+        <ErrorState bare title="Couldn't load this setting" line="Ask about new merchants is still saved." onRetry={askNew.retry} testID="ask-new-merchants-error" />
+      ) : null}
+      {writer.state.status === 'error' ? (
+        <Text style={[type.label, styles.inlineError, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          {writer.state.error.message}
+        </Text>
+      ) : null}
     </Section>
   );
 }

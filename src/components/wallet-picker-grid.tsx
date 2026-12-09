@@ -23,19 +23,21 @@ type Props = {
   wallets: PickerWallet[];
   selectedId?: string | null;
   onSelect: (id: string) => void;
+  /** `radio` picks a wallet; `button` acts at once, like Quick add, where a tap saves. */
+  role?: 'radio' | 'button';
 };
 
 const CIRCLE = 40;
 
-export function WalletPickerGrid({ wallets, selectedId, onSelect }: Props) {
+export function WalletPickerGrid({ wallets, selectedId, onSelect, role = 'radio' }: Props) {
   // Pairs, so an odd last tile keeps the column width instead of stretching across the row.
   const rows = Array.from({ length: Math.ceil(wallets.length / 2) }, (_, i) => wallets.slice(i * 2, i * 2 + 2));
   return (
-    <View style={styles.grid} accessibilityRole="radiogroup">
+    <View style={styles.grid} accessibilityRole={role === 'radio' ? 'radiogroup' : undefined}>
       {rows.map((row) => (
         <View key={row[0].id} style={styles.row}>
           {row.map((wallet) => (
-            <PickerTile key={wallet.id} wallet={wallet} selected={wallet.id === selectedId} onSelect={onSelect} />
+            <PickerTile key={wallet.id} wallet={wallet} selected={wallet.id === selectedId} onSelect={onSelect} role={role} />
           ))}
           {row.length === 1 ? <View style={styles.cell} /> : null}
         </View>
@@ -44,14 +46,14 @@ export function WalletPickerGrid({ wallets, selectedId, onSelect }: Props) {
   );
 }
 
-function PickerTile({ wallet, selected, onSelect }: { wallet: PickerWallet; selected: boolean; onSelect: (id: string) => void }) {
+function PickerTile({ wallet, selected, onSelect, role }: { wallet: PickerWallet; selected: boolean; onSelect: (id: string) => void; role: 'radio' | 'button' }) {
   const { colors, type, radii } = useTheme();
   const sub = `${displayINR(wallet.amount)} ${wallet.noLimit ? 'spent' : 'left'}`;
   return (
     <PressScale
-      accessibilityRole="radio"
+      accessibilityRole={role}
       accessibilityLabel={`${wallet.name}, ${sub}`}
-      aria-checked={selected}
+      aria-checked={role === 'radio' ? selected : undefined}
       onPress={() => onSelect(wallet.id)}
       containerStyle={styles.cell}
       style={[styles.tile, { borderRadius: radii.tile, backgroundColor: colors.cardAlt, borderColor: selected ? colors.ink : 'transparent' }]}

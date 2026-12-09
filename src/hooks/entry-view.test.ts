@@ -46,6 +46,7 @@ describe('entryTitle', () => {
     { case: 'payment with only a UPI ID', over: { merchantName: null, note: null, merchantUpiId: 'shop@ybl' }, expected: 'shop@ybl' },
     { case: 'manual debit with nothing', over: { merchantName: null, note: null, merchantUpiId: null, source: 'manual' }, expected: 'Expense' },
     { case: 'assigned bank debit with nothing', over: { merchantName: null, note: null, merchantUpiId: null, source: 'sms' }, expected: 'Bank debit' },
+    { case: 'notification debit with nothing', over: { merchantName: null, note: null, merchantUpiId: null, source: 'notification' }, expected: 'UPI payment' },
   ])('$case', ({ over, expected }) => {
     expect(entryTitle(row(over))).toBe(expected);
   });
@@ -274,6 +275,9 @@ describe('verifyLine', () => {
     { case: 'payment you marked as paid says so', over: { verification: 'manual', source: 'qr' }, expected: { text: 'Marked as paid by you', tone: 'muted' } },
     { case: 'credit has none', over: { kind: 'credit', verification: null, source: 'cycle' }, expected: null },
     { case: 'cancelled has none', over: { status: 'cancelled', verification: 'sms', source: 'qr' }, expected: null },
+    // Story 30: the app comes from the notification signal id.
+    { case: 'a GPay notification verified it', over: { verification: 'notification', source: 'qr', smsId: 'n-gpay-1' }, expected: { text: 'Verified by GPay notification', tone: 'success' } },
+    { case: 'a notification from an unknown app', over: { verification: 'notification', source: 'qr', smsId: 'x' }, expected: { text: 'Verified by a UPI app notification', tone: 'success' } },
   ])('$case', ({ over, expected }) => {
     expect(verifyLine(detail(over))).toEqual(expected);
   });
@@ -292,6 +296,9 @@ describe('entryDetailView', () => {
     { case: 'expire', over: { kind: 'expire', amount: 3000, source: 'cycle', verification: null }, expected: { amountLabel: '₹30', subtitle: 'Unused money at month end' } },
     { case: 'manual note is the title, not repeated', over: { note: 'Coffee', source: 'manual' }, expected: { title: 'Coffee', subtitle: 'Added by hand', note: null, verify: null } },
     { case: 'assigned bank debit', over: { source: 'sms', verification: 'sms' }, expected: { subtitle: 'From a bank SMS' } },
+    { case: 'story 30: an entry made from a GPay notification', over: { source: 'notification', verification: 'notification', smsId: 'n-gpay-1' }, expected: { subtitle: 'From GPay notification' } },
+    { case: 'story 30: from a PhonePe notification, later verified by SMS', over: { source: 'notification', verification: 'sms', smsId: 'n-phonepe-1' }, expected: { subtitle: 'From PhonePe notification', verify: { text: 'Verified by bank SMS', tone: 'success' } } },
+    { case: 'a notification entry with a UPI ID shows the UPI ID', over: { source: 'notification', verification: 'notification', smsId: 'n-gpay-1', merchantUpiId: 'tea@ybl' }, expected: { subtitle: 'tea@ybl', verify: { text: 'Verified by GPay notification', tone: 'success' } } },
     { case: 'cancelled is struck', over: { status: 'cancelled', source: 'qr', merchantName: 'Fresh Mart' }, expected: { struck: true, tag: 'cancelled', verify: null } },
     { case: 'no UPI reference', over: { upiRef: null }, expected: { upiRef: null } },
     { case: 'wallet chip', over: {}, expected: { wallet: { emoji: '🍜', name: 'Food', accent: 'lavender' } } },

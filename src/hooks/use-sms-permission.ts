@@ -18,6 +18,7 @@ export type SmsPermissionHookState =
 export function useSmsPermission() {
   const { sms } = useServices();
   const [state, setState] = useState<SmsPermissionHookState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -32,7 +33,7 @@ export function useSmsPermission() {
       active = false;
       appState.remove();
     };
-  }, [sms]);
+  }, [sms, attempt]);
 
   const request = async (): Promise<PermissionState> => {
     try {
@@ -45,5 +46,11 @@ export function useSmsPermission() {
     }
   };
 
-  return { state, request };
+  /** Checks the permission again after an error. */
+  const retry = () => {
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  };
+
+  return { state, request, retry };
 }

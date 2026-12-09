@@ -1,6 +1,8 @@
 // SPEC.md section 5, matching a pending payment, and the 30-minute auto-confirm. Pure functions.
-import type { Entry } from '@/types/ledger';
+import type { Entry, Verification } from '@/types/ledger';
 import type { BankSms } from '@/types/payments';
+
+import { strongerVerification } from './signal-dedup';
 
 /** Rule 2: the SMS may arrive up to 1 minute before the payment started. */
 export const MATCH_BEFORE_MS = 60_000;
@@ -84,4 +86,16 @@ export function matchSmsToHolds(
 export function dueForAutoConfirm(pending: Entry[], now: string): Entry[] {
   const cutoff = ms(now) - MATCH_AFTER_MS;
   return pending.filter((e) => isHold(e) && ms(e.occurredAt) <= cutoff).sort(oldestFirst);
+}
+
+/**
+ * A confirmed bapp payment (auto-confirmed, or a QR payment marked paid or confirmed by a
+ * notification) that a signal with `verification` would raise, and whose reference does not
+ * conflict with `upiRef`. Expenses added by hand attach by `attachesToManual` instead.
+ */
+export function upgradableBy(entry: Entry, verification: Verification, upiRef: string | null): boolean {
+  if (entry.kind !== 'debit' || entry.status !== 'confirmed') return false;
+  if (entry.verification !== 'auto' && entry.source !== 'qr') return false;
+  if (entry.verification === null || strongerVerification(entry.verification, verification) === entry.verification) return false;
+  return entry.upiRef === null || entry.upiRef === upiRef;
 }

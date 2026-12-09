@@ -37,6 +37,16 @@ const NAME_PATTERNS = [
   /\bUPI\/P2[AM]\/\d{12}\/([^\n/]+)/i, // Axis and others: "UPI/P2M/<ref>/SHARMA TEA STALL"
 ];
 
+const HAS_LETTER = /[a-z]/i;
+
+/**
+ * Every pattern, in the order DebitSms.kt declares its copies. The outside-payment card parses SMS
+ * in Kotlin before the app starts; sms-parse-kotlin.test.ts fails when the two lists drift.
+ */
+export const PARSE_PATTERNS: readonly RegExp[] = [
+  BANK_SENDER, DEBIT_WORD, CREDIT_WORD, NOT_YET, UPI_WORD, ...AMOUNT_PATTERNS, UPI_ID, ...REF_PATTERNS, ...NAME_PATTERNS, HAS_LETTER,
+];
+
 /** SPEC.md section 5: true for a bank sender ID such as `AX-HDFCBK` or `JD-ICICIT-S`, false for a phone number. */
 export function isBankSender(sender: string): boolean {
   return BANK_SENDER.test(sender.trim());
@@ -62,7 +72,7 @@ function isDebit(body: string): boolean {
 function payeeName(body: string): string | null {
   for (const pattern of NAME_PATTERNS) {
     const name = pattern.exec(body)?.[1]?.trim();
-    if (name && !name.includes('@') && /[a-z]/i.test(name)) return name;
+    if (name && !name.includes('@') && HAS_LETTER.test(name)) return name;
   }
   return null;
 }

@@ -1,5 +1,5 @@
 // `pay-notenough` (SPEC.md F2): between tapping Pay and opening the UPI app. "Not enough in
-// Food. You're ₹160 short." with "Pay anyway" and "Cancel".
+// Food. You're ₹160 short." with "Pay anyway" and "Cancel". Quick add reuses it.
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -8,24 +8,45 @@ import { displayINR } from '@/components/format';
 import { AlertIcon } from '@/components/icons';
 import { Sheet } from '@/components/sheet';
 import type { PayPhase } from '@/hooks/use-pay';
+import type { Paise } from '@/types/ledger';
 import { tint, useTheme } from '@/theme';
 
 const ICON_CIRCLE = 64;
 const WARNING_TINT = 0.2;
 
-type Props = { phase: PayPhase; onPayAnyway: () => void; onCancel: () => void };
+export type NotEnoughView = {
+  walletName: string;
+  shortfall: Paise;
+  /**
+   * How far below zero "Pay anyway" takes the wallet, for "Paying anyway takes Food to minus
+   * ₹160." Null leaves that sentence out.
+   */
+  overspendBy: Paise | null;
+};
 
-export function NotEnoughSheet({ phase, onPayAnyway, onCancel }: Props) {
+/** Pay's not-enough phase. The payment service's shortfall is the balance after paying, below zero. */
+export function payNotEnough(phase: PayPhase): NotEnoughView | null {
+  return phase.name === 'not-enough' ? { walletName: phase.walletName, shortfall: phase.shortfall, overspendBy: phase.shortfall } : null;
+}
+
+type Props = {
+  /** Null closes the sheet. */
+  notEnough: NotEnoughView | null;
+  onPayAnyway: () => void;
+  onCancel: () => void;
+};
+
+export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel }: Props) {
   const { colors, type } = useTheme();
-  const open = phase.name === 'not-enough';
   // Keep the last wallet and shortfall while the sheet slides away, so the text never blanks.
-  const [shown, setShown] = useState(open ? phase : null);
-  if (open && phase !== shown) setShown(phase);
+  const [shown, setShown] = useState(notEnough);
+  if (notEnough && (notEnough.walletName !== shown?.walletName || notEnough.shortfall !== shown.shortfall || notEnough.overspendBy !== shown.overspendBy)) setShown(notEnough);
   const walletName = shown?.walletName ?? '';
   const short = shown ? displayINR(shown.shortfall) : '';
+  const after = shown && shown.overspendBy !== null ? ` Paying anyway takes ${walletName} to minus ${displayINR(shown.overspendBy)}.` : '';
 
   return (
-    <Sheet isPresented={open} onDismiss={onCancel} testID="pay-notenough-sheet">
+    <Sheet isPresented={notEnough !== null} onDismiss={onCancel} testID="pay-notenough-sheet">
       <View style={styles.body}>
         <View style={[styles.icon, { backgroundColor: tint(colors.warning, WARNING_TINT) }]}>
           <AlertIcon color={colors.warningInk} size={28} />
@@ -34,7 +55,7 @@ export function NotEnoughSheet({ phase, onPayAnyway, onCancel }: Props) {
           Not enough in {walletName}
         </Text>
         <Text style={[type.body, styles.centre, styles.line, { color: colors.textMuted }]}>
-          You&apos;re {short} short. Paying anyway takes {walletName} to minus {short}.
+          {`You're ${short} short.${after}`}
         </Text>
         <PrimaryPill label="Pay anyway" onPress={onPayAnyway} style={styles.stretch} testID="pay-anyway" />
         <TextLink label="Cancel" onPress={onCancel} testID="pay-notenough-cancel" />

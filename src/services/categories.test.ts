@@ -1,7 +1,7 @@
 import type { CategoryTag, Wallet } from '@/types/ledger';
 import type { MerchantMemory } from '@/types/payments';
 
-import { suggestWallet, tagForMcc, type WalletSuggestion } from './categories';
+import { BRAND_WORDS, brandRules, knownWallet, type KnownWallet, suggestWallet, tagForMcc, tagForPayee, type WalletSuggestion } from './categories';
 
 // SPEC.md section 6: category code to tag table
 describe('tagForMcc', () => {
@@ -89,5 +89,90 @@ describe('suggestWallet', () => {
     { case: 'no wallets at all is null', wallets: [], memory: memory('food'), mcc: '5812', expected: null },
   ])('$case', ({ wallets, memory: mem, mcc, expected }) => {
     expect(suggestWallet({ wallets, memory: mem, mcc })).toEqual(expected);
+  });
+});
+
+// SPEC.md section 5, payments made outside bapp: brand words table, copied from the SPEC so a typo fails a row
+const SPEC_BRANDS: [CategoryTag, string[]][] = [
+  ['groceries', ['instamart', 'blinkit', 'zepto', 'bigbasket', 'dmart', 'jiomart', 'grofers']],
+  ['food', ['swiggy', 'zomato', 'eatsure', 'dominos', 'mcdonalds', 'starbucks', 'kfc']],
+  ['travel', ['uber', 'olacabs', 'rapido', 'irctc', 'redbus', 'makemytrip', 'goibibo', 'indigo', 'iocl', 'indianoil', 'bpcl', 'hpcl', 'fastag']],
+  ['shopping', ['amazon', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'tatacliq']],
+  ['entertainment', ['bookmyshow', 'netflix', 'spotify', 'hotstar', 'jiohotstar', 'pvr', 'inox', 'district']],
+];
+
+describe('BRAND_WORDS: SPEC table', () => {
+  it('lists every word in SPEC order', () => {
+    expect(BRAND_WORDS).toEqual(SPEC_BRANDS.flatMap(([tag, words]) => words.map((word) => ({ word, tag }))));
+  });
+});
+
+// SPEC.md section 5: brand match rules (whole word, prefix for 5+ letters, name or UPI ID before @, first brand wins)
+describe('tagForPayee', () => {
+  it.each<{ case: string; name: string | null; upiId: string | null; expected: CategoryTag | null }>([
+    { case: 'brand in the payee name', name: 'SWIGGY LIMITED', upiId: null, expected: 'food' },
+    { case: 'brand in the UPI ID before @', name: null, upiId: 'zomato-order@hdfcbank', expected: 'food' },
+    { case: 'brand word starts a longer UPI token (5+ letters)', name: null, upiId: 'swiggyupi@axisbank', expected: 'food' },
+    { case: 'short word (under 5 letters) must match whole: uberx is not uber', name: null, upiId: 'uberx@icici', expected: null },
+    { case: 'short word matches as a whole word', name: 'UBER INDIA', upiId: null, expected: 'travel' },
+    { case: 'three-letter word matches whole', name: 'KFC KORAMANGALA', upiId: null, expected: 'food' },
+    { case: 'short word inside another word does not match', name: 'PVRL TRADERS', upiId: null, expected: null },
+    { case: 'word inside, not at the start, does not match', name: 'MYSWIGGY', upiId: null, expected: null },
+    { case: 'bank handle after @ is ignored', name: null, upiId: 'tea@amazon', expected: null },
+    { case: 'case is ignored', name: 'Zepto Marketplace', upiId: null, expected: 'groceries' },
+    { case: 'Swiggy Instamart is groceries: first brand wins', name: 'SWIGGY INSTAMART', upiId: null, expected: 'groceries' },
+    { case: 'name checked with UPI ID too', name: 'SHARMA TEA', upiId: 'bookmyshow@icici', expected: 'entertainment' },
+    { case: 'small-shop QR ID says nothing', name: null, upiId: 'q123456789@ybl', expected: null },
+    { case: 'personal UPI ID says nothing', name: 'RAHUL SHARMA', upiId: 'rahul@okicici', expected: null },
+    { case: 'no name and no UPI ID', name: null, upiId: null, expected: null },
+    { case: 'empty strings', name: '', upiId: '', expected: null },
+    { case: 'punctuation splits words', name: 'IRCTC-E-TICKETING', upiId: null, expected: 'travel' },
+  ])('$case', ({ name, upiId, expected }) => {
+    expect(tagForPayee(name, upiId)).toBe(expected);
+  });
+});
+
+const GROCERY = wallet('grocery', { categoryTag: 'groceries', sortOrder: 3 });
+const remembered = (upiId: string, walletId: string): MerchantMemory => ({ upiId, walletId, lastName: upiId });
+
+// SPEC.md section 5: the outside-payment wallet is memory, then brand. Never Other by default.
+describe('knownWallet', () => {
+  it.each<{ case: string; wallets: Wallet[]; memory: MerchantMemory | null; name: string | null; upiId: string | null; expected: KnownWallet | null }>([
+    { case: 'memory wins over the brand', wallets: WALLETS, memory: remembered('swiggy@icici', 'fun'), name: null, upiId: 'swiggy@icici', expected: { walletId: 'fun', reason: 'memory' } },
+    { case: 'memory can point at Other (you picked it)', wallets: WALLETS, memory: remembered('rahul@okicici', 'other'), name: null, upiId: 'rahul@okicici', expected: { walletId: 'other', reason: 'memory' } },
+    { case: 'archived memory wallet falls to the brand', wallets: [...WALLETS, OLD_FOOD], memory: remembered('netflix@hdfc', 'old-food'), name: null, upiId: 'netflix@hdfc', expected: { walletId: 'fun', reason: 'brand' } },
+    { case: 'brand picks the wallet with that tag', wallets: WALLETS, memory: null, name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
+    { case: 'two wallets share the tag: lowest sort order', wallets: [SNACKS, FOOD, OTHER], memory: null, name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
+    { case: 'archived tagged wallet is skipped', wallets: [OLD_FOOD, OTHER], memory: null, name: 'ZOMATO', upiId: null, expected: null },
+    { case: 'brand with no wallet for its tag is unknown, not Other', wallets: WALLETS, memory: null, name: 'UBER', upiId: null, expected: null },
+    { case: 'unknown merchant is null, not Other', wallets: WALLETS, memory: null, name: null, upiId: 'q123456@ybl', expected: null },
+    { case: 'groceries brand to a groceries wallet', wallets: [...WALLETS, GROCERY], memory: null, name: 'BLINKIT', upiId: null, expected: { walletId: 'grocery', reason: 'brand' } },
+    { case: 'no wallets', wallets: [], memory: remembered('a@b', 'food'), name: 'ZOMATO', upiId: 'a@b', expected: null },
+  ])('$case', ({ wallets, memory: mem, name, upiId, expected }) => {
+    expect(knownWallet({ wallets, memory: mem, payeeName: name, payeeUpiId: upiId })).toEqual(expected);
+  });
+});
+
+// SPEC.md section 5: the card's brand words, resolved to active wallets in brand order. A word whose
+// tag has no wallet stays in the list with a null wallet, so it still wins over later words.
+const wordsTo = (tag: CategoryTag, walletId: string | null) =>
+  SPEC_BRANDS.find(([t]) => t === tag)![1].map((word) => ({ word, walletId }));
+const allWords = (to: Partial<Record<CategoryTag, string>>) => SPEC_BRANDS.flatMap(([tag]) => wordsTo(tag, to[tag] ?? null));
+
+describe('brandRules', () => {
+  it.each<{ case: string; wallets: Wallet[]; expected: { word: string; walletId: string | null }[] }>([
+    { case: 'no wallets: every word, no wallet', wallets: [], expected: allWords({}) },
+    { case: 'only untagged wallets', wallets: [OTHER], expected: allWords({}) },
+    { case: 'archived tagged wallet gives no wallet', wallets: [OLD_FOOD], expected: allWords({}) },
+    { case: 'food wallet gets every food word, in order', wallets: [FOOD, OTHER], expected: allWords({ food: 'food' }) },
+    { case: 'groceries words come before food words', wallets: [FOOD, GROCERY], expected: allWords({ groceries: 'grocery', food: 'food' }) },
+    { case: 'shared tag resolves to the lowest sort order', wallets: [SNACKS, FOOD], expected: allWords({ food: 'food' }) },
+    {
+      case: 'no groceries wallet: instamart stays first with no wallet, so Swiggy Instamart is not Food',
+      wallets: [FOOD],
+      expected: [...wordsTo('groceries', null), ...wordsTo('food', 'food'), ...wordsTo('travel', null), ...wordsTo('shopping', null), ...wordsTo('entertainment', null)],
+    },
+  ])('$case', ({ wallets, expected }) => {
+    expect(brandRules(wallets)).toEqual(expected);
   });
 });

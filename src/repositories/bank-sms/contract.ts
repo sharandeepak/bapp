@@ -13,7 +13,8 @@ const REF = '612345678901';
 export function sms(id: string, over: Partial<BankSms> = {}): BankSms {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
-    payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', upiRef: REF, status: 'unassigned', entryId: null, ...over,
+    payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', upiRef: REF, status: 'unassigned', entryId: null,
+    source: 'sms', app: null, pairedId: null, ...over,
   };
 }
 
@@ -118,6 +119,27 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect(await repos.entries.get('manual')).toEqual(assigned);
     });
 
+    // .scratch/payment-signals/spec.md, duplicate rule: both signals of one payment point at its one entry.
+    it.each<{ case: string; paired: BankSms; expected: BankSms }>([
+      {
+        case: 'the paired signal with no entry gets the entry id',
+        paired: sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1' }),
+        expected: sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1', entryId: 'manual' }),
+      },
+      {
+        case: 'a paired signal that already has an entry keeps it',
+        paired: sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1', entryId: 'pay' }),
+        expected: sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1', entryId: 'pay' }),
+      },
+    ])('$case', async ({ paired, expected }) => {
+      const repos = await seeded();
+      await repos.sms.insert(sms('s1', { pairedId: 'n-1' }), NOW);
+      await repos.sms.insert(paired, NOW);
+      await repos.sms.assign('s1', assigned, NOW);
+      expect(await repos.sms.get('s1')).toEqual(sms('s1', { pairedId: 'n-1', status: 'assigned', entryId: 'manual' }));
+      expect(await repos.sms.get('n-1')).toEqual(expected);
+    });
+
     it('missing SMS throws and inserts no entry', async () => {
       const repos = await seeded();
       await expect(repos.sms.assign('nope', assigned, NOW)).rejects.toThrow();
@@ -130,6 +152,91 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       await repos.entries.update('pay', { upiRef: REF }, NOW);
       await expect(repos.sms.assign('s1', assigned, NOW)).rejects.toThrow(DuplicateUpiRefError);
       expect(await repos.sms.get('s1')).toEqual(sms('s1'));
+    });
+  });
+
+  // .scratch/payment-signals/spec.md, duplicate rule: the second signal of a payment links to the first.
+  describe(`${name}: pair`, () => {
+    /** A notification for the same payment, no reference, 4 minutes earlier. */
+    const notif = (over: Partial<BankSms> = {}) =>
+      sms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', upiRef: null, payeeUpiId: null, receivedAt: '2026-12-20T04:27:00.000Z', ...over });
+    const ATTACH = { verification: 'sms', upiRef: REF, merchantUpiId: 'tea@okaxis' } as const;
+    const ADDED = entry('added', { source: 'notification', verification: 'notification', amount: 20000, upiRef: null, merchantUpiId: null, smsId: 'n-1' });
+
+    it.each<{ case: string; partner: BankSms; second: BankSms; partnerPatch: object; entryPatch: object | null; expected: { second: BankSms; partner: BankSms; entry: object | null } }>([
+      {
+        case: 'SMS attaches to the entry a notification made, links both ways and fills the entry',
+        partner: notif({ status: 'assigned', entryId: 'added' }),
+        second: sms('s1', { status: 'matched', entryId: 'added', pairedId: 'n-1' }),
+        partnerPatch: { upiRef: REF, payeeUpiId: 'tea@okaxis' },
+        entryPatch: ATTACH,
+        expected: {
+          second: sms('s1', { status: 'matched', entryId: 'added', pairedId: 'n-1' }),
+          partner: notif({ status: 'assigned', entryId: 'added', pairedId: 's1', upiRef: REF, payeeUpiId: 'tea@okaxis' }),
+          entry: { ...ADDED, ...ATTACH },
+        },
+      },
+      {
+        case: 'SMS for a notification in To review links both and fills the To review row',
+        partner: notif(),
+        second: sms('s1', { status: 'matched', pairedId: 'n-1' }),
+        partnerPatch: { upiRef: REF },
+        entryPatch: null,
+        expected: { second: sms('s1', { status: 'matched', pairedId: 'n-1' }), partner: notif({ pairedId: 's1', upiRef: REF }), entry: ADDED },
+      },
+    ])('$case', async ({ partner, second, partnerPatch, entryPatch, expected }) => {
+      const repos = await seeded();
+      await repos.entries.insert(ADDED, NOW);
+      await repos.sms.insert(partner, NOW);
+      await expect(repos.sms.pair(second, partnerPatch, entryPatch, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get(second.id)).toEqual(expected.second);
+      expect(await repos.sms.get(partner.id)).toEqual(expected.partner);
+      expect(await repos.entries.get('added')).toEqual(expected.entry);
+    });
+
+    it('the same signal read twice writes nothing', async () => {
+      const repos = await seeded();
+      await repos.sms.insert(notif(), NOW);
+      await repos.sms.insert(sms('s1'), NOW);
+      await expect(repos.sms.pair(sms('s1', { status: 'matched', pairedId: 'n-1' }), {}, null, NOW)).resolves.toBe(false);
+      expect(await repos.sms.get('n-1')).toEqual(notif());
+    });
+
+    it.each<{ case: string; setup: BankSms[]; second: BankSms; entryPatch: object | null; error: unknown }>([
+      { case: 'missing partner throws', setup: [], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
+      { case: 'partner already paired throws', setup: [notif({ pairedId: 's0' })], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
+      { case: 'missing entry throws', setup: [notif({ status: 'assigned', entryId: 'nope' })], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: ATTACH, error: Error },
+      {
+        case: 'UPI reference used by another entry throws',
+        setup: [notif({ status: 'matched', entryId: 'pay' })],
+        second: sms('s1', { status: 'matched', entryId: 'pay', pairedId: 'n-1' }),
+        entryPatch: ATTACH,
+        error: DuplicateUpiRefError,
+      },
+    ])('$case and writes nothing', async ({ setup, second, entryPatch, error }) => {
+      const repos = await seeded();
+      await repos.entries.insert(entry('other', { upiRef: REF }), NOW);
+      for (const row of setup) await repos.sms.insert(row, NOW);
+      await expect(repos.sms.pair(second, { upiRef: REF }, entryPatch, NOW)).rejects.toThrow(error as typeof Error);
+      expect(await repos.sms.get('s1')).toBeNull();
+      for (const row of setup) expect(await repos.sms.get(row.id)).toEqual(row);
+      expect(await repos.entries.get('pay')).toEqual(PENDING);
+    });
+  });
+
+  describe(`${name}: listReceivedBetween`, () => {
+    it.each<{ case: string; from: string; to: string; expected: string[] }>([
+      { case: 'bounds are inclusive, oldest first, ties by id', from: '2026-12-20T04:21:00.000Z', to: '2026-12-20T04:41:00.000Z', expected: ['a', 'b', 'c', 'd'] },
+      { case: 'a window that holds one signal', from: '2026-12-20T04:30:00.000Z', to: '2026-12-20T04:32:00.000Z', expected: ['b', 'c'] },
+      { case: 'one millisecond past each edge leaves the edge signals out', from: '2026-12-20T04:21:00.001Z', to: '2026-12-20T04:40:59.999Z', expected: ['b', 'c'] },
+      { case: 'an empty window is empty', from: '2026-12-20T05:00:00.000Z', to: '2026-12-20T06:00:00.000Z', expected: [] },
+    ])('$case', async ({ from, to, expected }) => {
+      const repos = await seeded();
+      await repos.sms.insert(sms('d', { receivedAt: '2026-12-20T04:41:00.000Z', status: 'ignored' }), NOW);
+      await repos.sms.insert(sms('c', { receivedAt: '2026-12-20T04:31:00.000Z' }), NOW);
+      await repos.sms.insert(sms('b', { receivedAt: '2026-12-20T04:31:00.000Z', source: 'notification', app: 'gpay' }), NOW);
+      await repos.sms.insert(sms('a', { receivedAt: '2026-12-20T04:21:00.000Z' }), NOW);
+      expect((await repos.sms.listReceivedBetween(from, to)).map((s) => s.id)).toEqual(expected);
     });
   });
 }

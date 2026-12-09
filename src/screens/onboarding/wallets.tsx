@@ -35,7 +35,7 @@ export function OnboardingWallets() {
 
   return (
     <OnboardingFrame
-      step={2}
+      step="wallets"
       title="Your wallets"
       subtitle="Tap a wallet to edit it. Each one tops up on the 1st."
       cta="Continue"

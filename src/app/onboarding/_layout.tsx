@@ -3,12 +3,12 @@ import { Stack } from 'expo-router';
 import { OnboardingProvider } from '@/hooks/use-onboarding';
 import { motion, useTheme } from '@/theme';
 
-export const unstable_settings = { initialRouteName: 'welcome' };
+export const unstable_settings = { anchor: 'welcome' };
 
 export default function OnboardingLayout() {
   const { reduceMotion } = useTheme();
   return (
-    // Holds the answers across the four steps until Finish saves them.
+    // Holds the answers across the steps until "Go to Home" saves them.
     <OnboardingProvider>
       <Stack
         screenOptions={{
@@ -24,7 +24,13 @@ export default function OnboardingLayout() {
         <Stack.Screen name="welcome" />
         <Stack.Screen name="wallets" />
         <Stack.Screen name="upi-apps" />
-        <Stack.Screen name="permissions" />
+        <Stack.Screen name="how-it-works" />
+        <Stack.Screen name="notifications" />
+        <Stack.Screen name="notifications-help" />
+        <Stack.Screen name="upi-notifications" />
+        <Stack.Screen name="sms" />
+        <Stack.Screen name="wallet-card" />
+        <Stack.Screen name="done" />
       </Stack>
     </OnboardingProvider>
   );

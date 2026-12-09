@@ -1,6 +1,7 @@
 import type { PermissionState } from '@/types/device';
+import type { CardAccess } from '@/types/payments';
 
-import { archivedLabel, AUTO_CONFIRM_LABEL, permissionCardView, type PermissionCardView, smsRowView, type SmsRowView, walletCountLabels } from './settings-view';
+import { archivedLabel, AUTO_CONFIRM_LABEL, cardRowView, type CardRowView, permissionCardView, type PermissionCardView, smsRowView, type SmsRowView, walletCountLabels } from './settings-view';
 
 // SPEC.md section 8: Read bank SMS "On or off. Shows permission state. Android custom build only."
 describe('smsRowView', () => {
@@ -58,5 +59,18 @@ describe('walletCountLabels', () => {
 describe('AUTO_CONFIRM_LABEL', () => {
   it('reads the 30 minute window as the design writes it', () => {
     expect(AUTO_CONFIRM_LABEL).toBe('30 min');
+  });
+});
+
+// SPEC.md section 8 and 10: Payment cards row.
+describe('cardRowView', () => {
+  it.each<{ case: string; access: CardAccess; smsOn: boolean; expected: CardRowView }>([
+    { case: 'web, iOS or Expo Go', access: 'unavailable', smsOn: true, expected: { status: 'Android app only', tone: 'muted', actionable: false } },
+    { case: 'SMS receive permission missing', access: 'needs-sms', smsOn: true, expected: { status: 'Tap to allow SMS', tone: 'warning', actionable: true } },
+    { case: 'overlay permission missing', access: 'needs-overlay', smsOn: true, expected: { status: 'Tap to allow "Display over other apps"', tone: 'warning', actionable: true } },
+    { case: 'ready with SMS on', access: 'ready', smsOn: true, expected: { status: 'On', tone: 'success', actionable: false } },
+    { case: 'ready but SMS off', access: 'ready', smsOn: false, expected: { status: 'Turn on Read bank SMS first', tone: 'muted', actionable: false } },
+  ])('$case', ({ access, smsOn, expected }) => {
+    expect(cardRowView(access, smsOn)).toEqual(expected);
   });
 });

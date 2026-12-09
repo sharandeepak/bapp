@@ -9,6 +9,11 @@ import { motion, radii, ThemeProvider, useTheme, useThemeFonts } from "@/theme";
 
 SplashScreen.preventAutoHideAsync();
 
+// Home sits under any screen opened by a deep link on a cold start, so `bapp://quick-add` opens
+// as a sheet over Home and closing it lands there. Before onboarding, Home is guarded and
+// redirects to /onboarding as before.
+export const unstable_settings = { anchor: "(tabs)" };
+
 export default function RootLayout() {
   const fontsReady = useThemeFonts();
   // The splash stays up until fonts load. AppProvider hides it once migrations finish.
@@ -81,6 +86,8 @@ function RootStack() {
           <Stack.Screen name="settings/wallets" />
           <Stack.Screen name="settings/archived" />
           <Stack.Screen name="settings/upi-apps" />
+          <Stack.Screen name="settings/payment-detection" />
+          <Stack.Screen name="quick-add" options={sheet} />
         </Stack.Protected>
       </Stack>
     </>

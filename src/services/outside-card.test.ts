@@ -1,0 +1,253 @@
+import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
+import type { CardChoice, CardState, CardWallet, MerchantMemory } from '@/types/payments';
+import type { MerchantNameMemory } from '@/types/signals';
+
+import { BRAND_WORDS } from './categories';
+import { buildCardState, choiceForSms, choiceMatches, isStaleChoice, nearPendingPayment } from './outside-card';
+
+const T = '2026-12-20T04:31:00.000Z';
+const at = (ms: number) => new Date(Date.parse(T) + ms).toISOString();
+
+function choice(id: string, over: Partial<CardChoice> = {}): CardChoice {
+  return { id, amount: 20000, upiRef: null, payeeUpiId: null, receivedAt: T, walletId: 'food', by: 'user', decidedAt: T, ...over };
+}
+
+type Sms = { amount: number; upiRef: string | null; receivedAt: string };
+const sms = (over: Partial<Sms> = {}): Sms => ({ amount: 20000, upiRef: null, receivedAt: T, ...over });
+
+// SPEC.md section 5, payments made outside bapp: a choice belongs to an SMS by amount, then
+// reference, else time within 2 minutes.
+describe('choiceMatches', () => {
+  it.each<{ case: string; choice: CardChoice; sms: Sms; expected: boolean }>([
+    { case: 'same amount and reference, an hour apart', choice: choice('c', { upiRef: '612345678901' }), sms: sms({ upiRef: '612345678901', receivedAt: at(3_600_000) }), expected: true },
+    { case: 'different references at the same time', choice: choice('c', { upiRef: '612345678901' }), sms: sms({ upiRef: '612345678902' }), expected: false },
+    { case: 'different amount, same reference', choice: choice('c', { upiRef: '612345678901' }), sms: sms({ amount: 20001, upiRef: '612345678901' }), expected: false },
+    { case: 'choice has no reference, 1 minute apart', choice: choice('c'), sms: sms({ upiRef: '612345678901', receivedAt: at(60_000) }), expected: true },
+    { case: 'SMS has no reference, exactly 2 minutes apart', choice: choice('c', { upiRef: '612345678901' }), sms: sms({ receivedAt: at(120_000) }), expected: true },
+    { case: 'no references, one past 2 minutes', choice: choice('c'), sms: sms({ receivedAt: at(120_001) }), expected: false },
+    { case: 'SMS 2 minutes before the card', choice: choice('c'), sms: sms({ receivedAt: at(-120_000) }), expected: true },
+    { case: 'SMS one past 2 minutes before the card', choice: choice('c'), sms: sms({ receivedAt: at(-120_001) }), expected: false },
+    { case: 'no references, same time', choice: choice('c'), sms: sms(), expected: true },
+    { case: 'different amount, same time', choice: choice('c'), sms: sms({ amount: 10000 }), expected: false },
+  ])('$case', ({ choice: c, sms: s, expected }) => {
+    expect(choiceMatches(c, s)).toBe(expected);
+  });
+});
+
+// SPEC.md section 5: which waiting choice an SMS takes.
+describe('choiceForSms', () => {
+  it.each<{ case: string; choices: CardChoice[]; sms: Sms; expected: string | null }>([
+    { case: 'no choices', choices: [], sms: sms(), expected: null },
+    { case: 'no match', choices: [choice('a', { amount: 1 })], sms: sms(), expected: null },
+    { case: 'one match', choices: [choice('a')], sms: sms(), expected: 'a' },
+    { case: 'Skip is a choice too', choices: [choice('a', { walletId: null })], sms: sms(), expected: 'a' },
+    { case: 'two matches: closest time wins', choices: [choice('far', { receivedAt: at(90_000) }), choice('near', { receivedAt: at(10_000) })], sms: sms(), expected: 'near' },
+    { case: 'same distance: earlier decision wins', choices: [choice('late', { decidedAt: at(5_000) }), choice('early', { decidedAt: at(1_000) })], sms: sms(), expected: 'early' },
+    { case: 'reference match beats a closer time-only match', choices: [choice('time'), choice('ref', { upiRef: '612345678901', receivedAt: at(100_000) })], sms: sms({ upiRef: '612345678901' }), expected: 'ref' },
+  ])('$case', ({ choices, sms: s, expected }) => {
+    expect(choiceForSms(choices, s)?.id ?? null).toBe(expected);
+  });
+});
+
+// SPEC.md section 5: choices that match nothing for 1 day are dropped.
+describe('isStaleChoice', () => {
+  it.each<{ case: string; decidedAt: string; expected: boolean }>([
+    { case: 'just made', decidedAt: T, expected: false },
+    { case: 'exactly 1 day old', decidedAt: at(-86_400_000), expected: false },
+    { case: 'one past 1 day', decidedAt: at(-86_400_001), expected: true },
+    { case: 'decided in the future (clock moved back)', decidedAt: at(60_000), expected: false },
+  ])('$case', ({ decidedAt, expected }) => {
+    expect(isStaleChoice(choice('c', { decidedAt }), T)).toBe(expected);
+  });
+});
+
+const wallet = (id: string, over: Partial<Wallet> = {}): Wallet => ({
+  id, name: id, icon: '*', colorKey: 'lavender', categoryTag: null, monthlyAmount: 100000, unusedMoney: 'expire',
+  period: 'monthly', isSystem: false, sortOrder: 0, archivedAt: null, ...over,
+});
+const FOOD = wallet('food', { name: 'Food', icon: '🍜', categoryTag: 'food', sortOrder: 1 });
+const FUN = wallet('fun', { name: 'Fun', icon: '🎬', sortOrder: 0 });
+const OLD = wallet('old', { name: 'Old', archivedAt: '2026-11-01T00:00:00.000Z' });
+const OTHER = wallet('other', { name: 'Other', icon: '•', monthlyAmount: 0, isSystem: true, sortOrder: 9 });
+const mem = (upiId: string, walletId: string): MerchantMemory => ({ upiId, walletId, lastName: upiId });
+const nameMem = (nameKey: string, walletId: string): MerchantNameMemory => ({ nameKey, walletId, lastName: nameKey });
+const pending = (id: string, over: Partial<Entry> = {}): Entry => ({
+  id, walletId: 'food', kind: 'debit', status: 'pending', amount: 5000, periodKey: '2026-12', occurredAt: T, resolvedAt: null,
+  source: 'qr', verification: null, merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false, ...over,
+});
+const brandsTo = (to: Record<string, string>) => BRAND_WORDS.map(({ word, tag }) => ({ word, walletId: to[tag] ?? null }));
+const FOOD_BRANDS = brandsTo({ food: 'food' });
+const NO_BRANDS = brandsTo({});
+
+// SPEC.md section 3 and 5: the copy the card reads without opening the app.
+const total = (walletId: string, kind: EntryTotal['kind'], amount: number, over: Partial<EntryTotal> = {}): EntryTotal => ({
+  walletId, kind, status: 'confirmed', periodKey: '2026-12', amount, count: 1, ...over,
+});
+const cw = (w: Wallet, over: Partial<CardWallet> = {}): CardWallet => ({
+  id: w.id, name: w.name, icon: w.icon, accent: w.colorKey, left: 0, limit: w.monthlyAmount, spent: 0, rank: 0, isOther: w.isSystem, ...over,
+});
+type Input = Parameters<typeof buildCardState>[0];
+const input = (over: Partial<Input> = {}): Input => ({
+  smsEnabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, wallets: [], memories: [], nameMemories: [], pending: [], totals: [], now: T, ...over,
+});
+/** 1 January 2027, 00:00 in India (tests run with TZ=Asia/Kolkata). */
+const JAN_1 = '2026-12-31T18:30:00.000Z';
+const base = (over: Partial<CardState> = {}): CardState => ({
+  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], ...over,
+});
+
+describe('buildCardState', () => {
+  it.each<{ case: string; input: Input; expected: CardState }>([
+    {
+      case: 'nothing set up',
+      input: input({ smsEnabled: false }),
+      expected: base({ enabled: false }),
+    },
+    {
+      case: 'active wallets in sort order, archived left out, no spends: rank follows sort order',
+      input: input({ askNewMerchants: false, wallets: [OTHER, FOOD, OLD, FUN] }),
+      expected: base({
+        askNewMerchants: false,
+        wallets: [cw(FUN, { rank: 0 }), cw(FOOD, { rank: 1 }), cw(OTHER, { rank: 2, isOther: true })],
+        brands: FOOD_BRANDS,
+      }),
+    },
+    {
+      case: 'theme and haptics pass through',
+      input: input({ theme: 'dark', haptics: false }),
+      expected: base({ theme: 'dark', haptics: false }),
+    },
+    {
+      case: 'left: credits minus debits and expires plus adjusts; cancelled ignored; spent is this period only',
+      input: input({
+        wallets: [FOOD],
+        totals: [
+          total('food', 'credit', 600000),
+          total('food', 'debit', 100000, { count: 3 }),
+          total('food', 'debit', 20000, { status: 'pending' }),
+          total('food', 'debit', 50000, { status: 'cancelled', count: 4 }),
+          total('food', 'debit', 30000, { periodKey: '2026-11' }),
+          total('food', 'expire', 10000),
+          total('food', 'adjust', -5000),
+        ],
+      }),
+      expected: base({ wallets: [cw(FOOD, { left: 435000, spent: 120000 })], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'overspent wallet: left below zero',
+      input: input({ wallets: [FOOD], totals: [total('food', 'credit', 10000), total('food', 'debit', 22000)] }),
+      expected: base({ wallets: [cw(FOOD, { left: -12000, spent: 22000 })], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'rank: most debits this period first, last period and cancelled do not count',
+      input: input({
+        wallets: [FUN, FOOD, OTHER],
+        totals: [
+          total('food', 'debit', 1000, { count: 2 }),
+          total('other', 'debit', 1000, { count: 1 }),
+          total('other', 'debit', 1000, { count: 1, status: 'pending' }),
+          total('other', 'debit', 1000, { count: 1, status: 'cancelled' }),
+          total('fun', 'debit', 1000, { count: 9, periodKey: '2026-11' }),
+          total('fun', 'credit', 1000, { count: 9 }),
+        ],
+      }),
+      expected: base({
+        wallets: [
+          cw(FUN, { rank: 2 }),
+          cw(FOOD, { rank: 0, left: -1000, spent: 1000 }),
+          cw(OTHER, { rank: 1, left: -2000, spent: 2000, isOther: true }),
+        ],
+        brands: FOOD_BRANDS,
+      }),
+    },
+    {
+      case: 'rank: pending debits count, credits do not',
+      input: input({ wallets: [FUN, FOOD], totals: [total('food', 'debit', 1000, { status: 'pending' }), total('fun', 'credit', 1000, { count: 5 })] }),
+      expected: base({ wallets: [cw(FUN, { rank: 1, left: 1000 }), cw(FOOD, { rank: 0, left: -1000, spent: 1000 })], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'carry: last period credits and debits count toward left, not spent',
+      input: input({
+        wallets: [FOOD],
+        totals: [total('food', 'credit', 100000, { periodKey: '2026-11' }), total('food', 'debit', 30000, { periodKey: '2026-11' }), total('food', 'credit', 100000)],
+      }),
+      expected: base({ wallets: [cw(FOOD, { left: 170000 })], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'brand words skip an archived wallet with the tag',
+      input: input({ wallets: [{ ...FOOD, archivedAt: '2026-11-01T00:00:00.000Z' }] }),
+      expected: base(),
+    },
+    {
+      case: 'rank: a tie keeps sort order',
+      input: input({ wallets: [FUN, FOOD], totals: [total('food', 'debit', 1000), total('fun', 'debit', 1000)] }),
+      expected: base({ wallets: [cw(FUN, { rank: 0, left: -1000, spent: 1000 }), cw(FOOD, { rank: 1, left: -1000, spent: 1000 })], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'totals of an archived or unknown wallet are left out',
+      input: input({ wallets: [FOOD, OLD], totals: [total('old', 'debit', 1000, { count: 5 }), total('gone', 'debit', 1000, { count: 5 })] }),
+      expected: base({ wallets: [cw(FOOD)], brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'resetsAt: the last millisecond of December still resets on 1 January',
+      input: input({ now: '2026-12-31T18:29:59.999Z' }),
+      expected: base(),
+    },
+    {
+      case: 'resetsAt: the first moment of January resets on 1 February',
+      input: input({ now: JAN_1 }),
+      expected: base({ resetsAt: '2027-01-31T18:30:00.000Z' }),
+    },
+    {
+      case: '"Read payment notifications" off, "Read bank SMS" on',
+      input: input({ notificationsEnabled: false }),
+      expected: base({ notificationsEnabled: false }),
+    },
+    {
+      case: '"Read payment notifications" on, "Read bank SMS" off',
+      input: input({ smsEnabled: false, notificationsEnabled: true }),
+      expected: base({ enabled: false, notificationsEnabled: true }),
+    },
+    {
+      case: 'name memory keeps active wallets only, keys as stored',
+      input: input({ wallets: [FOOD, OLD], nameMemories: [nameMem('sharma tea stall', 'food'), nameMem('old shop', 'old'), nameMem('gone shop', 'gone')] }),
+      expected: base({ wallets: [cw(FOOD)], nameMemory: { 'sharma tea stall': 'food' }, brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'name memory and UPI ID memory are separate maps',
+      input: input({ wallets: [FOOD, FUN], memories: [mem('tea@okaxis', 'food')], nameMemories: [nameMem('tea', 'fun')] }),
+      expected: base({ wallets: [cw(FUN), cw(FOOD, { rank: 1 })], memory: { 'tea@okaxis': 'food' }, nameMemory: { tea: 'fun' }, brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'memory keeps active wallets only, keys lower-case',
+      input: input({ wallets: [FOOD, OLD], memories: [mem('Tea@OKAXIS', 'food'), mem('old@ybl', 'old'), mem('gone@ybl', 'gone')] }),
+      expected: base({ wallets: [cw(FOOD)], memory: { 'tea@okaxis': 'food' }, brands: FOOD_BRANDS }),
+    },
+    {
+      case: 'holds are pending debits only',
+      input: input({ pending: [pending('a', { amount: 20000, occurredAt: at(-60_000) }), pending('b', { kind: 'adjust' }), pending('c', { status: 'confirmed' })] }),
+      expected: base({ holds: [{ amount: 20000, startedAt: at(-60_000) }] }),
+    },
+  ])('$case', ({ input: i, expected }) => {
+    expect(buildCardState(i)).toEqual(expected);
+  });
+});
+
+// SPEC.md section 5 rule 4 and section 12: a pending bapp payment that started between 30 minutes
+// before and 1 minute after the SMS, of any amount.
+describe('nearPendingPayment', () => {
+  it.each<{ case: string; pending: Entry[]; expected: boolean }>([
+    { case: 'no pending payments', pending: [], expected: false },
+    { case: 'started at the same time', pending: [pending('a')], expected: true },
+    { case: 'different amount still counts', pending: [pending('a', { amount: 99900 })], expected: true },
+    { case: 'started exactly 30 minutes before', pending: [pending('a', { occurredAt: at(-1_800_000) })], expected: true },
+    { case: 'started one past 30 minutes before', pending: [pending('a', { occurredAt: at(-1_800_001) })], expected: false },
+    { case: 'started exactly 1 minute after', pending: [pending('a', { occurredAt: at(60_000) })], expected: true },
+    { case: 'started one past 1 minute after', pending: [pending('a', { occurredAt: at(60_001) })], expected: false },
+    { case: 'confirmed payment is not a hold', pending: [pending('a', { status: 'confirmed' })], expected: false },
+    { case: 'cancelled payment is not a hold', pending: [pending('a', { status: 'cancelled' })], expected: false },
+    { case: 'pending adjust is not a hold', pending: [pending('a', { kind: 'adjust' })], expected: false },
+  ])('$case', ({ pending: p, expected }) => {
+    expect(nearPendingPayment(p, T)).toBe(expected);
+  });
+});

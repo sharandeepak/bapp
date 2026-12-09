@@ -1,4 +1,5 @@
 import { WALLETS } from '@/repositories/entries/contract';
+import type { SmsInboxRepository } from '@/repositories/sms-inbox';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
@@ -34,7 +35,8 @@ function inbox(id: string, over: { at?: string; amount?: string; upi?: string; r
 function savedSms(id: string, over: Partial<BankSms> = {}): BankSms {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
-    payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, status: 'unassigned', entryId: null, ...over,
+    payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, status: 'unassigned', entryId: null,
+    source: 'sms', app: null, pairedId: null, ...over,
   };
 }
 
@@ -397,7 +399,12 @@ describe('SmsService simulate', () => {
   });
 
   it('a reader without simulate throws', async () => {
-    const smsInbox = { permission: async () => 'granted' as const, requestPermission: async () => 'granted' as const, readSince: async () => [] };
+    const card = new MemorySmsInboxRepository();
+    const smsInbox: SmsInboxRepository = {
+      permission: async () => 'granted' as const, requestPermission: async () => 'granted' as const, readSince: async () => [],
+      cardAccess: () => card.cardAccess(), requestCardAccess: () => card.requestCardAccess(), publishCardState: (s) => card.publishCardState(s),
+      listCardChoices: () => card.listCardChoices(), removeCardChoices: (ids) => card.removeCardChoices(ids),
+    };
     const services = createServices({ ...memoryRepositories(), smsInbox }, { clock: fixedClock(NOW), ids: sequentialIds() });
     expect(services.sms.canSimulate()).toBe(false);
     await expect(services.sms.simulate(inbox('s1'))).rejects.toThrow(SmsSimulatorUnavailableError);

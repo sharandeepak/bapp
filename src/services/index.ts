@@ -3,11 +3,13 @@
 import type { AuthRepository } from '@/repositories/auth';
 import type { BankSmsRepository } from '@/repositories/bank-sms';
 import type { CameraRepository } from '@/repositories/camera';
+import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
 import type { FilesRepository } from '@/repositories/files';
 import type { HapticsRepository } from '@/repositories/haptics';
 import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { MerchantsRepository } from '@/repositories/merchants';
+import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
@@ -23,6 +25,7 @@ import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
+import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
 import { SettingsService } from './settings-service';
 import { SmsService } from './sms-service';
@@ -37,6 +40,8 @@ export type Repositories = {
   bankSms: BankSmsRepository;
   maintenance: MaintenanceRepository;
   smsInbox: SmsInboxRepository;
+  paymentNotifications: PaymentNotificationsRepository;
+  deviceSettings: DeviceSettingsRepository;
   upiApps: UpiAppsRepository;
   sharer: SharerRepository;
   qrImage: QrImageRepository;
@@ -65,6 +70,8 @@ export type Services = {
   ledger: LedgerService;
   cycle: CycleService;
   payments: PaymentService;
+  /** Payment detection setup: onboarding steps 4 to 8 and Settings > Payment detection. */
+  paymentDetection: PaymentDetectionService;
   sms: SmsService;
   data: DataService;
 };
@@ -84,6 +91,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     ledger: new LedgerService(repos, deps),
     cycle: new CycleService(repos, deps),
     payments: new PaymentService(repos, deps),
+    paymentDetection: new PaymentDetectionService(repos, deps),
     sms: new SmsService(repos, deps),
     data: new DataService(repos, deps),
   };

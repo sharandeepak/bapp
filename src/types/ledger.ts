@@ -35,9 +35,14 @@ export type WalletInput = Pick<Wallet, 'name' | 'icon' | 'colorKey' | 'categoryT
 
 export type EntryKind = 'credit' | 'expire' | 'debit' | 'adjust';
 export type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
-/** sms: matched a bank SMS. auto: no SMS within 30 min, confirmed anyway. manual: added by hand. */
-export type Verification = 'sms' | 'auto' | 'manual';
-export type EntrySource = 'cycle' | 'qr' | 'manual' | 'sms';
+/**
+ * sms: matched a bank SMS. notification: matched a UPI app notification. auto: no signal within
+ * 30 min, confirmed anyway. manual: added or marked paid by hand. Weakest to strongest: auto,
+ * manual, notification, sms. A later signal only ever raises it.
+ */
+export type Verification = 'sms' | 'notification' | 'auto' | 'manual';
+/** sms and notification: an outside payment added from that signal. */
+export type EntrySource = 'cycle' | 'qr' | 'manual' | 'sms' | 'notification';
 
 export type Entry = {
   id: string;

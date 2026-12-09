@@ -1,4 +1,4 @@
-import { bankSms, entries, merchantMemory, settings, wallets } from '@/repositories/db/schema';
+import { bankSms, entries, merchantMemory, merchantNames, settings, wallets } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 
 import type { MaintenanceRepository } from './index';
@@ -16,6 +16,7 @@ export class SqliteMaintenanceRepository implements MaintenanceRepository {
       wallets: tx.select().from(wallets).orderBy(wallets.sortOrder, wallets.id).all(),
       entries: tx.select().from(entries).orderBy(entries.occurredAt, entries.id).all(),
       merchant_memory: tx.select().from(merchantMemory).orderBy(merchantMemory.upiId).all(),
+      merchant_names: tx.select().from(merchantNames).orderBy(merchantNames.nameKey).all(),
       bank_sms: tx.select().from(bankSms).orderBy(bankSms.receivedAt, bankSms.id).all(),
       settings: tx
         .select()
@@ -31,6 +32,7 @@ export class SqliteMaintenanceRepository implements MaintenanceRepository {
     this.db.transaction((tx) => {
       tx.delete(bankSms).run();
       tx.delete(merchantMemory).run();
+      tx.delete(merchantNames).run();
       tx.delete(entries).run();
       tx.delete(wallets).run();
       tx.delete(settings).run();

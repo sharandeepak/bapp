@@ -18,7 +18,7 @@ export function OnboardingWelcome() {
   };
 
   return (
-    <OnboardingFrame step={1} cta="Get started" onNext={next} testID="onboarding-welcome-screen">
+    <OnboardingFrame step="welcome" cta="Get started" onNext={next} testID="onboarding-welcome-screen">
       <View style={styles.intro}>
         <Text accessibilityRole="header" style={[type.display, styles.headline, { color: colors.text }]}>
           Spend with a plan.

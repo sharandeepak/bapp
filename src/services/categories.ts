@@ -55,3 +55,63 @@ export function suggestWallet(input: { wallets: Wallet[]; memory: MerchantMemory
   const other = active.find((w) => w.isSystem);
   return other ? { walletId: other.id, reason: 'other' } : null;
 }
+
+/** SPEC.md section 5, brands. Earlier groups win, so Swiggy Instamart is groceries, not food. */
+const BRANDS: readonly [CategoryTag, readonly string[]][] = [
+  ['groceries', ['instamart', 'blinkit', 'zepto', 'bigbasket', 'dmart', 'jiomart', 'grofers']],
+  ['food', ['swiggy', 'zomato', 'eatsure', 'dominos', 'mcdonalds', 'starbucks', 'kfc']],
+  ['travel', ['uber', 'olacabs', 'rapido', 'irctc', 'redbus', 'makemytrip', 'goibibo', 'indigo', 'iocl', 'indianoil', 'bpcl', 'hpcl', 'fastag']],
+  ['shopping', ['amazon', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'tatacliq']],
+  ['entertainment', ['bookmyshow', 'netflix', 'spotify', 'hotstar', 'jiohotstar', 'pvr', 'inox', 'district']],
+];
+
+/** Every brand word in match order. The outside-payment card (Kotlin) gets the same list, resolved to wallets. */
+export const BRAND_WORDS: readonly { word: string; tag: CategoryTag }[] = BRANDS.flatMap(([tag, words]) => words.map((word) => ({ word, tag })));
+
+/** Words of 5 or more letters also match the start of a longer word (`swiggyupi`). Shorter ones must match whole. */
+const PREFIX_MIN = 5;
+
+/** Same rule as `wordMatches` in OutsideCard.kt. */
+function wordMatches(brand: string, word: string): boolean {
+  return word === brand || (brand.length >= PREFIX_MIN && word.startsWith(brand));
+}
+
+/** Lower-case words of the payee name and of the UPI ID before `@`. */
+function payeeWords(name: string | null, upiId: string | null): string[] {
+  const handle = upiId?.split('@')[0] ?? '';
+  return `${name ?? ''} ${handle}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/** SPEC.md section 5: the brand's tag for a payee, or null. First brand in table order wins. */
+export function tagForPayee(name: string | null, upiId: string | null): CategoryTag | null {
+  const words = payeeWords(name, upiId);
+  if (words.length === 0) return null;
+  return BRAND_WORDS.find((b) => words.some((w) => wordMatches(b.word, w)))?.tag ?? null;
+}
+
+export type KnownWallet = { walletId: string; reason: 'memory' | 'brand' };
+
+const activeSorted = (wallets: Wallet[]) => wallets.filter((w) => w.archivedAt === null).sort(bySortOrder);
+
+/**
+ * SPEC.md section 5, payments made outside bapp: merchant memory, then brand. Null when neither
+ * finds an active wallet. Unlike `suggestWallet` there is no fallback to "Other".
+ */
+export function knownWallet(input: { wallets: Wallet[]; memory: MerchantMemory | null; payeeName: string | null; payeeUpiId: string | null }): KnownWallet | null {
+  const active = activeSorted(input.wallets);
+  const remembered = input.memory && active.find((w) => w.id === input.memory!.walletId);
+  if (remembered) return { walletId: remembered.id, reason: 'memory' };
+  const tag = tagForPayee(input.payeeName, input.payeeUpiId);
+  const tagged = tag && active.find((w) => w.categoryTag === tag);
+  return tagged ? { walletId: tagged.id, reason: 'brand' } : null;
+}
+
+/**
+ * Every brand word in match order, resolved to the active wallet for its tag. A word whose tag has no
+ * active wallet keeps a null wallet, so it still wins over later words, as in `knownWallet`:
+ * Swiggy Instamart with no groceries wallet is unknown, not Food.
+ */
+export function brandRules(wallets: Wallet[]): { word: string; walletId: string | null }[] {
+  const active = activeSorted(wallets);
+  return BRAND_WORDS.map(({ word, tag }) => ({ word, walletId: active.find((w) => w.categoryTag === tag)?.id ?? null }));
+}

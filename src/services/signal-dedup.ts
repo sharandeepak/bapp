@@ -1,0 +1,90 @@
+// .scratch/payment-signals/spec.md, duplicate rule: one payment, one entry, one card. Pure.
+// SignalDedup.kt keeps a Kotlin copy for the card (signal-dedup-kotlin.test.ts checks the window).
+import type { Entry, Verification } from '@/types/ledger';
+import type { SignalKey, SignalSource } from '@/types/signals';
+
+/** Rule 2: with a reference missing, two signals of one payment arrive within 10 minutes (inclusive). */
+export const SAME_PAYMENT_MS = 10 * 60_000;
+
+/** A signal with its id, as the card and the scan see it. */
+export type CardSignal = SignalKey & { id: string };
+/** A signal the card opened for, kept for 10 minutes. `paired`: a signal from the other source already matched it. */
+export type CardedSignal = CardSignal & { paired: boolean };
+
+const ms = (iso: string) => Date.parse(iso);
+
+/**
+ * Rules 1 to 3 for two signals from different sources: equal amounts; equal references when both
+ * have one, else within 10 minutes; equal payee UPI IDs (case ignored) when both have one.
+ * Rule 4 (one to one) is the caller's: see `pairFor`.
+ */
+export function samePayment(a: SignalKey, b: SignalKey): boolean {
+  if (a.source === b.source || a.amount !== b.amount) return false;
+  if (a.upiRef !== null && b.upiRef !== null) {
+    if (a.upiRef !== b.upiRef) return false;
+  } else if (Math.abs(ms(a.at) - ms(b.at)) > SAME_PAYMENT_MS) {
+    return false;
+  }
+  if (a.payeeUpiId !== null && b.payeeUpiId !== null) return a.payeeUpiId.toLowerCase() === b.payeeUpiId.toLowerCase();
+  return true;
+}
+
+const oldestFirst = (a: CardSignal, b: CardSignal) => ms(a.at) - ms(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Rule 4: the oldest unpaired candidate from the other source that is the same payment as `signal`. */
+export function pairFor<T extends CardSignal & { paired: boolean }>(signal: CardSignal, candidates: T[]): T | null {
+  return [...candidates].sort(oldestFirst).find((c) => c.id !== signal.id && !c.paired && samePayment(signal, c)) ?? null;
+}
+
+const fresh = (recent: CardedSignal[], now: string) => recent.filter((c) => ms(now) - ms(c.at) <= SAME_PAYMENT_MS);
+
+/**
+ * The native card's duplicate check: false when `signal` was carded already (same id), or is the
+ * same payment as an unpaired signal carded in the last 10 minutes. Every other card rule (access,
+ * pending bapp payment, "Ask about new merchants") still applies on top.
+ */
+export function shouldOpenCard(signal: CardSignal, recentlyCarded: CardedSignal[], now: string): boolean {
+  const recent = fresh(recentlyCarded, now);
+  if (recent.some((c) => c.id === signal.id)) return false;
+  return pairFor(signal, recent) === null;
+}
+
+/**
+ * The list after `signal`: entries older than 10 minutes dropped; then a repeat id changes
+ * nothing, a partner is marked paired, or, when the card `opened`, the signal is added unpaired.
+ */
+export function recordCardDecision(signal: CardSignal, recentlyCarded: CardedSignal[], now: string, opened: boolean): CardedSignal[] {
+  const recent = fresh(recentlyCarded, now);
+  if (recent.some((c) => c.id === signal.id)) return recent;
+  const partner = pairFor(signal, recent);
+  if (partner) return recent.map((c) => (c.id === partner.id ? { ...c, paired: true } : c));
+  return opened ? [...recent, { ...signal, paired: false }] : recent;
+}
+
+/**
+ * A signal attaches to an entry added by hand (quick add or Add expense) when it arrived 0 to 10
+ * minutes after it, for the same amount, with no reference or payee UPI ID conflict, and no signal
+ * attached yet.
+ */
+export function attachesToManual(signal: SignalKey, entry: Entry): boolean {
+  if (entry.kind !== 'debit' || entry.status !== 'confirmed' || entry.source !== 'manual' || entry.smsId !== null) return false;
+  if (entry.amount !== signal.amount) return false;
+  const gap = ms(signal.at) - ms(entry.occurredAt);
+  if (gap < 0 || gap > SAME_PAYMENT_MS) return false;
+  if (entry.upiRef !== null && signal.upiRef !== null && entry.upiRef !== signal.upiRef) return false;
+  if (entry.merchantUpiId !== null && signal.payeeUpiId !== null) return entry.merchantUpiId.toLowerCase() === signal.payeeUpiId.toLowerCase();
+  return true;
+}
+
+/** Weakest to strongest. */
+export const VERIFICATION_STRENGTH: readonly Verification[] = ['auto', 'manual', 'notification', 'sms'];
+
+/** The stronger of the two: a later signal only ever raises verification. */
+export function strongerVerification(current: Verification | null, signal: Verification): Verification {
+  if (current === null) return signal;
+  return VERIFICATION_STRENGTH.indexOf(signal) > VERIFICATION_STRENGTH.indexOf(current) ? signal : current;
+}
+
+export function signalVerification(source: SignalSource): Verification {
+  return source === 'sms' ? 'sms' : 'notification';
+}

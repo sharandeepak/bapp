@@ -12,7 +12,7 @@ test.describe('Onboarding and Settings', () => {
 
     // Step 1: Welcome.
     await expect(page.getByTestId('onboarding-welcome-screen')).toBeVisible();
-    await expect(page.getByText('1 of 4')).toBeVisible();
+    await expect(page.getByText('1 of 8')).toBeVisible();
     await next('onboarding-welcome-screen');
 
     // Step 2: pre-filled wallets, locked Other, edit one, add one.
@@ -44,11 +44,23 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('upi-app-cred')).toHaveAttribute('aria-checked', 'true');
     await next('onboarding-upi-apps-screen');
 
-    // Step 4: permissions. SMS is unavailable off Android.
-    await expect(page.getByTestId('onboarding-permissions-screen')).toBeVisible();
-    await expect(page.getByTestId('sms-card-unavailable')).toBeVisible();
-    await expect(page.getByTestId('camera-card')).toBeVisible();
-    await next('onboarding-permissions-screen');
+    // Step 4: how bapp spots payments. Off Android, Continue goes straight to You're set.
+    await expect(page.getByTestId('onboarding-how-it-works-screen')).toBeVisible();
+    await expect(page.getByText('4 of 8')).toBeVisible();
+    await expect(page.getByTestId('privacy-card')).toContainText('Everything stays on this phone');
+    await expect(page.getByTestId('onboarding-how-it-works-screen').getByTestId('onboarding-next')).toHaveText('Continue');
+    await next('onboarding-how-it-works-screen');
+
+    // You're set: every source says it needs the Android app, with no Fix.
+    await expect(page.getByTestId('onboarding-done-screen')).toBeVisible();
+    await expect(page.getByTestId('onboarding-done-screen').getByText('Done', { exact: true })).toBeVisible();
+    const summary = page.getByTestId('setup-summary');
+    await expect(summary.getByText('Android app only')).toHaveCount(7);
+    await expect(summary.getByText('Notification access')).toBeVisible();
+    await expect(summary.getByText('CRED')).toBeVisible();
+    await expect(summary.getByText('Fix')).toHaveCount(0);
+    await expect(page.getByText('Missed a payment?')).toBeVisible();
+    await next('onboarding-done-screen');
 
     // Finish lands on Home.
     await expect(page.getByTestId('home-screen')).toBeVisible();
@@ -60,9 +72,21 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByText('This app holds no money.')).toBeVisible();
     await expect(page.getByText('1st of every month')).toBeVisible();
     await expect(page.getByText('30 min')).toBeVisible();
-    await expect(page.getByText('Android app only')).toBeVisible();
+    // Read bank SMS and Payment cards both say so on web.
+    await expect(page.getByText('Android app only')).toHaveCount(2);
+    await expect(page.getByTestId('card-row')).toContainText('Android app only');
+    await expect(page.getByText('Ask about new merchants')).toBeVisible();
     await expect(page.getByTestId('manage-wallets-row')).toContainText('4');
     await expect(page.getByTestId('archived-row')).toContainText('None');
+
+    // Payment detection: every source needs the Android app on web.
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('payment-detection-screen')).toBeVisible();
+    await expect(page.getByTestId('detection-notifications-row')).toContainText('Android app only');
+    await expect(page.getByTestId('detection-card-row')).toContainText('Android app only');
+    await expect(page.getByTestId('detection-app-gpay')).toContainText('Android app only');
+    await expect(page.getByTestId('detection-warning')).toHaveCount(0);
+    await page.getByTestId('payment-detection-screen').getByTestId('back-button').click();
 
     // Appearance: theme, wallet cards, haptics.
     await page.getByTestId('theme-control').getByText('Dark').click();

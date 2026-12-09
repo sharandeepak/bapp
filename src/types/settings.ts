@@ -22,6 +22,19 @@ export type Settings = {
   smsEnabled: boolean;
   lastSmsScanAt: string | null;
   scanCamera: ScanCamera;
+  /** SPEC.md section 5: show the outside-payment card for merchants bapp cannot place. */
+  askNewMerchants: boolean;
+  /** .scratch/payment-signals/spec.md: read payment notifications from the selected UPI apps. */
+  notificationsEnabled: boolean;
+  /**
+   * Onboarding step 6 and Settings > Payment detection: your answer to "Are <app> notifications on
+   * now?". bapp cannot read another app's notification settings, so it keeps your word.
+   */
+  upiNotifAnswers: Partial<Record<UpiAppId, UpiNotifAnswer>>;
+  /** Keep the last 20 UPI notifications, digits masked, so the parser can be tuned. */
+  notificationSamples: boolean;
 };
+
+export type UpiNotifAnswer = 'on' | 'off';
 
 export type SettingKey = keyof Settings;

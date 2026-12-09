@@ -5,11 +5,13 @@ import { LocalAuthRepository } from '@/repositories/auth/local';
 import { createBankSmsRepository } from '@/repositories/bank-sms/create';
 import { createCameraRepository } from '@/repositories/camera/create';
 import type { AppDb } from '@/repositories/db/client';
+import { createDeviceSettingsRepository } from '@/repositories/device-settings/create';
 import { createEntriesRepository } from '@/repositories/entries/create';
 import { createFilesRepository } from '@/repositories/files/create';
 import { createHapticsRepository } from '@/repositories/haptics/create';
 import { createMaintenanceRepository } from '@/repositories/maintenance/create';
 import { createMerchantsRepository } from '@/repositories/merchants/create';
+import { createPaymentNotificationsRepository } from '@/repositories/payment-notifications/create';
 import { createQrImageRepository } from '@/repositories/qr-image/create';
 import { createSettingsRepository } from '@/repositories/settings/create';
 import { createSharerRepository } from '@/repositories/sharer/create';
@@ -29,6 +31,8 @@ export function createRepositories(db: AppDb): Repositories {
     bankSms: createBankSmsRepository(db, entries),
     maintenance: createMaintenanceRepository(db),
     smsInbox: createSmsInboxRepository(),
+    paymentNotifications: createPaymentNotificationsRepository(),
+    deviceSettings: createDeviceSettingsRepository(),
     upiApps: createUpiAppsRepository(),
     sharer: createSharerRepository(),
     qrImage: createQrImageRepository(),

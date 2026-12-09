@@ -15,6 +15,27 @@
       "when": 1795677041054,
       "tag": "0001_wallets_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796829073878,
+      "tag": "0002_payment_signals",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796829079291,
+      "tag": "0003_signal_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796829083958,
+      "tag": "0004_notification_entries",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,8 @@ import { formatINR } from '@/lib/money';
 import { dayKeyOf } from '@/lib/period';
 import { dayHeading, rangeLabel, spaceDigits, timeMeta } from '@/lib/labels';
 import type { DateRange, EntryDetail, EntryRow, EntryTag } from '@/services/ledger-service';
+import { appOfSignal } from '@/services/notification-parse';
+import { UPI_APP_NAMES } from '@/services/payment-service';
 import type { WalletView } from '@/services/wallet-service';
 import type { Paise, WalletColorKey } from '@/types/ledger';
 
@@ -51,6 +53,7 @@ export function entryTitle(entry: EntryRow): string {
       return 'Adjustment';
     case 'debit':
       if (entry.merchantUpiId) return entry.merchantUpiId;
+      if (entry.source === 'notification') return 'UPI payment';
       return entry.source === 'manual' ? 'Expense' : 'Bank debit';
   }
 }
@@ -223,6 +226,12 @@ export type EntryDetailView = {
   actions: EntryDetail['actions'];
 };
 
+/** Story 30: "GPay" for an entry a GPay notification made or verified; "a UPI app" when the id does not say. */
+function notificationApp(smsId: string | null): string {
+  const app = appOfSignal(smsId);
+  return app ? UPI_APP_NAMES[app] : 'a UPI app';
+}
+
 function subtitleOf(detail: EntryDetail): string {
   const e = detail.entry;
   if (e.merchantUpiId) return e.merchantUpiId;
@@ -230,6 +239,7 @@ function subtitleOf(detail: EntryDetail): string {
   if (e.kind === 'expire') return 'Unused money at month end';
   if (e.source === 'manual') return 'Added by hand';
   if (e.source === 'sms') return 'From a bank SMS';
+  if (e.source === 'notification') return `From ${notificationApp(e.smsId)} notification`;
   return '';
 }
 
@@ -239,6 +249,7 @@ export function verifyLine(detail: EntryDetail): VerifyLine | null {
   if (e.status === 'cancelled') return null;
   if (e.status === 'pending') return { text: 'Waiting for bank SMS', tone: 'warning' };
   if (e.verification === 'sms') return { text: 'Verified by bank SMS', tone: 'success' };
+  if (e.verification === 'notification') return { text: `Verified by ${notificationApp(e.smsId)} notification`, tone: 'success' };
   if (e.verification === 'auto') return { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' };
   if (e.verification === 'manual' && e.source !== 'manual') return { text: 'Marked as paid by you', tone: 'muted' };
   return null;

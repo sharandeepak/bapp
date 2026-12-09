@@ -1,6 +1,6 @@
 import type { Entry } from '@/types/ledger';
 
-import { dueForAutoConfirm, fitsPayment, matchSmsToHolds, type SmsDebit, type SmsOutcome } from './sms-match';
+import { dueForAutoConfirm, fitsPayment, matchSmsToHolds, upgradableBy, type SmsDebit, type SmsOutcome } from './sms-match';
 
 const T0 = '2026-12-20T04:30:00.000Z'; // payment started
 
@@ -167,5 +167,26 @@ describe('dueForAutoConfirm', () => {
     { case: 'nothing pending', pending: [], now: '2026-12-21T05:00:00.000Z', expected: [] },
   ])('$case', ({ pending, now, expected }) => {
     expect(dueForAutoConfirm(pending, now).map((e) => e.id)).toEqual(expected);
+  });
+});
+
+// .scratch/payment-signals/spec.md: a later signal raises the verification of a confirmed bapp
+// payment (SPEC.md section 12, late SMS), and a notification counts as one.
+describe('upgradableBy', () => {
+  const REF = '612345678901';
+  it.each<{ case: string; entry: Entry; verification: 'sms' | 'notification'; upiRef: string | null; expected: boolean }>([
+    { case: 'auto-confirmed, by an SMS', entry: autoConfirmed('p'), verification: 'sms', upiRef: REF, expected: true },
+    { case: 'auto-confirmed, by a notification', entry: autoConfirmed('p'), verification: 'notification', upiRef: null, expected: true },
+    { case: 'marked paid QR payment, by a notification', entry: hold('p', { status: 'confirmed', verification: 'manual' }), verification: 'notification', upiRef: null, expected: true },
+    { case: 'confirmed by a notification, by an SMS', entry: hold('p', { status: 'confirmed', verification: 'notification', smsId: 'n-1' }), verification: 'sms', upiRef: REF, expected: true },
+    { case: 'confirmed by a notification, by another notification', entry: hold('p', { status: 'confirmed', verification: 'notification', smsId: 'n-1' }), verification: 'notification', upiRef: null, expected: false },
+    { case: 'confirmed by an SMS: nothing is stronger', entry: hold('p', { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 's1' }), verification: 'sms', upiRef: null, expected: false },
+    { case: 'a reference on the entry that differs', entry: hold('p', { status: 'confirmed', verification: 'notification', upiRef: '699999999999' }), verification: 'sms', upiRef: REF, expected: false },
+    { case: 'a reference on the entry that is equal', entry: hold('p', { status: 'confirmed', verification: 'notification', upiRef: REF }), verification: 'sms', upiRef: REF, expected: true },
+    { case: 'a reference on the entry, none on the signal', entry: hold('p', { status: 'confirmed', verification: 'notification', upiRef: REF }), verification: 'sms', upiRef: null, expected: false },
+    { case: 'an expense added by hand is not a bapp payment', entry: hold('p', { status: 'confirmed', verification: 'manual', source: 'manual' }), verification: 'sms', upiRef: null, expected: false },
+    { case: 'a pending payment is confirmed, not upgraded', entry: hold('p'), verification: 'sms', upiRef: null, expected: false },
+  ])('$case', ({ entry, verification, upiRef, expected }) => {
+    expect(upgradableBy(entry, verification, upiRef)).toBe(expected);
   });
 });

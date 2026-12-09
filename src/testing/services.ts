@@ -2,11 +2,13 @@
 import { LocalAuthRepository } from '@/repositories/auth/local';
 import { MemoryBankSmsRepository } from '@/repositories/bank-sms/memory';
 import { MemoryCameraRepository } from '@/repositories/camera/memory';
+import { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/memory';
 import { MemoryEntriesRepository } from '@/repositories/entries/memory';
 import { MemoryFilesRepository } from '@/repositories/files/memory';
 import { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import { MemoryMaintenanceRepository } from '@/repositories/maintenance/memory';
 import { MemoryMerchantsRepository } from '@/repositories/merchants/memory';
+import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemoryQrImageRepository } from '@/repositories/qr-image/memory';
 import { MemorySettingsRepository } from '@/repositories/settings/memory';
 import { MemorySharerRepository } from '@/repositories/sharer/memory';
@@ -29,6 +31,8 @@ export function memoryRepositories() {
     bankSms: new MemoryBankSmsRepository(entries),
     maintenance: new MemoryMaintenanceRepository(),
     smsInbox: new MemorySmsInboxRepository(),
+    paymentNotifications: new MemoryPaymentNotificationsRepository(),
+    deviceSettings: new MemoryDeviceSettingsRepository(),
     upiApps: new MemoryUpiAppsRepository(),
     sharer: new MemorySharerRepository(),
     qrImage: new MemoryQrImageRepository(),

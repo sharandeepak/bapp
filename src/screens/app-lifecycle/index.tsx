@@ -3,7 +3,8 @@
 // - the "₹200 paid from Food. ₹440 left." toast with a success haptic when an SMS confirms a
 //   payment (SPEC.md section 5, design key `confirmed`),
 // - an error banner with retry when the cycle or the SMS scan fails (SPEC.md section 12),
-// - on web in development, the "Simulate bank SMS" panel (SPEC.md section 5, where it works).
+// - nothing for the outside-payment card: `useCardSync` keeps its copy of wallets current,
+// - on web in development, the "Simulate bank SMS" and "Simulate UPI notification" panels.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -15,6 +16,7 @@ import { displayINR } from '@/components/format';
 import { AlertIcon } from '@/components/icons';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useAppEvents } from '@/hooks/use-app-events';
+import { useCardSync } from '@/hooks/use-card-sync';
 import { useCycleOnForeground } from '@/hooks/use-cycle-on-foreground';
 import { usePendingEntries } from '@/hooks/use-entries';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -23,12 +25,15 @@ import { useSmsSync } from '@/hooks/use-sms-sync';
 import { useWalletList } from '@/hooks/use-wallets';
 import { motion, navClearance, tint, useTheme } from '@/theme';
 
+import { SignalSimulatorPanel } from '../dev-seed/signal-simulator';
+
 const DANGER_TINT = 0.16;
 const ICON_CIRCLE = 32;
 
 export function AppLifecycle() {
   const cycle = useCycleOnForeground();
   const sync = useSmsSync();
+  useCardSync();
   const toast = usePaymentConfirmedToast();
 
   const failures = [
@@ -40,6 +45,7 @@ export function AppLifecycle() {
     <>
       {failures.length > 0 ? <ErrorBanner text={failures.map((f) => f.text).join(' ')} onRetry={() => failures.forEach((f) => f.retry())} /> : null}
       {__DEV__ && Platform.OS === 'web' ? <SmsSimulatorPanel /> : null}
+      <SignalSimulatorPanel />
       <Toast toast={toast.message} onHide={toast.hide} testID="payment-toast" />
     </>
   );

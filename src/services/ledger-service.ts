@@ -5,6 +5,7 @@ import { ENTRY_PAGE_SIZE, type Entry, type EntryDirection, type Page, type Paise
 
 import { isOverspend, walletBalance } from './balance';
 import type { Repositories, ServiceDeps } from './index';
+import { strongerVerification } from './signal-dedup';
 
 export type LedgerErrorCode = 'invalid' | 'not-found' | 'not-allowed';
 
@@ -61,8 +62,11 @@ export type AddExpenseInput = {
 
 export type AddExpenseResult =
   | { status: 'added'; entry: EntryRow }
-  /** Nothing was saved. Ask "Pay anyway", then call again with `payAnyway`. */
-  | { status: 'not-enough'; available: Paise; shortfall: Paise };
+  /**
+   * Nothing was saved. Ask "Pay anyway", then call again with `payAnyway`. `overspendBy` is how far
+   * below zero "Pay anyway" takes the wallet (amount minus available).
+   */
+  | { status: 'not-enough'; available: Paise; shortfall: Paise; overspendBy: Paise };
 
 /** Inclusive ISO bounds for a date filter, in the device's time zone. Throws `LedgerError('invalid')`. */
 export function rangeBounds(range: DateRange, now: string): { from: string; to: string } {
@@ -190,7 +194,7 @@ export class LedgerService {
     const periodKey = periodKeyOf(now);
     const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
     const overspend = isOverspend(wallet, available, input.amount);
-    if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall: input.amount - Math.max(available, 0) };
+    if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall: input.amount - Math.max(available, 0), overspendBy: input.amount - available };
 
     const entry: Entry = {
       id: this.deps.ids.next(),
@@ -226,8 +230,8 @@ export class LedgerService {
   }
 
   /**
-   * Confirms a pending or cancelled debit you know was paid. It keeps its bank SMS proof when it
-   * has one, else `verification: 'manual'`. A cancelled one counts again and is an overspend when
+   * Confirms a pending or cancelled debit you know was paid. It keeps its bank SMS or notification
+   * proof when it has one, else `verification: 'manual'`. A cancelled one counts again and is an overspend when
    * the wallet no longer has enough.
    */
   async markPaid(id: string): Promise<void> {
@@ -241,7 +245,8 @@ export class LedgerService {
       const { available } = walletBalance(await this.repos.entries.totals({ walletId: entry.walletId }), entry.walletId, entry.periodKey);
       overspend = isOverspend(wallet, available, entry.amount);
     }
-    const verification = entry.verification === 'sms' ? 'sms' : 'manual';
+    // Verification only rises: a bank SMS or UPI app notification stays the proof.
+    const verification = strongerVerification(entry.verification, 'manual');
     await this.repos.entries.update(id, { status: 'confirmed', verification, resolvedAt: now, overspend }, now);
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }

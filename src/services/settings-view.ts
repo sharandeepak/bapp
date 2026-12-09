@@ -1,5 +1,6 @@
 // SPEC.md section 8, Settings rows, and section 10, permissions. What each row shows.
 import type { PermissionState } from '@/types/device';
+import type { CardAccess } from '@/types/payments';
 
 import { MATCH_AFTER_MS } from './sms-match';
 
@@ -65,4 +66,28 @@ export function archivedLabel(count: number): string {
 export function walletCountLabels(wallets: readonly { archivedAt: string | null }[]): { active: string; archived: string } {
   const archived = wallets.filter((w) => w.archivedAt !== null).length;
   return { active: String(wallets.length - archived), archived: archivedLabel(archived) };
+}
+
+export type CardRowView = {
+  status: string;
+  tone: 'success' | 'warning' | 'muted';
+  /** Tapping the row asks the system for what is missing. */
+  actionable: boolean;
+};
+
+/**
+ * Payments > Payment cards (SPEC.md section 8 and 10): whether the outside-payment card can show.
+ * It also needs "Read bank SMS" on, because the card reads the same bank SMS.
+ */
+export function cardRowView(access: CardAccess, smsOn: boolean): CardRowView {
+  switch (access) {
+    case 'unavailable':
+      return { status: 'Android app only', tone: 'muted', actionable: false };
+    case 'needs-sms':
+      return { status: 'Tap to allow SMS', tone: 'warning', actionable: true };
+    case 'needs-overlay':
+      return { status: 'Tap to allow "Display over other apps"', tone: 'warning', actionable: true };
+    case 'ready':
+      return smsOn ? { status: 'On', tone: 'success', actionable: false } : { status: 'Turn on Read bank SMS first', tone: 'muted', actionable: false };
+  }
 }

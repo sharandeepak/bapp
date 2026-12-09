@@ -1,8 +1,10 @@
 import Constants from 'expo-constants';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { nextResetStep, type ExportResult, type ResetStep } from '@/services/data-service';
-import { smsRowView, walletCountLabels } from '@/services/settings-view';
+import { cardRowView, smsRowView, walletCountLabels } from '@/services/settings-view';
+import type { CardAccess } from '@/types/payments';
 import type { SettingKey, Settings } from '@/types/settings';
 
 import { type ActionState, useAction } from './use-action';
@@ -12,7 +14,7 @@ import { useSetting } from './use-setting';
 import { useSmsPermission } from './use-sms-permission';
 
 export { AUTO_CONFIRM_LABEL, CREDIT_DAY_LABEL, HOLDS_NO_MONEY_LABEL } from '@/services/settings-view';
-export type { SmsRowView } from '@/services/settings-view';
+export type { CardRowView, SmsRowView } from '@/services/settings-view';
 
 /** About > Version, from app.json. */
 export const APP_VERSION: string = Constants.expoConfig?.version ?? '1.0.0';
@@ -48,8 +50,8 @@ export type SmsRowState = { status: 'loading' } | { status: 'error'; error: Erro
  * system has not allowed it yet; the request turns the setting on when granted.
  */
 export function useSmsSetting() {
-  const { state: permission, request } = useSmsPermission();
-  const { state: enabled, retry } = useSetting('smsEnabled');
+  const { state: permission, request, retry: retryPermission } = useSmsPermission();
+  const { state: enabled, retry: retryEnabled } = useSetting('smsEnabled');
   const writer = useSettingWriter();
   const { haptics } = useServices();
 
@@ -68,7 +70,64 @@ export function useSmsSetting() {
     await writer.run('smsEnabled', on);
   };
 
+  /** Checks the permission and reads the setting again after an error. */
+  const retry = () => {
+    retryPermission();
+    retryEnabled();
+  };
+
   return { state, setOn, retry, writeState: writer.state };
+}
+
+export type CardRowState = { status: 'loading' } | { status: 'error'; error: Error } | { status: 'ready'; view: ReturnType<typeof cardRowView> };
+
+/**
+ * Payments > Payment cards (SPEC.md section 5 and 10). `request` asks for SMS receive permission,
+ * then opens the "Display over other apps" page. Re-checks when the app returns from system settings.
+ */
+export function useCardSetting() {
+  const { sms, haptics } = useServices();
+  const { state: enabled } = useSetting('smsEnabled');
+  const [access, setAccess] = useState<{ status: 'loading' } | { status: 'ready'; value: CardAccess } | { status: 'error'; error: Error }>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const check = () =>
+      sms
+        .cardAccess()
+        .then((value) => active && setAccess({ status: 'ready', value }))
+        .catch((error: Error) => active && setAccess({ status: 'error', error }));
+    check();
+    const appState = AppState.addEventListener('change', (next) => next === 'active' && check());
+    return () => {
+      active = false;
+      appState.remove();
+    };
+  }, [sms, attempt]);
+
+  let state: CardRowState = { status: 'loading' };
+  if (access.status === 'error') state = { status: 'error', error: access.error };
+  else if (enabled.status === 'error') state = { status: 'error', error: enabled.error };
+  else if (access.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: cardRowView(access.value, enabled.value) };
+
+  const request = async () => {
+    if (state.status !== 'ready' || !state.view.actionable) return;
+    void haptics.selection();
+    try {
+      setAccess({ status: 'ready', value: await sms.requestCardAccess() });
+    } catch (error) {
+      setAccess({ status: 'error', error: error as Error });
+    }
+  };
+
+  /** Checks the permissions again after an error. */
+  const retry = () => {
+    setAccess({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  };
+
+  return { state, request, retry };
 }
 
 /** Data > Export (SPEC.md section 8). Success haptic when the file is ready, error haptic on failure. */

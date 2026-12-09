@@ -1,25 +1,29 @@
-// Shared onboarding chrome from design `onb-1` to `onb-4`: back circle (from step 2), progress
-// bar with "n of 4", a scrolling body, and the primary pill pinned to the bottom.
+// Shared onboarding chrome from design `onb-1` to `onb-9`: back circle (from step 2), progress
+// bar with "n of 8" ("Done" on You're set), a scrolling body, and the primary pill pinned to
+// the bottom with an optional text link under it ("Skip, I'll add payments myself").
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { IconButton, PrimaryPill } from '@/components/button';
+import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { BackIcon } from '@/components/icons';
 import { ProgressBar } from '@/components/progress-bar';
+import { onboardingProgress, type OnboardingStep } from '@/hooks/use-onboarding';
 import { useTheme } from '@/theme';
 
-const STEPS = 4;
 const PROGRESS_HEIGHT = 6;
 
 type Props = {
-  step: 1 | 2 | 3 | 4;
+  step: OnboardingStep;
   title?: string;
   subtitle?: string;
-  cta: string;
-  onNext: () => void;
+  /** The bottom pill. Omit for a screen whose actions sit in its body (the greyed-out switch help). */
+  cta?: string;
+  onNext?: () => void;
   ctaDisabled?: boolean;
+  /** A text link under the pill. */
+  secondary?: { label: string; onPress: () => void; testID: string };
   /** Shown above the pill, such as an error with the reason Continue is off. */
   footerNote?: ReactNode;
   children: ReactNode;
@@ -28,25 +32,31 @@ type Props = {
   testID: string;
 };
 
-export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisabled, footerNote, children, overlay, testID }: Props) {
+export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisabled, secondary, footerNote, children, overlay, testID }: Props) {
   const { colors, type, spacing, size } = useTheme();
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, 16) + 18;
+  const progress = onboardingProgress(step);
+  const hasFooter = cta !== undefined || secondary !== undefined || footerNote !== undefined;
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID={testID}>
       <View style={[styles.header, { paddingTop: insets.top + 10, paddingHorizontal: spacing.gutter, minHeight: insets.top + 10 + size.iconButton }]}>
-        {step > 1 ? <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={() => router.back()} testID="onboarding-back" /> : null}
+        {step !== 'welcome' ? <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={() => router.back()} testID="onboarding-back" /> : null}
         <ProgressBar
-          progress={step / STEPS}
+          progress={progress.fraction}
           fillColor={colors.ink}
           trackColor={colors.hairline}
-          accessibilityLabel={`Step ${step} of ${STEPS}`}
+          accessibilityLabel={step === 'done' ? 'Setup done' : `Step ${progress.label}`}
           style={[styles.progress, { height: PROGRESS_HEIGHT }]}
         />
-        <Text style={[type.micro, { color: colors.textMuted }]}>{`${step} of ${STEPS}`}</Text>
+        <Text style={[type.micro, { color: colors.textMuted }]}>{progress.label}</Text>
       </View>
-      <ScrollView style={styles.fill} contentContainerStyle={[styles.body, { paddingHorizontal: spacing.gutter, paddingBottom: spacing.gutter }]} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={[styles.body, { paddingHorizontal: spacing.gutter, paddingBottom: hasFooter ? spacing.gutter : bottom }]}
+        keyboardShouldPersistTaps="handled"
+      >
         {title ? (
           <View style={styles.titles}>
             <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
@@ -57,10 +67,17 @@ export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisable
         ) : null}
         {children}
       </ScrollView>
-      <View style={[styles.footer, { paddingHorizontal: spacing.gutter, paddingBottom: bottom }]}>
-        {footerNote}
-        <PrimaryPill label={cta} onPress={onNext} disabled={ctaDisabled} testID="onboarding-next" />
-      </View>
+      {hasFooter ? (
+        <View style={[styles.footer, { paddingHorizontal: spacing.gutter, paddingBottom: secondary ? bottom - 12 : bottom }]}>
+          {footerNote}
+          {cta !== undefined && onNext ? <PrimaryPill label={cta} onPress={onNext} disabled={ctaDisabled} testID="onboarding-next" /> : null}
+          {secondary ? (
+            <View style={styles.center}>
+              <TextLink label={secondary.label} onPress={secondary.onPress} testID={secondary.testID} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {overlay}
     </View>
   );
@@ -73,4 +90,5 @@ const styles = StyleSheet.create({
   body: { paddingTop: 20, gap: 20 },
   titles: { gap: 4 },
   footer: { paddingTop: 12, gap: 10 },
+  center: { alignItems: 'center' },
 });

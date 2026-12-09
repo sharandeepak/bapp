@@ -32,3 +32,68 @@ export function useSmsSimulator() {
 
   return { available: sms.canSimulate(), state, simulateFor };
 }
+
+export type SignalSimulatorState =
+  | { status: 'ready'; last: ScanResult | null; lastSignalId: string | null }
+  | { status: 'loading'; lastSignalId: string | null }
+  | { status: 'error'; error: Error; lastSignalId: string | null };
+
+/** "₹120 to Swiggy · added to Food" style summary of what the last simulation did. */
+function summary(result: ScanResult): string {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const parts = [
+    result.added.length > 0 ? count(result.added.length, 'entry added') : null,
+    result.confirmed.length > 0 ? count(result.confirmed.length, 'payment confirmed') : null,
+    result.attached.length + result.upgraded.length > 0 ? 'joined an existing entry' : null,
+    result.unassigned.length > 0 ? 'sent to To review' : null,
+    result.duplicates > 0 ? 'skipped as a duplicate' : null,
+  ].filter((p) => p !== null);
+  return parts.length > 0 ? parts.join(', ') : 'nothing changed';
+}
+
+/**
+ * Web "Simulate UPI notification" dev panel (story 29). `notify` sends a GPay-style payment
+ * notification (for the pending payment `entryId`, or ₹120 to Swiggy) into the fake reader and
+ * scans. `smsForLast` then sends the bank SMS for that same payment, so the duplicate rule can be
+ * seen: one entry. `available` is false with a real reader.
+ */
+export function useSignalSimulator() {
+  const { sms } = useServices();
+  const [state, setState] = useState<SignalSimulatorState>({ status: 'ready', last: null, lastSignalId: null });
+  const lastSignalId = state.lastSignalId;
+
+  const run = async (go: () => Promise<{ result: ScanResult; signalId: string | null }>) => {
+    setState({ status: 'loading', lastSignalId });
+    try {
+      const { result, signalId } = await go();
+      setState({ status: 'ready', last: result, lastSignalId: signalId ?? lastSignalId });
+      return result;
+    } catch (error) {
+      setState({ status: 'error', error: error as Error, lastSignalId });
+      return undefined;
+    }
+  };
+
+  const notify = (entryId: string | null) =>
+    run(async () => {
+      const result = await sms.simulateNotification(await sms.sampleNotification(entryId));
+      const saved = [...result.added, ...result.confirmed][0]?.smsId ?? result.unassigned[0]?.id ?? null;
+      return { result, signalId: saved };
+    });
+
+  const smsForLast = () =>
+    run(async () => {
+      if (lastSignalId === null) throw new Error('Simulate a UPI notification first.');
+      return { result: await sms.simulateSmsFor(lastSignalId), signalId: null };
+    });
+
+  return {
+    available: sms.canSimulateNotifications(),
+    state,
+    /** What the last simulation did, for the panel's status line. */
+    lastSummary: state.status === 'ready' && state.last ? summary(state.last) : null,
+    canSendSms: lastSignalId !== null,
+    notify,
+    smsForLast,
+  };
+}

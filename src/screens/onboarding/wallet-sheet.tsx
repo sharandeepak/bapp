@@ -4,15 +4,16 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
+import { EmojiCircle } from '@/components/emoji-circle';
 import { PrimaryPill, TextLink } from '@/components/button';
 import { WalletChip } from '@/components/chips';
 import { PressScale } from '@/components/press-scale';
 import { SegmentedControl } from '@/components/segmented-control';
 import { Sheet } from '@/components/sheet';
 import { TextPillInput } from '@/components/text-pill-input';
-import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
+import { EmojiButton, SwatchRow } from '@/components/wallet-form-pickers';
 import { CATEGORY_LABELS, WALLET_EMOJIS, type WalletDraft } from '@/hooks/use-onboarding';
-import { size, useTheme } from '@/theme';
+import { useTheme } from '@/theme';
 import { CATEGORY_TAGS, type UnusedMoney } from '@/types/ledger';
 
 const UNUSED_OPTIONS = [
@@ -81,7 +82,7 @@ function WalletForm({ initial, isNew, canRemove, onSave, onRemove }: FormProps) 
   return (
     <View style={styles.form}>
       <View style={styles.nameRow}>
-        <EmojiCircle emoji={draft.icon} variant="compact" onPress={() => setPickingEmoji((v) => !v)} />
+        <EmojiButton emoji={draft.icon} variant="compact" onPress={() => setPickingEmoji((v) => !v)} />
         <View style={styles.grow}>
           <TextPillInput value={draft.name} onChangeText={(name) => edit({ name })} placeholder="Wallet name" accessibilityLabel="Wallet name" emphasis maxLength={24} testID="wallet-name-input" />
         </View>
@@ -98,9 +99,8 @@ function WalletForm({ initial, isNew, canRemove, onSave, onRemove }: FormProps) 
                 edit({ icon: emoji });
                 setPickingEmoji(false);
               }}
-              style={[styles.emojiCell, { backgroundColor: emoji === draft.icon ? colors.ink : colors.cardAlt }]}
             >
-              <AppText variant="body" style={styles.emojiText} maxFontSizeMultiplier={1}>{emoji}</AppText>
+              <EmojiCircle emoji={emoji} background={emoji === draft.icon ? colors.ink : colors.cardAlt} />
             </PressScale>
           ))}
         </View>
@@ -146,9 +146,6 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   grow: { flex: 1 },
   emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  emojiCell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
-  emojiText: size.emoji.lg,
   field: { gap: 8 },
   fieldLabel: { paddingLeft: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

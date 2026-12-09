@@ -1,7 +1,7 @@
 // Wallet form pickers from `edit` and `onb-2-sheet`:
 // - SwatchRow: the 8 wallet accents as 30 circles; the selected one has a 2 ink ring with a
 //   3 gap. Each swatch keeps a 44 touch target.
-// - EmojiCircle: the wallet emoji in a cardAlt circle (80 on the form card with an ink pencil
+// - EmojiButton: the wallet emoji in a cardAlt circle (80 on the form card with an ink pencil
 //   badge, 56 in the sheet). Pressing it opens the screen's emoji choice.
 import { StyleSheet, View } from 'react-native';
 
@@ -52,7 +52,7 @@ export function SwatchRow({ value, onChange }: SwatchRowProps) {
   );
 }
 
-type EmojiCircleProps = {
+type EmojiButtonProps = {
   emoji: string;
   onPress: () => void;
   /** `large` (80, pencil badge) on the form card; `compact` (56) in the onboarding sheet. */
@@ -61,7 +61,7 @@ type EmojiCircleProps = {
 
 const BADGE = 28;
 
-export function EmojiCircle({ emoji, onPress, variant = 'large' }: EmojiCircleProps) {
+export function EmojiButton({ emoji, onPress, variant = 'large' }: EmojiButtonProps) {
   const { colors, size } = useTheme();
   const large = variant === 'large';
   const diameter = large ? 80 : 56;

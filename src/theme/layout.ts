@@ -5,7 +5,8 @@ import type { ViewStyle } from 'react-native';
 export const space = (steps: number) => steps * 4;
 
 export const spacing = {
-  gutter: 20,
+  /** Fixed vertical space at a screen's top and bottom edge. Side margins come from `useLayout().gutter`. */
+  screenEdge: 20,
   cardPadding: 20,
   cardGap: 12,
   sectionGap: 24,

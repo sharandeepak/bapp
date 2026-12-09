@@ -5,12 +5,13 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
+import { EmojiCircle } from '@/components/emoji-circle';
 import { LockIcon, PencilIcon, PlusIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { Notch } from '@/components/shapes';
 import { useHaptics } from '@/hooks/use-haptics';
 import { OTHER_WALLET_NAME, useOnboardingWallets, type WalletDraft, type WalletDraftTile } from '@/hooks/use-onboarding';
-import { size, useLayout, useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 import { OnboardingFrame } from './frame';
 import { WalletSheet } from './wallet-sheet';
@@ -105,9 +106,7 @@ function DraftTile({ tile, notch, onPress }: { tile: WalletDraftTile; notch: boo
     >
       {notch ? <Notch /> : null}
       <View style={styles.top}>
-        <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-          <AppText variant="body" style={styles.emoji} maxFontSizeMultiplier={1}>{tile.icon}</AppText>
-        </View>
+        <EmojiCircle emoji={tile.icon} background={colors.cardAlt} />
         <View style={[styles.pencil, { backgroundColor: colors.cardAlt }]}>
           <PencilIcon color={colors.textMuted} size={16} />
         </View>
@@ -132,9 +131,7 @@ function OtherTile({ notch }: { notch: boolean }) {
       <View style={[styles.tile, styles.fill, { backgroundColor: colors.card }]} accessible accessibilityLabel={`${OTHER_WALLET_NAME}, no limit, always on. Catches anything unassigned`} testID="other-tile">
         {notch ? <Notch /> : null}
         <View style={styles.top}>
-          <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-            <AppText variant="body" style={styles.emoji} maxFontSizeMultiplier={1}>🧾</AppText>
-          </View>
+          <EmojiCircle emoji="🧾" background={colors.cardAlt} />
           <View style={[styles.lock, { backgroundColor: colors.cardAlt }]}>
             <LockIcon color={colors.textMuted} size={12} />
             <AppText variant="micro" style={{ color: colors.textMuted }}>Always on</AppText>
@@ -156,8 +153,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
-  emoji: size.emoji.md,
   pencil: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   lock: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
   name: { marginTop: 18 },

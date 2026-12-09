@@ -51,7 +51,7 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         styles.pillRow,
         style,
         {
-          height: size.primaryPill,
+          minHeight: size.primaryPill,
           borderRadius: radii.pill,
           backgroundColor: colors.ink,
           paddingHorizontal: hasSides ? 8 : 0,
@@ -164,7 +164,7 @@ export function SecondaryPill({ label, onPress, surface = 'canvas', disabled, ic
         styles.pillRow,
         styles.secondary,
         {
-          height: size.secondaryPill,
+          minHeight: size.secondaryPill,
           borderRadius: radii.pill,
           backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,
           opacity: disabled ? DISABLED_SECONDARY : 1,

@@ -41,7 +41,7 @@ const SNAPPED = (DESIGN_VIEWFINDER - DESIGN_SNAP_INSET * 2) / DESIGN_VIEWFINDER;
 
 export function Scan() {
   const { colors, radii } = useTheme();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   const insets = useSafeAreaInsets();
   const { state, permission, requestPermission, pickFromGallery, onScanned, submitLink, reset } = useScan();
   const [torch, setTorch] = useState(false);
@@ -133,7 +133,7 @@ export function Scan() {
           />
         ) : null}
 
-        <View style={[styles.header, { top: insets.top + 12, left: gutter, right: gutter }]}>
+        <View style={[styles.header, { top: insets.top + 12, left: columnInset, right: columnInset }]}>
           <GlassButton label="Close" onPress={closeScan} background={glass}>
             <CloseIcon color={white} size={22} />
           </GlassButton>
@@ -150,7 +150,7 @@ export function Scan() {
         </View>
 
         {cameraOff ? (
-          <View testID="scan-camera-off" style={[styles.deniedCard, { top: insets.top + 112, left: gutter, right: gutter, backgroundColor: colors.card, borderRadius: radii.hero }]}>
+          <View testID="scan-camera-off" style={[styles.deniedCard, { top: insets.top + 112, left: columnInset, right: columnInset, backgroundColor: colors.card, borderRadius: radii.hero }]}>
             <View style={[styles.deniedIcon, { backgroundColor: colors.cardAlt }]}>
               <CameraIcon color={colors.text} size={24} />
             </View>
@@ -184,7 +184,7 @@ export function Scan() {
           </View>
         )}
 
-        <Animated.View style={[styles.bottomArea, { bottom: bottomOffset, left: gutter, right: gutter }, lift]}>
+        <Animated.View style={[styles.bottomArea, { bottom: bottomOffset, left: columnInset, right: columnInset }, lift]}>
           {cameraOn && camera.facing !== null ? (
             <View style={styles.switchRow}>
               <GlassButton label={backCamera ? 'Use front camera' : 'Use back camera'} onPress={switchCamera} background={glass} testID="scan-switch-camera">

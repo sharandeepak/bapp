@@ -61,7 +61,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, s
       style={[
         styles.root,
         {
-          height: size.segmented,
+          minHeight: size.segmented,
           padding: pad,
           borderRadius: radii.pill,
           backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,

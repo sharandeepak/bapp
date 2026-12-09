@@ -46,7 +46,7 @@ export function WalletChip({ emoji, name, accent, selected, onPress, surface = '
       ]}
     >
       {emoji ? (
-        <AppText variant="label" style={size.emoji.sm}>
+        <AppText variant="label" style={size.emoji.sm} maxFontSizeMultiplier={1}>
           {emoji}
         </AppText>
       ) : null}

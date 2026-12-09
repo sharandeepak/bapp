@@ -37,7 +37,7 @@ export function OnboardingNotificationsHelp() {
           {STEPS.map((step, i) => (
             <View key={step.bold} style={styles.item}>
               <View style={[styles.number, { width: 28, height: 28, backgroundColor: colors.ink }]}>
-                <AppText variant="label" style={{ fontFamily: fontFamily.semiBold, color: colors.onInk }}>{i + 1}</AppText>
+                <AppText variant="label" style={{ fontFamily: fontFamily.semiBold, color: colors.onInk }} maxFontSizeMultiplier={1}>{i + 1}</AppText>
               </View>
               <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
                 {step.lead}

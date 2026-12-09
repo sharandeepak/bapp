@@ -1,7 +1,6 @@
 // Settings > UPI apps (SPEC.md section 8): pick apps, drag to reorder, and choose the default.
 // Rows match onboarding `onb-3`; the default picker is the `pay-apps` logo row.
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { InfoIcon } from '@/components/icons';
@@ -9,7 +8,7 @@ import { ErrorState, LoadingState } from '@/components/states';
 import { UpiAppPicker, UpiAppRow } from '@/components/upi-app';
 import { useUpiAppSettings } from '@/hooks/use-upi-apps';
 import type { UpiAppId } from '@/types/settings';
-import { useContentColumn, useTheme } from '@/theme';
+import { useScrollColumn, useTheme } from '@/theme';
 
 import { ReorderList } from './reorder-list';
 import { SubScreenHeader } from './rows';
@@ -22,14 +21,13 @@ export const UPI_ROW_HEIGHT = 68;
 
 export function UpiAppSettings() {
   const { colors, spacing, radii } = useTheme();
-  const insets = useSafeAreaInsets();
-  const column = useContentColumn();
+  const column = useScrollColumn();
   const { state, editor, saveState, retrySave, retry } = useUpiAppSettings();
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="upi-apps-settings-screen">
       <SubScreenHeader title="UPI apps" />
-      <ScrollView contentContainerStyle={[column, { paddingTop: spacing.gutter, paddingBottom: spacing.gutter + insets.bottom, gap: spacing.sectionGap }]}>
+      <ScrollView contentContainerStyle={[column, { gap: spacing.sectionGap }]}>
         <AppText variant="body" style={{ color: colors.textMuted }}>Pick the apps you pay with. Hold one and drag to reorder.</AppText>
         {state.status === 'loading' ? (
           <LoadingState rows={5} />

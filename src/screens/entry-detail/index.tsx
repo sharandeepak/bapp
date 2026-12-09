@@ -7,6 +7,7 @@ import { type ReactNode, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DISPLAY_MIN_SCALE } from '@/components/amount-text';
 import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, SecondaryPill, TextLink } from '@/components/button';
 import { CheckIcon, ClockIcon, CloseIcon, InfoIcon, ResetIcon } from '@/components/icons';
@@ -138,7 +139,7 @@ function Summary({ view }: { view: EntryDetailView }) {
         variant="display"
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.7}
+        minimumFontScale={DISPLAY_MIN_SCALE}
         style={[{ color: view.struck ? colors.textMuted : view.isIn ? colors.successInk : colors.text }, view.struck && styles.struck]}
         testID="entry-amount"
       >

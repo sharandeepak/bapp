@@ -34,7 +34,7 @@ const RIGHT: NavTab[] = ['activity', 'settings'];
 
 export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, onScanPress }: Props) {
   const { colors, shadows, size } = useTheme();
-  const { gutter } = useLayout();
+  const { columnInset } = useLayout();
   const nav = size.nav;
   const ringed = nav.scan + nav.scanRing * 2;
 
@@ -59,8 +59,8 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
           styles.bar,
           shadows.floating,
           {
-            left: gutter,
-            right: gutter,
+            left: columnInset,
+            right: columnInset,
             bottom: nav.bottom + bottomInset,
             height: nav.height,
             padding: nav.padding,
@@ -137,7 +137,7 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
             },
           ]}
         >
-          <AppText variant="micro" style={[styles.badgeText, { color: colors.onDanger }]}>
+          <AppText variant="micro" style={[styles.badgeText, { color: colors.onDanger }]} maxFontSizeMultiplier={1}>
             {String(badge)}
           </AppText>
         </View>

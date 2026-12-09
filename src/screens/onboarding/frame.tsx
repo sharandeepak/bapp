@@ -58,7 +58,7 @@ export function OnboardingFrame({ step, title, subtitle, cta, onNext, ctaDisable
       </View>
       <ScrollView
         style={styles.fill}
-        contentContainerStyle={[styles.body, column, { paddingBottom: hasFooter ? spacing.gutter : bottom }]}
+        contentContainerStyle={[styles.body, column, { paddingBottom: hasFooter ? spacing.screenEdge : bottom }]}
         keyboardShouldPersistTaps="handled"
       >
         {title ? (

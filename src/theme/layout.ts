@@ -22,6 +22,12 @@ export const size = {
   segmentedPadding: 4,
   progressBar: 8,
   minTouch: 44,
+  /** Emoji text sizes, each with its line height. Use these instead of a local `fontSize`. */
+  emoji: {
+    sm: { fontSize: 16, lineHeight: 20 },
+    md: { fontSize: 20, lineHeight: 24 },
+    lg: { fontSize: 24, lineHeight: 30 },
+  },
   nav: {
     height: 64,
     bottom: 16,

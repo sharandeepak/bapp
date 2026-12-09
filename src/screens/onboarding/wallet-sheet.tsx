@@ -1,8 +1,9 @@
 // Onboarding wallet sheet, design `onb-2-sheet`: emoji circle and name, accent swatches, monthly
 // amount, tag chips, and Expire / Carry over. The draft lives here until "Save wallet".
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, TextLink } from '@/components/button';
 import { WalletChip } from '@/components/chips';
 import { PressScale } from '@/components/press-scale';
@@ -11,7 +12,7 @@ import { Sheet } from '@/components/sheet';
 import { TextPillInput } from '@/components/text-pill-input';
 import { EmojiCircle, SwatchRow } from '@/components/wallet-form-pickers';
 import { CATEGORY_LABELS, WALLET_EMOJIS, type WalletDraft } from '@/hooks/use-onboarding';
-import { useTheme } from '@/theme';
+import { size, useTheme } from '@/theme';
 import { CATEGORY_TAGS, type UnusedMoney } from '@/types/ledger';
 
 const UNUSED_OPTIONS = [
@@ -68,7 +69,7 @@ type FormProps = {
 };
 
 function WalletForm({ initial, isNew, canRemove, onSave, onRemove }: FormProps) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const [draft, setDraft] = useState(initial);
   const [pickingEmoji, setPickingEmoji] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,14 +100,14 @@ function WalletForm({ initial, isNew, canRemove, onSave, onRemove }: FormProps) 
               }}
               style={[styles.emojiCell, { backgroundColor: emoji === draft.icon ? colors.ink : colors.cardAlt }]}
             >
-              <Text style={styles.emojiText}>{emoji}</Text>
+              <AppText variant="body" style={styles.emojiText} maxFontSizeMultiplier={1}>{emoji}</AppText>
             </PressScale>
           ))}
         </View>
       ) : null}
       <SwatchRow value={draft.colorKey} onChange={(colorKey) => edit({ colorKey })} />
       <View style={styles.field}>
-        <Text style={[type.label, styles.fieldLabel, { color: colors.textMuted }]}>Monthly amount</Text>
+        <AppText variant="label" style={[styles.fieldLabel, { color: colors.textMuted }]}>Monthly amount</AppText>
         <TextPillInput value={draft.amountText} onChangeText={(amountText) => edit({ amountText })} prefix="₹" keyboardType="decimal-pad" accessibilityLabel="Monthly amount in rupees" testID="wallet-amount-input" />
       </View>
       <View style={styles.chips} accessibilityLabel="Tag">
@@ -122,13 +123,13 @@ function WalletForm({ initial, isNew, canRemove, onSave, onRemove }: FormProps) 
         ))}
       </View>
       <View style={styles.field}>
-        <Text style={[type.label, styles.fieldLabel, { color: colors.textMuted }]}>Unused money</Text>
+        <AppText variant="label" style={[styles.fieldLabel, { color: colors.textMuted }]}>Unused money</AppText>
         <SegmentedControl options={UNUSED_OPTIONS} value={draft.unusedMoney} onChange={(unusedMoney) => edit({ unusedMoney })} surface="card" accessibilityLabel="Unused money" />
       </View>
       {error ? (
-        <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID="wallet-sheet-error">
+        <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite" testID="wallet-sheet-error">
           {error}
-        </Text>
+        </AppText>
       ) : null}
       <PrimaryPill label={isNew ? 'Add wallet' : 'Save wallet'} onPress={() => setError(onSave(draft))} testID="wallet-save" />
       {canRemove ? (
@@ -146,7 +147,8 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   emojiCell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  emojiText: { fontSize: 22, lineHeight: 28 },
+  // The emoji sits in a fixed 44 circle, so it keeps its size: callers pass maxFontSizeMultiplier 1.
+  emojiText: size.emoji.lg,
   field: { gap: 8 },
   fieldLabel: { paddingLeft: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

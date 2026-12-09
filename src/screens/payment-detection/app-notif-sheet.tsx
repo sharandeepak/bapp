@@ -1,8 +1,9 @@
 // "Are <app> notifications on now?" (design `sh.appnotif`), shown on return from a UPI app's
 // Android notification page. Used by onboarding step 6 and Settings > Payment detection.
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill, TextLink } from '@/components/button';
 import { Sheet } from '@/components/sheet';
 import { UpiAppLogo, type UpiAppDisplay } from '@/components/upi-app';
@@ -20,7 +21,7 @@ type Props = {
 };
 
 export function AppNotifSheet({ app, onYes, onNotYet, onAgain, onDismiss, error }: Props) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   // The last app stays in the sheet while it slides away.
   const [shown, setShown] = useState(app);
   if (app && app.id !== shown?.id) setShown(app);
@@ -30,18 +31,18 @@ export function AppNotifSheet({ app, onYes, onNotYet, onAgain, onDismiss, error 
     <Sheet isPresented={app !== null} onDismiss={onDismiss} testID="app-notif-sheet">
       <View style={styles.body}>
         {shown ? <UpiAppLogo app={shown} size={64} /> : null}
-        <Text accessibilityRole="header" style={[type.screenTitle, styles.center, { color: colors.text }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" style={[styles.center, { color: colors.text }]}>
           {`Are ${name} notifications on now?`}
-        </Text>
-        <Text style={[type.body, styles.center, styles.line, { color: colors.textMuted }]}>
+        </AppText>
+        <AppText variant="body" style={[styles.center, styles.line, { color: colors.textMuted }]}>
           {`You just came back from ${name}'s notification settings. bapp takes your word until it sees a payment.`}
-        </Text>
+        </AppText>
       </View>
       <View style={styles.actions}>
         {error ? (
-          <Text style={[type.label, styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          <AppText variant="label" style={[styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
             {`Couldn't save. ${error}`}
-          </Text>
+          </AppText>
         ) : null}
         <PrimaryPill label="Yes, they're on" onPress={onYes} testID="app-notif-yes" />
         <SecondaryPill label="Not yet" onPress={onNotYet} surface="card" style={styles.stretch} testID="app-notif-not-yet" />

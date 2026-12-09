@@ -2,8 +2,9 @@
 // installed from a file until you allow restricted settings (SPEC.md section 10). Four taps
 // through App info, ⋮, Allow restricted settings. "Try again" pops back to step 5.
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, TextLink } from '@/components/button';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useNotificationAccessStep } from '@/hooks/use-onboarding';
@@ -20,7 +21,7 @@ const STEPS: { lead: string; bold: string; tail: string }[] = [
 ];
 
 export function OnboardingNotificationsHelp() {
-  const { colors, type, size } = useTheme();
+  const { colors, size } = useTheme();
   const haptics = useHaptics();
   const access = useNotificationAccessStep();
 
@@ -36,13 +37,13 @@ export function OnboardingNotificationsHelp() {
           {STEPS.map((step, i) => (
             <View key={step.bold} style={styles.item}>
               <View style={[styles.number, { width: 28, height: 28, backgroundColor: colors.ink }]}>
-                <Text style={[type.label, { fontFamily: fontFamily.semiBold, color: colors.onInk }]}>{i + 1}</Text>
+                <AppText variant="label" style={{ fontFamily: fontFamily.semiBold, color: colors.onInk }}>{i + 1}</AppText>
               </View>
-              <Text style={[type.body, styles.grow, { color: colors.text }]}>
+              <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
                 {step.lead}
-                <Text style={{ fontFamily: fontFamily.medium }}>{step.bold}</Text>
+                <AppText variant="body" style={{ fontFamily: fontFamily.medium }}>{step.bold}</AppText>
                 {step.tail}
-              </Text>
+              </AppText>
             </View>
           ))}
         </View>
@@ -59,9 +60,9 @@ export function OnboardingNotificationsHelp() {
             />
           </View>
           {access.openerState.status === 'error' ? (
-            <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+            <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
               {"Couldn't open App info. Open Settings > Apps > bapp yourself."}
-            </Text>
+            </AppText>
           ) : null}
         </View>
       </Card>

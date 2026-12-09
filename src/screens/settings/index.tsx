@@ -2,9 +2,10 @@
 // Data and About. Each row reads and writes through its hook; Reset asks twice in a sheet.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill, TextLink } from '@/components/button';
 import { CalendarIcon, ClockIcon, InfoIcon, ResetIcon, ShieldIcon } from '@/components/icons';
 import { SegmentedControl, type SegmentOption } from '@/components/segmented-control';
@@ -32,6 +33,7 @@ import { navClearance, useTheme } from '@/theme';
 import type { ThemePreference, TileStyle } from '@/types/settings';
 
 import { ArchiveIcon, BellIcon, CardIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
+import { useContentColumn } from './column';
 import { Row, Section, StackedRow } from './rows';
 
 export { ArchivedWallets } from './archived-wallets';
@@ -51,8 +53,9 @@ const TILE_OPTIONS: SegmentOption<TileStyle>[] = [
 ];
 
 export function Settings() {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const column = useContentColumn();
   const theme = useSetting('theme');
   const tileStyle = useSetting('tileStyle');
   const haptics = useSetting('haptics');
@@ -74,14 +77,14 @@ export function Settings() {
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="settings-screen">
-      <StickyHeader scrolled={scroll.scrolled} style={{ paddingTop: 10, paddingHorizontal: spacing.gutter, paddingBottom: spacing.cardGap }}>
-        <Text accessibilityRole="header" style={[type.screenTitle, styles.title, { color: colors.text }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 10, paddingBottom: spacing.cardGap }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
           Settings
-        </Text>
+        </AppText>
       </StickyHeader>
       <ScrollView
         {...scroll.scrollProps}
-        contentContainerStyle={[styles.content, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingHorizontal: spacing.gutter, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
+        contentContainerStyle={[styles.content, column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
       >
         <Section title="Appearance">
           {failed ? (
@@ -104,7 +107,7 @@ export function Settings() {
               />
             </>
           )}
-          {writer.state.status === 'error' ? <Text style={[type.label, styles.inlineError, { color: colors.dangerInk }]}>{writer.state.error.message}</Text> : null}
+          {writer.state.status === 'error' ? <AppText variant="label" style={[styles.inlineError, { color: colors.dangerInk }]}>{writer.state.error.message}</AppText> : null}
         </Section>
 
         <WalletsSection />
@@ -142,7 +145,7 @@ function WalletsSection() {
 }
 
 function PaymentsSection() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const apps = useUpiAppSummary();
   const sms = useSmsSetting();
   const card = useCardSetting();
@@ -223,9 +226,9 @@ function PaymentsSection() {
         <ErrorState bare title="Couldn't load this setting" line="Ask about new merchants is still saved." onRetry={askNew.retry} testID="ask-new-merchants-error" />
       ) : null}
       {writer.state.status === 'error' ? (
-        <Text style={[type.label, styles.inlineError, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+        <AppText variant="label" style={[styles.inlineError, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
           {writer.state.error.message}
-        </Text>
+        </AppText>
       ) : null}
     </Section>
   );
@@ -245,7 +248,7 @@ function LogoStack({ rows }: { rows: { id: string; name: string; short: string }
 }
 
 function ResetRow() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const reset = useResetApp();
   const { step, action } = reset.state;
   const running = action.status === 'running';
@@ -270,9 +273,9 @@ function ResetRow() {
       >
         <View style={styles.sheetActions}>
           {action.status === 'error' ? (
-            <Text style={[type.label, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+            <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
               {`Couldn't reset. ${action.error.message}`}
-            </Text>
+            </AppText>
           ) : null}
           <PrimaryPill
             label={shownStep === 'final' ? (running ? 'Deleting…' : action.status === 'error' ? 'Try again' : 'Delete everything') : 'Continue'}

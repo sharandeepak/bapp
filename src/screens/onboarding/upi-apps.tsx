@@ -1,7 +1,8 @@
 // Onboarding step 3, design `onb-3`: pick UPI apps and drag to order them. The first picked app
 // is the default (SPEC.md F1 step 3).
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { InfoIcon } from '@/components/icons';
 import { UpiAppRow } from '@/components/upi-app';
 import { useHaptics } from '@/hooks/use-haptics';
@@ -14,7 +15,7 @@ import { OnboardingFrame } from './frame';
 import { goToStep } from './parts';
 
 export function OnboardingUpiApps() {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const haptics = useHaptics();
   const apps = useOnboardingUpiApps();
 
@@ -47,7 +48,7 @@ export function OnboardingUpiApps() {
       </View>
       <View style={styles.note}>
         <InfoIcon color={colors.textMuted} size={16} />
-        <Text style={[type.label, { color: colors.textMuted }]}>First is your default</Text>
+        <AppText variant="label" style={{ color: colors.textMuted }}>First is your default</AppText>
       </View>
     </OnboardingFrame>
   );

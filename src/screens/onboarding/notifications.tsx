@@ -2,8 +2,9 @@
 // Notification access" opens Android's list; on return the button crossfades to "Allowed" and
 // "Read payment notifications" turns on. "Switch greyed out in Android?" pushes the help screen.
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { TextLink } from '@/components/button';
 import { ChevronDownIcon } from '@/components/icons';
 import { UpiAppLogo } from '@/components/upi-app';
@@ -16,7 +17,7 @@ import { OnboardingFrame } from './frame';
 import { AllowBlock, Card, CheckLine, goToStep, NOTIFICATIONS_HELP_HREF } from './parts';
 
 export function OnboardingNotifications() {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('notifications');
   const access = useNotificationAccessStep();
@@ -41,9 +42,9 @@ export function OnboardingNotifications() {
       onNext={next}
       footerNote={
         access.openerState.status === 'error' ? (
-          <Text style={[type.label, styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+          <AppText variant="label" style={[styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
             {"Couldn't open Android settings. Open Settings > Notifications > Notification access yourself."}
-          </Text>
+          </AppText>
         ) : null
       }
       testID="onboarding-notifications-screen"
@@ -52,13 +53,13 @@ export function OnboardingNotifications() {
         <View style={[styles.sample, { backgroundColor: colors.cardAlt, borderRadius: 16 }]} accessibilityLabel="Example notification: ₹120 paid to Sharma Tea Stall, from GPay">
           <View style={styles.sampleHead}>
             <UpiAppLogo app={{ id: 'gpay', name: 'GPay', short: 'G' }} size={20} />
-            <Text style={[type.label, { color: colors.textMuted }]}>GPay · now</Text>
+            <AppText variant="label" style={{ color: colors.textMuted }}>GPay · now</AppText>
           </View>
-          <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]}>₹120 paid to Sharma Tea Stall</Text>
+          <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }}>₹120 paid to Sharma Tea Stall</AppText>
         </View>
         <View style={styles.result}>
           <ChevronDownIcon color={colors.textMuted} size={18} />
-          <Text style={[type.label, { fontFamily: fontFamily.medium, color: colors.successInk }]}>bapp adds ₹120 to Food</Text>
+          <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.successInk }}>bapp adds ₹120 to Food</AppText>
         </View>
         <AllowBlock
           view={view}
@@ -74,13 +75,13 @@ export function OnboardingNotifications() {
       <Card notch>
         <View style={styles.columns}>
           <View style={styles.column}>
-            <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]}>bapp reads</Text>
+            <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }}>bapp reads</AppText>
             <CheckLine ok text="The amount" />
             <CheckLine ok text="Who you paid" />
             <CheckLine ok text="The time" />
           </View>
           <View style={styles.column}>
-            <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]}>It ignores</Text>
+            <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }}>It ignores</AppText>
             <CheckLine ok={false} text="Chats and OTPs" />
             <CheckLine ok={false} text="Other apps" />
             <CheckLine ok={false} text="The full text" />

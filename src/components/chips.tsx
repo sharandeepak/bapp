@@ -1,12 +1,14 @@
 // Chips from the design system: the wallet chip (emoji, name, accent dot; selected is ink
 // with a filled dot, idle is a surface with a ring dot), the filter chip with a chevron, and
-// the count chip ("9 spends"). Chips are 40 high with a 44 touch target.
-import { StyleSheet, Text, View } from 'react-native';
+// the count chip ("9 spends"). Chips are at least 40 high with a 44 touch target, and grow
+// with a larger font.
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import type { Surface } from '@/components/button';
 import { ChevronDownIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
-import { fontFamily, useTheme, type WalletAccent } from '@/theme';
+import { fontFamily, size, useTheme, type WalletAccent } from '@/theme';
 
 const CHIP_HEIGHT = 40;
 const DOT = 8;
@@ -25,7 +27,7 @@ type WalletChipProps = {
 };
 
 export function WalletChip({ emoji, name, accent, selected, onPress, surface = 'canvas', testID }: WalletChipProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const accentColor = accent ? colors.wallet[accent] : undefined;
   const idleBg = surface === 'canvas' ? colors.card : colors.cardAlt;
 
@@ -43,10 +45,14 @@ export function WalletChip({ emoji, name, accent, selected, onPress, surface = '
         { borderRadius: radii.pill, backgroundColor: selected ? colors.ink : idleBg, paddingLeft: emoji ? 12 : 14 },
       ]}
     >
-      {emoji ? <Text style={styles.emoji}>{emoji}</Text> : null}
-      <Text style={[type.label, styles.label, { color: selected ? colors.onInk : colors.text }]} numberOfLines={1}>
+      {emoji ? (
+        <AppText variant="label" style={size.emoji.sm}>
+          {emoji}
+        </AppText>
+      ) : null}
+      <AppText variant="label" style={[styles.label, { color: selected ? colors.onInk : colors.text }]} numberOfLines={1}>
         {name}
-      </Text>
+      </AppText>
       {accentColor ? (
         <View
           style={[
@@ -69,7 +75,7 @@ type FilterChipProps = {
 };
 
 export function FilterChip({ label, onPress, surface = 'canvas', accessibilityLabel, testID }: FilterChipProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
@@ -84,9 +90,9 @@ export function FilterChip({ label, onPress, surface = 'canvas', accessibilityLa
         { borderRadius: radii.pill, backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt },
       ]}
     >
-      <Text style={[type.label, styles.label, { color: colors.text }]} numberOfLines={1}>
+      <AppText variant="label" style={[styles.label, { color: colors.text }]} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
       <ChevronDownIcon color={colors.text} size={16} />
     </PressScale>
   );
@@ -101,19 +107,19 @@ type CountChipProps = {
 
 /** Micro text in a pill, such as "9 spends". Not interactive. */
 export function CountChip({ label, backgroundColor, color }: CountChipProps) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   return (
     <View style={[styles.count, { borderRadius: radii.pill, backgroundColor: backgroundColor ?? colors.cardAlt }]}>
-      <Text style={[type.micro, { color: color ?? colors.text }]} numberOfLines={1}>
+      <AppText variant="micro" style={{ color: color ?? colors.text }} numberOfLines={1}>
         {label}
-      </Text>
+      </AppText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   chip: {
-    height: CHIP_HEIGHT,
+    minHeight: CHIP_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -122,8 +128,7 @@ const styles = StyleSheet.create({
   // On the Pressable: in a column it would stretch, widening the touch area past the chip.
   selfStart: { alignSelf: 'flex-start' },
   filter: { paddingLeft: 16, paddingRight: 12, gap: 6 },
-  emoji: { fontSize: 16, lineHeight: 20 },
-  label: { fontFamily: fontFamily.medium },
+  label: { fontFamily: fontFamily.medium, flexShrink: 1 },
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
   count: { paddingHorizontal: 9, paddingVertical: 5, alignSelf: 'flex-start' },
 });

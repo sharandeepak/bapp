@@ -5,14 +5,15 @@
 // hold is already saved, so the SMS matcher can still confirm it.
 import { BlurView } from 'expo-blur';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
+import { AppText } from '@/components/app-text';
 import { PrimaryPill } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { UpiAppLogo } from '@/components/upi-app';
 import type { PayView } from '@/hooks/use-pay';
-import { motion, tint, useTheme } from '@/theme';
+import { motion, tint, useLayout, useTheme } from '@/theme';
 
 import { appDisplay } from './upi-app-display';
 
@@ -26,7 +27,8 @@ const BLUR = 80;
 type Props = { view: PayView; onDone: () => void };
 
 export function OpeningOverlay({ view, onDone }: Props) {
-  const { colors, type, spacing, reduceMotion } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const { phase } = view;
   const visible = phase.name === 'opening' || phase.name === 'open-failed' || (phase.name === 'shared' && !phase.shared);
   if (!visible) return null;
@@ -59,17 +61,21 @@ export function OpeningOverlay({ view, onDone }: Props) {
     >
       <BlurView intensity={BLUR} style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: tint(colors.canvas, CANVAS_TINT) }]} />
-      <View style={[styles.body, { paddingHorizontal: spacing.gutter }]}>
+      <View style={[styles.body, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter }]}>
         {app ? <PulsingLogo app={appDisplay(app, appName)} pulse={waiting && !reduceMotion} /> : null}
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.body, styles.centre, { color: colors.text }]} testID="pay-opening-text">
+        <AppText variant="body" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.centre, { color: colors.text }]} testID="pay-opening-text">
           {message}
-        </Text>
+        </AppText>
         {view.rememberFailed && walletName ? (
-          <Text style={[type.label, styles.centre, { color: colors.textMuted }]}>Couldn&apos;t remember {walletName} for this merchant.</Text>
+          <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>
+            Couldn&apos;t remember {walletName} for this merchant.
+          </AppText>
         ) : null}
         {waiting ? null : (
           <>
-            <Text style={[type.label, styles.centre, { color: colors.textMuted }]}>We&apos;ll mark it paid when the bank SMS arrives.</Text>
+            <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>
+              We&apos;ll mark it paid when the bank SMS arrives.
+            </AppText>
             <PrimaryPill label="Back to Home" onPress={onDone} style={styles.stretch} testID="pay-done" />
           </>
         )}
@@ -103,7 +109,7 @@ function PulsingLogo({ app, pulse }: { app: ReturnType<typeof appDisplay>; pulse
 
 const styles = StyleSheet.create({
   layer: { zIndex: 50 },
-  body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 },
+  body: { flex: 1, width: '100%', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', gap: 20 },
   logo: { borderRadius: LOGO / 2 },
   centre: { textAlign: 'center' },
   stretch: { alignSelf: 'stretch', marginTop: 4 },

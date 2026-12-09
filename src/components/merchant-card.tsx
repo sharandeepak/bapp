@@ -1,7 +1,8 @@
 // Merchant card from the `pay` screen: "Paying" title with a "Change wallet" pill, then a 48
 // initials circle, the merchant name and UPI ID.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { SecondaryPill } from '@/components/button';
 import { fontFamily, useTheme } from '@/theme';
 
@@ -18,26 +19,29 @@ type Props = {
 const CIRCLE = 48;
 
 export function MerchantCard({ initials, name, upiId, title = 'Paying', onChangeWallet, testID }: Props) {
-  const { colors, type, radii, spacing } = useTheme();
+  const { colors, radii, spacing } = useTheme();
   return (
     <View testID={testID} style={[styles.card, { borderRadius: radii.card, padding: spacing.cardPadding, backgroundColor: colors.card }]}>
       <View style={styles.head}>
-        <Text accessibilityRole="header" style={[type.cardTitle, { color: colors.text }]}>
+        <AppText variant="cardTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
           {title}
-        </Text>
+        </AppText>
         <SecondaryPill label="Change wallet" surface="card" onPress={onChangeWallet} />
       </View>
       <View style={styles.merchant} accessible accessibilityLabel={`${name}, ${upiId}`}>
         <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
-          <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]}>{initials}</Text>
+          {/* The circle keeps its size at any font scale, so the initials do too. */}
+          <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }} maxFontSizeMultiplier={1}>
+            {initials}
+          </AppText>
         </View>
         <View style={styles.text}>
-          <Text style={[type.body, { fontFamily: fontFamily.medium, color: colors.text }]} numberOfLines={1}>
+          <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }} numberOfLines={1}>
             {name}
-          </Text>
-          <Text style={[type.label, { color: colors.textMuted }]} numberOfLines={1}>
+          </AppText>
+          <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1}>
             {upiId}
-          </Text>
+          </AppText>
         </View>
       </View>
     </View>
@@ -46,7 +50,8 @@ export function MerchantCard({ initials, name, upiId, title = 'Paying', onChange
 
 const styles = StyleSheet.create({
   card: { gap: 14 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title: { flexShrink: 1 },
   merchant: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   circle: { width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },

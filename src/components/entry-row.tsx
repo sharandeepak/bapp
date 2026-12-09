@@ -3,14 +3,15 @@
 // line ("10:24 am, 26 Nov"), the amount ("+₹1,000" in green, "−₹200" out in danger ink) and an
 // optional tag.
 // Cancelled entries show the amount muted and struck through.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { directedINR } from '@/components/format';
 import { ArrowInIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { StatusTag, statusTagLabel } from '@/components/status-tag';
 import type { Paise } from '@/types/ledger';
-import { fontFamily, tint, tintAlpha, useTheme } from '@/theme';
+import { fontFamily, size, tint, tintAlpha, useTheme } from '@/theme';
 
 export type EntryRowTag = 'pending' | 'notVerified' | 'verified' | 'cancelled' | 'overspend';
 
@@ -31,7 +32,7 @@ type Props = {
 const CIRCLE = 44;
 
 export function EntryRow({ leading, title, meta, amount, direction, tag, onPress, testID }: Props) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   const cancelled = tag === 'cancelled';
   const amountText = directedINR(amount, direction);
   const amountColor = cancelled ? colors.textMuted : direction === 'in' ? colors.successInk : colors.dangerInk;
@@ -41,15 +42,17 @@ export function EntryRow({ leading, title, meta, amount, direction, tag, onPress
     <>
       <Leading leading={leading} />
       <View style={styles.middle}>
-        <Text style={[type.body, { color: colors.text }]} numberOfLines={1}>
+        <AppText variant="body" style={{ color: colors.text }} numberOfLines={1}>
           {title}
-        </Text>
-        <Text style={[type.label, { color: colors.textMuted }]} numberOfLines={1}>
+        </AppText>
+        <AppText variant="label" style={{ color: colors.textMuted }} numberOfLines={1}>
           {meta}
-        </Text>
+        </AppText>
       </View>
       <View style={styles.end}>
-        <Text style={[type.amount, { color: amountColor }, cancelled && styles.struck]}>{amountText}</Text>
+        <AppText variant="amount" style={[{ color: amountColor }, cancelled && styles.struck]}>
+          {amountText}
+        </AppText>
         {tag ? <StatusTag kind={tag} /> : null}
       </View>
     </>
@@ -72,7 +75,7 @@ export function EntryRow({ leading, title, meta, amount, direction, tag, onPress
 }
 
 function Leading({ leading }: { leading: EntryLeading }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
   if (leading.kind === 'moneyIn') {
     return (
       <View style={[styles.circle, { backgroundColor: tint(colors.success, tintAlpha.successTag) }]}>
@@ -83,9 +86,14 @@ function Leading({ leading }: { leading: EntryLeading }) {
   return (
     <View style={[styles.circle, { backgroundColor: colors.cardAlt }]}>
       {leading.kind === 'emoji' ? (
-        <Text style={styles.emoji}>{leading.emoji}</Text>
+        // The circle keeps its size at any font scale, so the emoji does too.
+        <AppText variant="body" style={size.emoji.md} maxFontSizeMultiplier={1}>
+          {leading.emoji}
+        </AppText>
       ) : (
-        <Text style={[type.label, { fontFamily: fontFamily.medium, color: colors.text }]}>{leading.initials}</Text>
+        <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.text }}>
+          {leading.initials}
+        </AppText>
       )}
     </View>
   );
@@ -94,7 +102,6 @@ function Leading({ leading }: { leading: EntryLeading }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   circle: { width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2, alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 20, lineHeight: 24 },
   middle: { flex: 1, minWidth: 0 },
   end: { alignItems: 'flex-end', gap: 4 },
   struck: { textDecorationLine: 'line-through' },

@@ -1,14 +1,15 @@
-// Text pill input from the design system: a 52 cardAlt pill with 15 Regular text, an optional
+// Text pill input from the design system: a cardAlt pill at least 52 high with 15 Regular text, an optional
 // prefix (the "₹" on Monthly amount) and an optional trailing icon button (the note smile).
 // Focus shows as a 1.5 border on the whole pill. The browser's own focus ring is off: it drew
 // a square box around the inner text field, inset from the rounded pill. A solid 0 width
 // outline replaces the browser's `outline-style: auto`, which Chrome draws at any width.
 import { type ReactNode, useState } from 'react';
-import { StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { StyleSheet, TextInput, type TextInputProps, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import type { IconProps } from '@/components/icons';
 import { CirclePressable } from '@/components/press-scale';
-import { fontFamily, useTheme } from '@/theme';
+import { fontFamily, fontScaleCap, useTheme } from '@/theme';
 
 const HEIGHT = 52;
 const TRAILING = 36;
@@ -55,7 +56,8 @@ export function TextPillInput({
 }: Props) {
   const { colors, type, radii, size } = useTheme();
   const [focused, setFocused] = useState(false);
-  const textStyle = [type.body, { fontFamily: emphasis || prefix ? fontFamily.medium : fontFamily.regular, color: colors.text }];
+  const { maxScale, ...body } = type.body;
+  const textStyle = { fontFamily: emphasis || prefix ? fontFamily.medium : fontFamily.regular, color: colors.text };
 
   return (
     <View style={styles.wrap}>
@@ -71,7 +73,11 @@ export function TextPillInput({
           },
         ]}
       >
-        {prefix ? <Text style={textStyle}>{prefix}</Text> : null}
+        {prefix ? (
+          <AppText variant="body" style={textStyle}>
+            {prefix}
+          </AppText>
+        ) : null}
         <TextInput
           value={value}
           onChangeText={onChangeText}
@@ -88,7 +94,8 @@ export function TextPillInput({
           selectionColor={colors.ink}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          style={[textStyle, styles.input]}
+          maxFontSizeMultiplier={fontScaleCap(maxScale)}
+          style={[body, textStyle, styles.input]}
         />
         {Trailing ? (
           <CirclePressable
@@ -104,15 +111,20 @@ export function TextPillInput({
           </CirclePressable>
         ) : null}
       </View>
-      {error ? <Text style={[type.label, styles.error, { color: colors.dangerInk }]}>{error}</Text> : null}
+      {error ? (
+        <AppText variant="label" style={[styles.error, { color: colors.dangerInk }]}>
+          {error}
+        </AppText>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { gap: 6 },
-  pill: { height: HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, gap: 2, borderWidth: 1.5 },
-  input: { flex: 1, minWidth: 0, height: HEIGHT - 3, paddingVertical: 0, outlineStyle: 'solid', outlineWidth: 0 },
+  pill: { minHeight: HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, gap: 2, borderWidth: 1.5 },
+  // The 1.5 border sits inside the pill on both edges.
+  input: { flex: 1, minWidth: 0, minHeight: HEIGHT - 3, paddingVertical: 0, outlineStyle: 'solid', outlineWidth: 0 },
   trailing: { width: TRAILING, height: TRAILING, borderRadius: TRAILING / 2, alignItems: 'center', justifyContent: 'center' },
   error: { paddingLeft: 20 },
 });

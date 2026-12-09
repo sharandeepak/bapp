@@ -3,8 +3,9 @@
 //   3 gap. Each swatch keeps a 44 touch target.
 // - EmojiCircle: the wallet emoji in a cardAlt circle (80 on the form card with an ink pencil
 //   badge, 56 in the sheet). Pressing it opens the screen's emoji choice.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { PencilIcon } from '@/components/icons';
 import { CirclePressable } from '@/components/press-scale';
 import { WALLET_COLOR_KEYS } from '@/types/ledger';
@@ -61,7 +62,7 @@ type EmojiCircleProps = {
 const BADGE = 28;
 
 export function EmojiCircle({ emoji, onPress, variant = 'large' }: EmojiCircleProps) {
-  const { colors } = useTheme();
+  const { colors, size } = useTheme();
   const large = variant === 'large';
   const diameter = large ? 80 : 56;
   return (
@@ -71,7 +72,10 @@ export function EmojiCircle({ emoji, onPress, variant = 'large' }: EmojiCirclePr
       onPress={onPress}
       style={[styles.emojiCircle, { width: diameter, height: diameter, borderRadius: diameter / 2, backgroundColor: colors.cardAlt }]}
     >
-      <Text style={{ fontSize: large ? 36 : 26, lineHeight: large ? 42 : 32 }}>{emoji}</Text>
+      {/* The circle keeps its size at any font scale, so the emoji does too. */}
+      <AppText variant="body" style={large ? size.emoji.xl : size.emoji.lg} maxFontSizeMultiplier={1}>
+        {emoji}
+      </AppText>
       {large ? (
         <View style={[styles.badge, { backgroundColor: colors.ink, borderColor: colors.card }]}>
           <PencilIcon color={colors.onInk} size={14} />

@@ -1,8 +1,9 @@
 // Status tags from the design system ("Status tags"): micro text in a pill with a tint.
 // Pending and Low use the warning tint (22%), Verified the success tint (16%), Overspend and
 // Overspent the danger tint (16%), Not verified a warning outline, Cancelled a muted fill.
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AppText } from '@/components/app-text';
 import { type ThemeColors, tint, tintAlpha, useTheme } from '@/theme';
 
 export type StatusTagKind = 'pending' | 'notVerified' | 'verified' | 'cancelled' | 'overspend' | 'overspent' | 'low' | 'default';
@@ -46,13 +47,13 @@ type Props = {
 };
 
 export function StatusTag({ kind, backgroundColor, color }: Props) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const { bg, fg, border } = look(kind, colors);
   return (
     <View style={[styles.tag, { borderRadius: radii.pill, backgroundColor: backgroundColor ?? bg, borderColor: border }]}>
-      <Text style={[type.micro, { color: color ?? fg }]} numberOfLines={1}>
+      <AppText variant="micro" style={{ color: color ?? fg }} numberOfLines={1}>
         {LABELS[kind]}
-      </Text>
+      </AppText>
     </View>
   );
 }

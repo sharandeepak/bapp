@@ -3,10 +3,11 @@
 // with "Pay anyway" (SPEC.md F2, A6).
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AmountInput } from '@/components/amount-input';
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { FilterChip, WalletChip } from '@/components/chips';
 import { AlertIcon, CloseIcon } from '@/components/icons';
@@ -16,12 +17,13 @@ import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { TextPillInput } from '@/components/text-pill-input';
 import { useAddExpenseForm } from '@/hooks/use-add-expense-form';
 import { useHaptics } from '@/hooks/use-haptics';
-import { tint, useTheme } from '@/theme';
+import { tint, useLayout, useTheme } from '@/theme';
 
 const WARNING_TINT = 0.22;
 
 export function AddExpense({ walletId }: { walletId?: string }) {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const scroll = useScrolled();
   const haptics = useHaptics();
@@ -50,15 +52,15 @@ export function AddExpense({ walletId }: { walletId?: string }) {
 
   return (
     <View testID="add-expense-screen" style={[styles.fill, { backgroundColor: colors.sheet }]}>
-      <StickyHeader scrolled={scroll.scrolled} surface="sheet" safeTop={false} style={{ paddingHorizontal: spacing.gutter, paddingTop: 20, paddingBottom: spacing.cardGap }}>
-        <View style={styles.titleRow}>
-          <Text accessibilityRole="header" style={[type.screenTitle, styles.grow, { color: colors.text }]}>
+      <StickyHeader scrolled={scroll.scrolled} surface="sheet" safeTop={false} style={{ paddingHorizontal: gutter, paddingTop: 20, paddingBottom: spacing.cardGap }}>
+        <View style={[styles.titleRow, styles.column, { maxWidth: contentMaxWidth ?? undefined }]}>
+          <AppText variant="screenTitle" accessibilityRole="header" style={[styles.grow, { color: colors.text }]}>
             Add expense
-          </Text>
+          </AppText>
           <IconButton icon={CloseIcon} accessibilityLabel="Close" surface="card" compact onPress={close} />
         </View>
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: 20 - spacing.cardGap, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }}>
+      <ScrollView {...scroll.scrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingHorizontal: gutter, paddingTop: 20 - spacing.cardGap, paddingBottom: insets.bottom + spacing.sectionGap, gap: 20 }]}>
         {form.wallets.status === 'loading' ? <LoadingState rows={2} bare /> : null}
         {form.wallets.status === 'error' ? <ErrorState bare title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={form.wallets.retry} /> : null}
         {form.wallets.status === 'ready' ? (
@@ -93,9 +95,9 @@ export function AddExpense({ walletId }: { walletId?: string }) {
               testID="expense-day"
             />
             {form.error ? (
-              <Text accessibilityRole="alert" style={[type.label, { color: colors.dangerInk }]}>
+              <AppText variant="label" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
                 {form.error}
-              </Text>
+              </AppText>
             ) : null}
             <PrimaryPill label="Add expense" onPress={submit} disabled={form.saving || !form.walletId} testID="expense-submit" />
           </>
@@ -125,15 +127,17 @@ export function AddExpense({ walletId }: { walletId?: string }) {
           <View style={[styles.warnCircle, { backgroundColor: tint(colors.warning, WARNING_TINT) }]}>
             <AlertIcon color={colors.warningInk} size={26} />
           </View>
-          <Text accessibilityRole="header" style={[type.screenTitle, styles.centre, { color: colors.text }]}>
+          <AppText variant="screenTitle" accessibilityRole="header" style={[styles.centre, { color: colors.text }]}>
             {notEnough?.title}
-          </Text>
-          <Text style={[type.body, styles.centre, { color: colors.textMuted }]}>{notEnough?.line}</Text>
+          </AppText>
+          <AppText variant="body" style={[styles.centre, { color: colors.textMuted }]}>
+            {notEnough?.line}
+          </AppText>
         </View>
         {form.error ? (
-          <Text accessibilityRole="alert" style={[type.label, styles.centre, { color: colors.dangerInk }]}>
+          <AppText variant="label" accessibilityRole="alert" style={[styles.centre, { color: colors.dangerInk }]}>
             {form.error}
-          </Text>
+          </AppText>
         ) : null}
         <PrimaryPill label="Pay anyway" onPress={payAnyway} disabled={form.saving} testID="expense-pay-anyway" />
         <View style={styles.centreBox}>
@@ -148,6 +152,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   notEnough: { alignItems: 'center', gap: 6 },
   warnCircle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },

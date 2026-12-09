@@ -3,9 +3,10 @@
 // "New wallet" tile, and the Recent card with "View all".
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, TextLink } from '@/components/button';
 import { EntryRow } from '@/components/entry-row';
 import { GearIcon, PlusIcon } from '@/components/icons';
@@ -19,13 +20,14 @@ import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
 import { RiseIn } from '@/screens/activity/entry-list';
-import { navClearance, useTheme } from '@/theme';
+import { navClearance, useLayout, useTheme } from '@/theme';
 import type { TileStyle } from '@/types/settings';
 
 import { PendingSlot } from './pending-slot';
 
 export function Home() {
   const { colors, spacing } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
@@ -54,10 +56,10 @@ export function Home() {
 
   return (
     <View testID="home-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: spacing.gutter, paddingTop: 16, paddingBottom: spacing.cardGap }}>
+      <StickyHeader scrolled={scroll.scrolled} style={{ paddingHorizontal: gutter, paddingTop: 16, paddingBottom: spacing.cardGap }}>
         {state.status === 'ready' ? <Greeting view={state.view} /> : null}
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
+      <ScrollView {...scroll.scrollProps} contentContainerStyle={{ width: '100%', maxWidth: contentMaxWidth ?? undefined, alignSelf: 'center', paddingHorizontal: gutter, paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={retry} /> : null}
         {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} /> : null}
@@ -69,16 +71,17 @@ export function Home() {
 
 /** Greeting, what's left and the Settings gear. Stays above the scrolling content. */
 function Greeting({ view }: { view: HomeView }) {
-  const { colors, type } = useTheme();
+  const { colors } = useTheme();
+  const { contentMaxWidth } = useLayout();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { maxWidth: contentMaxWidth ?? undefined }]}>
       <View style={styles.grow}>
-        <Text accessibilityRole="header" style={[type.greeting, { color: colors.text }]}>
+        <AppText variant="greeting" accessibilityRole="header" style={{ color: colors.text }}>
           {view.greeting}
-        </Text>
-        <Text style={[type.body, styles.subtitle, { color: colors.textMuted }]} testID="home-left">
+        </AppText>
+        <AppText variant="body" style={[styles.subtitle, { color: colors.textMuted }]} testID="home-left">
           {view.subtitle}
-        </Text>
+        </AppText>
       </View>
       <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
     </View>
@@ -88,7 +91,7 @@ function Greeting({ view }: { view: HomeView }) {
 type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void; onPaid: (id: string) => void; busy: boolean };
 
 function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyProps) {
-  const { colors, type, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const haptics = useHaptics();
 
   return (
@@ -111,9 +114,9 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
       </View>
 
       <View style={{ gap: spacing.cardGap }}>
-        <Text accessibilityRole="header" style={[type.cardTitle, { color: colors.text }]}>
+        <AppText variant="cardTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Wallets
-        </Text>
+        </AppText>
         <TileGrid tiles={view.tiles} tileStyle={view.tileStyle} />
       </View>
 
@@ -122,21 +125,20 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
   );
 }
 
-const TILE_COLUMNS = 2;
-
 function TileGrid({ tiles, tileStyle }: { tiles: WalletTileView[]; tileStyle: TileStyle }) {
   const { spacing } = useTheme();
+  const { walletColumns } = useLayout();
   const haptics = useHaptics();
   const cells: (WalletTileView | 'new')[] = [...tiles, 'new'];
   const rows: (WalletTileView | 'new')[][] = [];
-  for (let i = 0; i < cells.length; i += TILE_COLUMNS) rows.push(cells.slice(i, i + TILE_COLUMNS));
+  for (let i = 0; i < cells.length; i += walletColumns) rows.push(cells.slice(i, i + walletColumns));
 
   return (
     <View style={{ gap: spacing.cardGap }}>
       {rows.map((row, r) => (
         <View key={r} style={[styles.tileRow, { gap: spacing.cardGap }]}>
           {row.map((cell, c) => (
-            <RiseIn key={cell === 'new' ? 'new' : cell.id} index={r * TILE_COLUMNS + c} rise style={styles.grow}>
+            <RiseIn key={cell === 'new' ? 'new' : cell.id} index={r * walletColumns + c} rise style={styles.grow}>
               {cell === 'new' ? (
                 <NewWalletTile />
               ) : (
@@ -159,7 +161,9 @@ function TileGrid({ tiles, tileStyle }: { tiles: WalletTileView[]; tileStyle: Ti
               )}
             </RiseIn>
           ))}
-          {row.length < TILE_COLUMNS ? <View style={styles.grow} /> : null}
+          {Array.from({ length: walletColumns - row.length }, (_, i) => (
+            <View key={`spacer-${i}`} style={styles.grow} />
+          ))}
         </View>
       ))}
     </View>
@@ -168,7 +172,7 @@ function TileGrid({ tiles, tileStyle }: { tiles: WalletTileView[]; tileStyle: Ti
 
 /** The dashed "New wallet" tile at the end of the grid (design `home`). */
 function NewWalletTile() {
-  const { colors, type, radii, size } = useTheme();
+  const { colors, radii, size } = useTheme();
   const haptics = useHaptics();
   return (
     <PressScale
@@ -184,21 +188,23 @@ function NewWalletTile() {
       <View style={[styles.newCircle, { width: size.iconButton, height: size.iconButton, backgroundColor: colors.card }]}>
         <PlusIcon color={colors.text} size={size.icon} />
       </View>
-      <Text style={[type.label, { color: colors.textMuted }]}>New wallet</Text>
+      <AppText variant="label" style={{ color: colors.textMuted }}>
+        New wallet
+      </AppText>
     </PressScale>
   );
 }
 
 function RecentCard({ recent, onRetry }: { recent: RecentState; onRetry: () => void }) {
-  const { colors, type, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const haptics = useHaptics();
 
   return (
     <View style={[styles.recent, { backgroundColor: colors.card, borderRadius: radii.card }]} testID="recent-card">
       <View style={styles.recentHeader}>
-        <Text accessibilityRole="header" style={[type.cardTitle, { color: colors.text }]}>
+        <AppText variant="cardTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Recent
-        </Text>
+        </AppText>
         <TextLink
           label="View all"
           onPress={() => {
@@ -236,7 +242,7 @@ function RecentCard({ recent, onRetry }: { recent: RecentState; onRetry: () => v
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  header: { width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   subtitle: { marginTop: 2 },
   tileRow: { flexDirection: 'row' },
   newTile: { flex: 1, minHeight: 148, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10 },

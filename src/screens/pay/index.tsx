@@ -6,9 +6,10 @@
 // and goes Home once the hand-off is done.
 import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
 import { WalletChip } from '@/components/chips';
@@ -25,7 +26,7 @@ import { UpiAppLogo, UpiAppPicker } from '@/components/upi-app';
 import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { usePay, type PayView } from '@/hooks/use-pay';
 import { useWalletList } from '@/hooks/use-wallets';
-import { useTheme } from '@/theme';
+import { useLayout, useTheme } from '@/theme';
 
 import { NotEnoughSheet, payNotEnough } from './not-enough-sheet';
 import { OpeningOverlay } from './opening-overlay';
@@ -41,7 +42,8 @@ const FOOTER_FALLBACK = 170;
 const FOOTER_CLEARANCE = 20;
 
 export function Pay({ raw }: Props) {
-  const { colors, type, spacing } = useTheme();
+  const { colors } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const pay = usePay(raw);
   const walletList = useWalletList();
@@ -72,17 +74,17 @@ export function Pay({ raw }: Props) {
 
   return (
     <View testID="pay-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 12, paddingHorizontal: spacing.gutter }]}>
+      <View style={[styles.header, styles.column, { maxWidth: contentMaxWidth ?? undefined, paddingTop: insets.top + 12, paddingHorizontal: gutter }]}>
         <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={back} />
-        <Text accessibilityRole="header" style={[type.screenTitle, { color: colors.text }]}>
+        <AppText variant="screenTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Pay
-        </Text>
+        </AppText>
         <View style={styles.headerSpacer} />
       </View>
 
       {state.status === 'loading' ? <LoadingState rows={4} testID="pay-loading" /> : null}
       {state.status === 'error' ? (
-        <View style={{ padding: spacing.gutter }}>
+        <View style={[styles.column, { maxWidth: contentMaxWidth ?? undefined, padding: gutter }]}>
           <ErrorState title={state.error.message} line="Scan the QR again, or try once more." onRetry={pay.retry} testID="pay-error" />
         </View>
       ) : null}
@@ -143,6 +145,7 @@ type PayFormProps = {
 
 function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
   const { colors, type, spacing, radii, reduceMotion } = useTheme();
+  const { gutter, contentMaxWidth } = useLayout();
   const insets = useSafeAreaInsets();
   const selected = view.wallets.find((w) => w.id === view.selectedWalletId) ?? null;
   const noLimit = selected !== null && noLimitIds.includes(selected.id);
@@ -174,8 +177,10 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
+          styles.column,
           {
-            paddingHorizontal: spacing.gutter,
+            maxWidth: contentMaxWidth ?? undefined,
+            paddingHorizontal: gutter,
             paddingBottom: footerHeight > 0 ? footerHeight + FOOTER_CLEARANCE : FOOTER_FALLBACK + insets.bottom,
           },
         ]}
@@ -193,7 +198,9 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           ]}
         >
           <Notch />
-          <Text style={[type.cardTitle, { color: colors.text }]}>Amount</Text>
+          <AppText variant="cardTitle" style={{ color: colors.text }}>
+            Amount
+          </AppText>
           {view.amount.locked && view.amount.value !== null ? (
             <AmountInput locked amount={view.amount.value} note="Amount set by the shop" accessibilityLabel="Amount" testID="pay-amount-locked" />
           ) : (
@@ -236,21 +243,24 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           </ScrollView>
 
           {selected ? (
-            <Text style={[type.label, { color: colors.textMuted }]} testID="pay-left-line">
+            <AppText variant="label" style={{ color: colors.textMuted }} testID="pay-left-line">
               {noLimit ? `${selected.name} has no limit.` : `${selected.name}: ${displayINR(selected.available)} left.`}
               {view.quote && view.amount.value !== null && !noLimit ? (
-                <Text
+                <AppText
+                  variant="label"
                   style={{
                     fontFamily: type.amount.fontFamily,
                     color: view.quote.isEnough ? colors.text : colors.dangerInk,
                   }}
                 >
                   {` After this: ${displayINR(view.quote.leftAfter)}.`}
-                </Text>
+                </AppText>
               ) : null}
-            </Text>
+            </AppText>
           ) : (
-            <Text style={[type.label, { color: colors.textMuted }]}>Pick a wallet to pay from.</Text>
+            <AppText variant="label" style={{ color: colors.textMuted }}>
+              Pick a wallet to pay from.
+            </AppText>
           )}
 
           <TextPillInput value={view.note} onChangeText={pay.setNote} placeholder="Add a note" accessibilityLabel="Note" maxLength={80} testID="pay-note" />
@@ -264,13 +274,14 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
         style={[
           styles.footer,
           {
-            paddingHorizontal: spacing.gutter,
+            paddingHorizontal: gutter,
             paddingBottom: insets.bottom + 26,
             backgroundColor: colors.canvas,
           },
         ]}
       >
-        <PrimaryPill
+        <View style={[styles.column, styles.footerColumn, { maxWidth: contentMaxWidth ?? undefined }]}>
+          <PrimaryPill
           label={saving ? 'Saving…' : payLabel}
           onPress={() => void pay.pay()}
           disabled={!view.canPay || saving}
@@ -290,10 +301,11 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
               : undefined
           }
           testID="pay-button"
-        />
-        <View style={styles.links}>
-          {view.prefill ? <TextLink label={scanLabel} onPress={() => void pay.scanInstead()} disabled={!view.canPay || saving} testID="pay-scan" /> : null}
-          {view.canShare ? <TextLink label="Share QR instead" onPress={() => void pay.shareInstead()} disabled={!view.canPay || saving} testID="pay-share" /> : null}
+          />
+          <View style={styles.links}>
+            {view.prefill ? <TextLink label={scanLabel} onPress={() => void pay.scanInstead()} disabled={!view.canPay || saving} testID="pay-scan" /> : null}
+            {view.canShare ? <TextLink label="Share QR instead" onPress={() => void pay.shareInstead()} disabled={!view.canPay || saving} testID="pay-share" /> : null}
+          </View>
         </View>
       </View>
     </>
@@ -332,7 +344,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingTop: 20,
-    gap: 4,
   },
+  footerColumn: { gap: 4 },
+  /** Centred content column, capped at `useLayout().contentMaxWidth` on wide windows. */
+  column: { width: '100%', alignSelf: 'center' },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8 },
 });

@@ -1,4 +1,4 @@
-// Pieces shared by onboarding steps 4 to 8 and You're set (design `onb-4` to `onb-9`): cards,
+// Pieces shared by onboarding steps 4 to 9 and You're set (design `onb-4` to `onb-9`): cards,
 // the allow block that crossfades to "Allowed", check and cross lists, notes, and the status pill.
 import { type Href, router } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -15,6 +15,9 @@ import type { StatusPill } from '@/hooks/use-payment-detection';
 import { motion, tint, tintAlpha, useTheme } from '@/theme';
 
 type Icon = (props: IconProps) => ReactNode;
+
+/** The ink pill's opacity while it ignores taps. */
+const DISABLED_INK = 0.5;
 
 /** The route of an onboarding step. Each step id is its route name. */
 export const stepHref = (step: OnboardingStep): Href => `/onboarding/${step}`;
@@ -51,6 +54,10 @@ export type AllowView = 'loading' | 'ask' | 'allowed' | 'denied' | 'unavailable'
 type AllowProps = {
   view: AllowView;
   allowLabel: string;
+  /** What crossfades in once allowed. Default "Allowed". */
+  allowedLabel?: string;
+  /** The allow pill is dimmed and ignores taps, such as while Google's consent is open. */
+  allowBusy?: boolean;
   onAllow: () => void;
   onNotNow: () => void;
   deniedText?: string;
@@ -60,7 +67,7 @@ type AllowProps = {
 };
 
 /** The ask pill and "Not now", or "Allowed" crossfading in. */
-export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, unavailableText, onRetry, testID }: AllowProps) {
+export function AllowBlock({ view, allowLabel, allowedLabel = 'Allowed', allowBusy, onAllow, onNotNow, deniedText, unavailableText, onRetry, testID }: AllowProps) {
   const { colors, radii, size } = useTheme();
   const fadeIn = useCrossfadeIn();
   if (view === 'allowed') {
@@ -72,7 +79,7 @@ export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, un
         testID={`${testID}-allowed`}
       >
         <CheckIcon color={colors.successInk} size={18} />
-        <AppText variant="secondaryPill" style={{ color: colors.successInk }}>Allowed</AppText>
+        <AppText variant="secondaryPill" style={[styles.shrink, { color: colors.successInk }]}>{allowedLabel}</AppText>
       </Animated.View>
     );
   }
@@ -96,8 +103,8 @@ export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, un
   }
   return (
     <View style={styles.actions}>
-      {view === 'denied' && deniedText ? <AppText variant="label" style={{ color: colors.warningInk }}>{deniedText}</AppText> : null}
-      <InkButton label={allowLabel} onPress={onAllow} testID={`${testID}-allow`} />
+      {view === 'denied' && deniedText ? <AppText variant="label" style={{ color: colors.warningInk }} testID={`${testID}-denied`}>{deniedText}</AppText> : null}
+      <InkButton label={allowLabel} onPress={onAllow} disabled={allowBusy} testID={`${testID}-allow`} />
       <View style={styles.center}>
         <TextLink label="Not now" onPress={onNotNow} testID={`${testID}-not-now`} />
       </View>
@@ -109,16 +116,18 @@ export function AllowBlock({ view, allowLabel, onAllow, onNotNow, deniedText, un
  * The 44 ink pill for actions inside a card (design `onb-5` to `onb-8`). The 56 primary pill
  * stays for the screen's main action at the bottom.
  */
-export function InkButton({ label, onPress, accessibilityLabel, compact, testID }: { label: string; onPress: () => void; accessibilityLabel?: string; compact?: boolean; testID?: string }) {
+export function InkButton({ label, onPress, accessibilityLabel, compact, disabled, testID }: { label: string; onPress: () => void; accessibilityLabel?: string; compact?: boolean; disabled?: boolean; testID?: string }) {
   const { colors, radii, size } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      aria-disabled={!!disabled}
+      disabled={disabled}
       onPress={onPress}
       testID={testID}
       containerStyle={compact ? styles.selfCenter : null}
-      style={[styles.inkButton, { minHeight: size.secondaryPill, borderRadius: radii.pill, backgroundColor: colors.ink, paddingHorizontal: compact ? 16 : 20 }]}
+      style={[styles.inkButton, { minHeight: size.secondaryPill, borderRadius: radii.pill, backgroundColor: colors.ink, paddingHorizontal: compact ? 16 : 20, opacity: disabled ? DISABLED_INK : 1 }]}
     >
       <AppText variant="secondaryPill" style={{ color: colors.onInk }} numberOfLines={1}>
         {label}
@@ -201,7 +210,9 @@ const styles = StyleSheet.create({
   card: { padding: 20, gap: 14, position: 'relative' },
   rowCard: { paddingHorizontal: 16, paddingVertical: 4, gap: 0 },
   actions: { gap: 4 },
-  allowed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  // Padding lets a long "Connected: <address>" wrap inside the pill; one line stays at the 44 minimum.
+  allowed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  shrink: { flexShrink: 1, textAlign: 'center' },
   center: { alignItems: 'center' },
   line: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   inset: { paddingHorizontal: 4 },

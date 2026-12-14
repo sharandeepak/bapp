@@ -16,7 +16,7 @@ import { setupSummary, type SetupRow } from './setup-summary';
 import { configureListener, LISTENER_KEYS } from './signal-readers';
 import { unreadableSampleText, unreadableView } from './unreadable-emails';
 
-type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'walletCard' | 'files' | 'sharer'>;
+type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'walletCard' | 'files' | 'sharer' | 'mail'>;
 
 /** Story 28: what sharing the samples did. `fileName` is null when there was nothing to share. */
 export type SamplesShareResult = { count: number; shared: boolean; fileName: string | null };
@@ -178,14 +178,16 @@ export class PaymentDetectionService {
 
   /** You're set, for the apps picked in step 3. `sms` is the READ_SMS permission from `smsPermission`. */
   async setupSummary(apps: readonly UpiAppId[], sms: PermissionState): Promise<SetupRow[]> {
-    const [onDevice, notificationAccess, status, overlay, answers, smsEnabled] = await Promise.all([
+    const [onDevice, notificationAccess, status, overlay, answers, smsEnabled, mailboxes] = await Promise.all([
       this.onDevice(),
       this.repos.paymentNotifications.access(),
       this.repos.paymentNotifications.status(),
       this.repos.deviceSettings.overlayAccess(),
       this.deps.settings.get('upiNotifAnswers'),
       this.deps.settings.get('smsEnabled'),
+      this.repos.mail.listMailboxes(),
     ]);
-    return setupSummary({ onDevice, notificationAccess, apps, answers, seen: status.lastPaymentByApp, sms, smsEnabled, overlay, now: this.deps.clock.now() });
+    const gmail = mailboxes.some((m) => m.state === 'connected');
+    return setupSummary({ onDevice, notificationAccess, apps, answers, seen: status.lastPaymentByApp, sms, smsEnabled, overlay, gmail, now: this.deps.clock.now() });
   }
 }

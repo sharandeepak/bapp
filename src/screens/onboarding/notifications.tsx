@@ -37,7 +37,7 @@ export function OnboardingNotifications() {
     <OnboardingFrame
       step="notifications"
       title="Read payment notifications"
-      subtitle="Step 1 of 4. bapp sees a payment the moment your UPI app reports it."
+      subtitle="Step 1 of 5. bapp sees a payment the moment your UPI app reports it."
       cta={nav.cta}
       onNext={next}
       footerNote={

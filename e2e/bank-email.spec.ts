@@ -123,4 +123,27 @@ test.describe('Bank email', () => {
     // Only the count carries a digit: nothing from the email does.
     expect(text.replace("1 couldn't be read", '')).not.toMatch(/\d/);
   });
+  // SPEC.md section 5, connected mailboxes: Remove asks once, then revokes; Connect Gmail shows while
+  // none is connected. On web the fake mailbox stands in for Google's consent screen.
+  test('Remove asks once and revokes, then Connect Gmail connects a mailbox', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('detection-mailbox-web')).toContainText('you@example.com');
+    await expect(page.getByTestId('detection-mail-connect')).toHaveCount(0);
+
+    await page.getByTestId('detection-mailbox-web-remove').click();
+    await expect(page.getByTestId('detection-mailbox-web')).toContainText('Entries already made stay.');
+    await page.getByTestId('detection-mailbox-web-cancel').click();
+    await expect(page.getByTestId('detection-mailbox-web-remove')).toBeVisible();
+
+    await page.getByTestId('detection-mailbox-web-remove').click();
+    await page.getByTestId('detection-mailbox-web-confirm-remove').click();
+    await expect(page.getByTestId('detection-mailbox-web')).toHaveCount(0);
+    await expect(page.getByTestId('detection-mail-connect')).toContainText('Supported: HDFC Bank');
+
+    await page.getByTestId('detection-mail-connect').click();
+    await expect(page.getByTestId('detection-mail-connect')).toHaveCount(0);
+    await expect(page.getByTestId('detection-mailbox-mb2')).toContainText('mailbox2@example.com');
+  });
 });

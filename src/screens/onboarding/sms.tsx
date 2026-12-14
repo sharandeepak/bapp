@@ -34,13 +34,13 @@ export function OnboardingSms() {
     <OnboardingFrame
       step="sms"
       title="Bank SMS as a backup"
-      subtitle="Step 3 of 4. SMS confirms a payment and catches any a notification missed."
+      subtitle="Step 3 of 5. SMS confirms a payment and catches any a notification missed."
       cta={nav.cta}
       onNext={next}
       testID="onboarding-sms-screen"
     >
       <Card testID="sms-card">
-        <View style={[styles.sample, { backgroundColor: colors.cardAlt }]} accessibilityLabel="Example bank SMS: Rs 120 debited via UPI to sharmatea@ybl">
+        <View style={[styles.sample, { backgroundColor: colors.cardAlt }]} accessible accessibilityLabel="Example bank SMS: Rs 120 debited via UPI to sharmatea@ybl">
           <AppText variant="label" style={{ fontFamily: fontFamily.medium, color: colors.text }}>AX-BANK</AppText>
           <AppText variant="label" style={{ color: colors.textMuted }}>
             <AppText variant="label" style={bold}>Rs 120</AppText> debited from A/c XX1234 via UPI to <AppText variant="label" style={bold}>sharmatea@ybl</AppText>. Ref <AppText variant="label" style={bold}>602412015547</AppText>.

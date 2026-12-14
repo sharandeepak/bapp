@@ -14,12 +14,12 @@ import { useFinishOnboarding, useOnboardingNav, useSetupSummary } from '@/hooks/
 import type { SetupRow } from '@/hooks/use-payment-detection';
 import { fontFamily, useTheme } from '@/theme';
 
-import { BellIcon, LayersIcon, MessageIcon } from '../settings/icons';
+import { BellIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { OnboardingFrame } from './frame';
 import { Card, IconCircle, Pill, rowDivider, stepHref } from './parts';
 
 /** App rows show the app's logo; the bell is only a fallback for an app row with no app id. */
-const ROW_ICONS: Record<SetupRow['kind'], typeof BellIcon> = { notifications: BellIcon, app: BellIcon, sms: MessageIcon, card: LayersIcon };
+const ROW_ICONS: Record<SetupRow['kind'], typeof BellIcon> = { notifications: BellIcon, app: BellIcon, sms: MessageIcon, email: MailIcon, card: LayersIcon };
 
 export function OnboardingDone() {
   const { colors, size } = useTheme();

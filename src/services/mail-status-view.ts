@@ -7,8 +7,28 @@ import type { Mailbox } from '@/types/mail';
 import { timeAgo } from './detection-view';
 import { backoffActive, FETCH_LIMITS, unitsToday } from './fetch-policy';
 
-export type MailboxStatusRow = { id: string; address: string; line: string };
-export type MailStatusView = { mailboxes: MailboxStatusRow[]; paused: string | null };
+/** How many mailboxes can be connected at once. Ticket 14 raises it to two. */
+export const MAILBOX_LIMIT = 1;
+
+/** `disconnected`: consent was lost; the row offers Reconnect. Every row offers Remove. */
+export type MailboxStatusRow = { id: string; address: string; line: string; disconnected: boolean };
+/**
+ * `canConnect`: fewer than `MAILBOX_LIMIT` are listed, so "Connect Gmail" shows. `supportedBanks`:
+ * names, for the list shown before connecting, and `supportedBanksText` joined (null when none).
+ * `connectedAddress`: the first connected mailbox, for onboarding's "Connected: <address>".
+ * `reconnectId`: the first disconnected mailbox, which onboarding offers to reconnect.
+ * `connectHint`: the Connect row's second line.
+ */
+export type MailStatusView = {
+  mailboxes: MailboxStatusRow[];
+  paused: string | null;
+  canConnect: boolean;
+  supportedBanks: string[];
+  supportedBanksText: string | null;
+  connectedAddress: string | null;
+  reconnectId: string | null;
+  connectHint: string;
+};
 
 const PAUSED: Partial<Record<FetchSkipReason, string>> = {
   fuse: 'Paused: daily limit reached, resumes at midnight',
@@ -22,8 +42,11 @@ export function pausedText(reasons: FetchSkipReason[]): string | null {
   return null;
 }
 
-/** Mailboxes in connect order, removed ones left out. 75% of the fuse is not shown: app open and Refresh still fetch. */
-export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now: string): MailStatusView {
+/**
+ * Mailboxes in connect order, removed ones left out. 75% of the fuse is not shown: app open and
+ * Refresh still fetch. A disconnected mailbox counts toward the limit: Reconnect brings it back.
+ */
+export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now: string, banks: readonly { name: string }[]): MailStatusView {
   const reasons: FetchSkipReason[] = [];
   if (unitsToday(state, now) >= FETCH_LIMITS.dailyFuseUnits) reasons.push('fuse');
   const listed = mailboxes.filter((m) => m.state !== 'removed');
@@ -32,11 +55,20 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
     return backoff ? backoffActive(backoff, now) : false;
   };
   if (listed.some((m) => backingOff(m.id))) reasons.push('backoff');
+  const names = banks.map((b) => b.name);
+  const banksText = names.length > 0 ? names.join(', ') : null;
   return {
     mailboxes: listed.map((m) => {
+      if (m.state === 'needs-reconnect') return { id: m.id, address: m.address, line: 'Gmail disconnected', disconnected: true };
       const last = state.mailboxes[m.id]?.lastSuccessAt ?? null;
-      return { id: m.id, address: m.address, line: last ? `Last fetched ${timeAgo(last, now)}` : 'Not fetched yet' };
+      return { id: m.id, address: m.address, line: last ? `Last fetched ${timeAgo(last, now)}` : 'Not fetched yet', disconnected: false };
     }),
     paused: pausedText(reasons),
+    canConnect: listed.length < MAILBOX_LIMIT,
+    supportedBanks: names,
+    supportedBanksText: banksText,
+    connectedAddress: listed.find((m) => m.state === 'connected')?.address ?? null,
+    reconnectId: listed.find((m) => m.state === 'needs-reconnect')?.id ?? null,
+    connectHint: banksText ? `Read-only. Supported: ${banksText}` : 'Read-only',
   };
 }

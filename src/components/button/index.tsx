@@ -185,15 +185,17 @@ type TextLinkProps = {
   /** Danger ink for destructive links such as "Archive wallet". */
   destructive?: boolean;
   disabled?: boolean;
+  /** What a screen reader says when the label alone is ambiguous, such as "Remove ravi@gmail.com". */
+  accessibilityLabel?: string;
   testID?: string;
 };
 
-export function TextLink({ label, onPress, destructive, disabled, testID }: TextLinkProps) {
+export function TextLink({ label, onPress, destructive, disabled, accessibilityLabel, testID }: TextLinkProps) {
   const { colors, size } = useTheme();
   return (
     <PressScale
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       aria-disabled={!!disabled}
       disabled={disabled}
       onPress={onPress}

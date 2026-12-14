@@ -2,7 +2,9 @@
 import type { MailFetchState } from '@/types/fetch';
 import type { Mailbox } from '@/types/mail';
 
-import { mailStatusView, pausedText } from './mail-status-view';
+import { mailStatusView, pausedText, type MailboxStatusRow, type MailStatusView } from './mail-status-view';
+
+const BANKS = [{ name: 'HDFC Bank' }];
 
 const NOW = '2026-12-14T05:00:00.000Z';
 const MIN = 60_000;
@@ -17,7 +19,7 @@ const FUSE = 'Paused: daily limit reached, resumes at midnight';
 // SPEC.md section 8, Payment detection, and .scratch/bank-email/spec.md, settings: one row per
 // mailbox with when it was last fetched, and the fuse or back-off reason when fetching is paused.
 describe('mailStatusView', () => {
-  it.each<{ case: string; mailboxes: Mailbox[]; state: MailFetchState; expected: ReturnType<typeof mailStatusView> }>([
+  it.each<{ case: string; mailboxes: Mailbox[]; state: MailFetchState; expected: Pick<MailStatusView, 'paused'> & { mailboxes: Omit<MailboxStatusRow, 'disconnected'>[] } }>([
     { case: 'no mailbox: nothing to show', mailboxes: [], state: { mailboxes: {}, day: null }, expected: { mailboxes: [], paused: null } },
     {
       case: 'never fetched',
@@ -75,7 +77,56 @@ describe('mailStatusView', () => {
       expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet' }], paused: FUSE },
     },
   ])('$case', ({ mailboxes, state, expected }) => {
-    expect(mailStatusView(mailboxes, state, NOW)).toEqual(expected);
+    const view = mailStatusView(mailboxes, state, NOW, BANKS);
+    expect({ mailboxes: view.mailboxes.map(({ id, address, line }) => ({ id, address, line })), paused: view.paused }).toEqual(expected);
+  });
+});
+
+// SPEC.md section 5, connected mailboxes, and section 8, Payment detection: a disconnected mailbox
+// shows "Gmail disconnected" with Reconnect; Connect Gmail shows while fewer than the limit are
+// connected (one in ticket 13; ticket 14 allows two). The supported-bank list shows before connecting.
+describe('mailStatusView: disconnected rows and Connect Gmail', () => {
+  it.each<{ case: string; mailboxes: Mailbox[]; expected: Pick<MailStatusView, 'mailboxes' | 'canConnect'> }>([
+    { case: 'no mailbox: Connect Gmail', mailboxes: [], expected: { mailboxes: [], canConnect: true } },
+    {
+      case: 'one connected: no Connect',
+      mailboxes: [mb('mb1')],
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 4 min ago', disconnected: false }], canConnect: false },
+    },
+    {
+      case: 'disconnected: "Gmail disconnected", not when it was last fetched, and no Connect',
+      mailboxes: [mb('mb1', 'needs-reconnect')],
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Gmail disconnected', disconnected: true }], canConnect: false },
+    },
+    { case: 'only a removed one: Connect Gmail', mailboxes: [mb('mb1', 'removed')], expected: { mailboxes: [], canConnect: true } },
+  ])('$case', ({ mailboxes, expected }) => {
+    // Fetched 4 minutes ago: a disconnected mailbox still says "Gmail disconnected".
+    const state: MailFetchState = { mailboxes: { mb1: fetched(ago(4 * MIN)) }, day: null };
+    const view = mailStatusView(mailboxes, state, NOW, BANKS);
+    expect({ mailboxes: view.mailboxes, canConnect: view.canConnect }).toEqual(expected);
+  });
+
+  it('lists the supported banks', () => {
+    expect(mailStatusView([], { mailboxes: {}, day: null }, NOW, BANKS).supportedBanks).toEqual(['HDFC Bank']);
+  });
+});
+
+// .scratch/bank-email/spec.md, onboarding, and SPEC.md section 8: what the Connect Gmail step and
+// the Connect row show. A disconnected mailbox is offered Reconnect, never Connect (it counts toward
+// the limit).
+describe('mailStatusView: onboarding step and Connect row text', () => {
+  type Shown = Pick<MailStatusView, 'connectedAddress' | 'reconnectId' | 'supportedBanksText' | 'connectHint'>;
+  it.each<{ case: string; mailboxes: Mailbox[]; banks?: { name: string }[]; expected: Shown }>([
+    { case: 'none connected', mailboxes: [], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'connected: its address', mailboxes: [mb('mb1')], expected: { connectedAddress: 'mb1@example.com', reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'disconnected: Reconnect it', mailboxes: [mb('mb1', 'needs-reconnect')], expected: { connectedAddress: null, reconnectId: 'mb1', supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'removed: as if none', mailboxes: [mb('mb1', 'removed')], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'one disconnected, one connected (ticket 14): each field picks its own', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2')], expected: { connectedAddress: 'mb2@example.com', reconnectId: 'mb1', supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'two banks, joined', mailboxes: [], banks: [{ name: 'HDFC Bank' }, { name: 'Axis Bank' }], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank, Axis Bank', connectHint: 'Read-only. Supported: HDFC Bank, Axis Bank' } },
+    { case: 'no supported bank yet', mailboxes: [], banks: [], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: null, connectHint: 'Read-only' } },
+  ])('$case', ({ mailboxes, banks = BANKS, expected }) => {
+    const { connectedAddress, reconnectId, supportedBanksText, connectHint } = mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, banks);
+    expect({ connectedAddress, reconnectId, supportedBanksText, connectHint }).toEqual(expected);
   });
 });
 

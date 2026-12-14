@@ -29,6 +29,7 @@ export default function OnboardingLayout() {
         <Stack.Screen name="notifications-help" />
         <Stack.Screen name="upi-notifications" />
         <Stack.Screen name="sms" />
+        <Stack.Screen name="gmail" />
         <Stack.Screen name="wallet-card" />
         <Stack.Screen name="done" />
       </Stack>

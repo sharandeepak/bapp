@@ -12,7 +12,9 @@ export type AppEvent =
   /** Bank SMS waiting in To review changed. */
   | { type: 'review-changed' }
   /** Tracked accounts changed: an account was seen for the first time, picked, tracked or ignored. */
-  | { type: 'accounts-changed' };
+  | { type: 'accounts-changed' }
+  /** A mailbox was connected, reconnected or removed, or lost consent (SPEC.md section 5, connected mailboxes). */
+  | { type: 'mailboxes-changed' };
 
 type Listener = (event: AppEvent) => void;
 

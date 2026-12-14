@@ -36,7 +36,7 @@ export function OnboardingUpiNotifications() {
     <OnboardingFrame
       step="upi-notifications"
       title="Check your UPI apps"
-      subtitle="Step 2 of 4. If an app's notifications are off, bapp can't see its payments."
+      subtitle="Step 2 of 5. If an app's notifications are off, bapp can't see its payments."
       cta={nav.cta}
       onNext={next}
       secondary={{

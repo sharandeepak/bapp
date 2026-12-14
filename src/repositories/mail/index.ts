@@ -16,7 +16,15 @@ export class MailboxNotConnectedError extends Error {
   }
 }
 
-/** Message ids, newest first, and the units the search cost. */
+/** You closed Google's account picker or consent screen. Nothing changed. */
+export class MailConnectCancelledError extends Error {
+  constructor() {
+    super('Gmail was not connected.');
+    this.name = 'MailConnectCancelledError';
+  }
+}
+
+/** Message ids, each once, and the units the search cost. */
 export type MailSearch = { messageIds: string[]; units: number };
 /** One message as plain text, and the units the read cost. */
 export type MailRead = { message: MailMessage; units: number };
@@ -33,15 +41,23 @@ export interface MailRepository {
   readonly unitsPerMinute: number;
   /** Every mailbox bapp has connected, in connect order, with its state. */
   listMailboxes(): Promise<Mailbox[]>;
-  /** Foreground only: shows the provider's consent screen and returns the mailbox, connected. */
+  /**
+   * Foreground only: shows the provider's account picker and consent screen and returns the
+   * mailbox, connected. An account already listed keeps its id. Throws `MailConnectCancelledError`.
+   */
   connect(): Promise<Mailbox>;
+  /**
+   * Foreground only: asks consent again for a disconnected mailbox's own account. It keeps its
+   * connection time. Throws `MailConnectCancelledError`, or when another account is picked.
+   */
+  reconnect(mailboxId: string): Promise<Mailbox>;
   /** Revokes bapp's access and marks the mailbox removed. */
   disconnect(mailboxId: string): Promise<void>;
   /** Reset app: revokes bapp's access to every mailbox and forgets them all. */
   disconnectAll(): Promise<void>;
   /** Authorizes without UI. Never shows UI: lost consent marks the mailbox `needs-reconnect` and says so. */
   authorize(mailboxId: string): Promise<MailAuthorization>;
-  /** Throws `MailRateLimitError` or `MailboxNotConnectedError`. */
+  /** Throws `MailRateLimitError` or `MailboxNotConnectedError` (consent lost marks the mailbox `needs-reconnect`). */
   search(mailboxId: string, query: MailQuery): Promise<MailSearch>;
   /** Throws `MailRateLimitError` or `MailboxNotConnectedError`, or when the message is gone. */
   read(mailboxId: string, messageId: string): Promise<MailRead>;

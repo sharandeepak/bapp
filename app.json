@@ -2,6 +2,7 @@
   "expo": {
     "name": "bapp",
     "slug": "bapp",
+    "owner": "sharan_07",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -54,6 +55,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f0d1d684-c0b3-4385-834e-12799112a5ff"
+      }
     }
   }
 }

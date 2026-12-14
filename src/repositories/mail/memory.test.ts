@@ -1,8 +1,10 @@
 import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
 
-import { MailboxNotConnectedError, MailRateLimitError } from './index';
+import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from './index';
 import { MemoryMailRepository, READ_UNITS, SEARCH_UNITS } from './memory';
 
+/** An error class a row expects to be thrown. */
+type ErrorClass = abstract new (...args: never[]) => Error;
 const MB: Mailbox = { id: 'mb1', address: 'me@example.com', state: 'connected', connectedAt: '2026-12-01T00:00:00.000Z' };
 const AFTER = '2026-12-14T05:00:00.000Z';
 const msg = (id: string, over: Partial<MailMessage> = {}): MailMessage => ({
@@ -71,5 +73,54 @@ describe('MemoryMailRepository.disconnectAll', () => {
     await expect(mail.listMailboxes()).resolves.toEqual([]);
     await expect(mail.authorize('mb1')).resolves.toBe('needs-reconnect');
     await expect(mail.search('mb1', QUERY)).rejects.toBeInstanceOf(MailboxNotConnectedError);
+  });
+
+  it('a mailbox connected after the reset starts clean: no lost consent, no old email', async () => {
+    const mail = new MemoryMailRepository([MB]);
+    mail.deliver('mb1', msg('m1'));
+    mail.loseConsent('mb1');
+    await mail.disconnectAll();
+    const fresh = await mail.connect();
+    await expect(mail.authorize(fresh.id)).resolves.toBe('ready');
+    await expect(mail.search(fresh.id, QUERY)).resolves.toEqual({ messageIds: [], units: SEARCH_UNITS });
+  });
+});
+
+// SPEC.md section 5, connected mailboxes: consent revoked at the provider shows at the next call;
+// Reconnect brings the mailbox back with its connection time.
+describe('MemoryMailRepository consent lost and reconnect', () => {
+  it.each<{ case: string; act: (mail: MemoryMailRepository) => Promise<unknown>; listed: Mailbox['state'] }>([
+    { case: 'consent lost: still listed as connected until a call finds out', act: async () => undefined, listed: 'connected' },
+    { case: 'consent lost, then authorize: needs reconnect', act: (m) => m.authorize('mb1'), listed: 'needs-reconnect' },
+    { case: 'consent lost, then a search: needs reconnect', act: (m) => m.search('mb1', QUERY).catch(() => undefined), listed: 'needs-reconnect' },
+  ])('$case', async ({ act, listed }) => {
+    const mail = new MemoryMailRepository([MB]);
+    mail.loseConsent('mb1');
+    await act(mail);
+    expect((await mail.listMailboxes())[0].state).toBe(listed);
+  });
+
+  it.each<{ case: string; start: Mailbox; cancel?: boolean; expected: Mailbox | ErrorClass }>([
+    { case: 'a disconnected mailbox: connected, keeps its connection time', start: { ...MB, state: 'needs-reconnect' }, expected: MB },
+    { case: 'a removed mailbox: connected from now', start: { ...MB, state: 'removed' }, expected: { ...MB, connectedAt: AFTER } },
+    { case: 'cancelled: unchanged', start: { ...MB, state: 'needs-reconnect' }, cancel: true, expected: MailConnectCancelledError },
+  ])('reconnect, $case', async ({ start, cancel, expected }) => {
+    const mail = new MemoryMailRepository([start], () => AFTER);
+    mail.loseConsent('mb1');
+    if (cancel) mail.cancelNextConnect();
+    if (typeof expected === 'function') {
+      await expect(mail.reconnect('mb1')).rejects.toBeInstanceOf(expected);
+      await expect(mail.listMailboxes()).resolves.toEqual([start]);
+    } else {
+      await expect(mail.reconnect('mb1')).resolves.toEqual(expected);
+      await expect(mail.authorize('mb1')).resolves.toBe('ready');
+    }
+  });
+
+  it('connect cancelled: nothing added', async () => {
+    const mail = new MemoryMailRepository([]);
+    mail.cancelNextConnect();
+    await expect(mail.connect()).rejects.toBeInstanceOf(MailConnectCancelledError);
+    await expect(mail.listMailboxes()).resolves.toEqual([]);
   });
 });

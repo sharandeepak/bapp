@@ -10,6 +10,9 @@ import type { AccountAnswer, NotificationText, PhoneNotificationsRepository } fr
 
 /** Android channel for the new-account question. Android 13 shows the permission prompt only once a channel exists. */
 const CHANNEL = 'new-accounts';
+/** Android channel for "Gmail disconnected". */
+const MAIL_CHANNEL = 'bank-email';
+const mailboxNotificationId = (mailboxId: string) => `mailbox-disconnected:${mailboxId}`;
 
 const toState = (status: Notifications.PermissionStatus): PermissionState =>
   status === Notifications.PermissionStatus.GRANTED ? 'granted' : status === Notifications.PermissionStatus.DENIED ? 'denied' : 'undetermined';
@@ -46,6 +49,19 @@ export class NativePhoneNotificationsRepository implements PhoneNotificationsRep
     await Notifications.dismissNotificationAsync(accountQuestionId(account));
   }
 
+  async postMailboxDisconnected(mailboxId: string, text: NotificationText): Promise<void> {
+    await this.setUp();
+    await Notifications.scheduleNotificationAsync({
+      identifier: mailboxNotificationId(mailboxId),
+      content: { title: text.title, body: text.body, data: { kind: 'mailbox-disconnected', mailboxId } },
+      trigger: Platform.OS === 'android' ? { channelId: MAIL_CHANNEL } : null,
+    });
+  }
+
+  async dismissMailboxDisconnected(mailboxId: string): Promise<void> {
+    await Notifications.dismissNotificationAsync(mailboxNotificationId(mailboxId));
+  }
+
   onAccountAnswer(listener: (answer: AccountAnswer) => void): () => void {
     const handle = (response: Notifications.NotificationResponse) => {
       const { request, date } = response.notification;
@@ -62,7 +78,7 @@ export class NativePhoneNotificationsRepository implements PhoneNotificationsRep
     return () => subscription.remove();
   }
 
-  /** The channel, the Track and Ignore buttons, and showing the question while bapp is open. Once. */
+  /** The channels, the Track and Ignore buttons, and showing the question while bapp is open. Once. */
   private setUp(): Promise<void> {
     this.ready ??= (async () => {
       Notifications.setNotificationHandler({
@@ -70,6 +86,7 @@ export class NativePhoneNotificationsRepository implements PhoneNotificationsRep
       });
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'New accounts', importance: AndroidImportance.DEFAULT });
+        await Notifications.setNotificationChannelAsync(MAIL_CHANNEL, { name: 'Bank email', importance: AndroidImportance.DEFAULT });
       }
       await Notifications.setNotificationCategoryAsync(ACCOUNT_QUESTION_CATEGORY, [
         { identifier: TRACK_ACTION, buttonTitle: 'Track', options: { opensAppToForeground: true } },

@@ -1,6 +1,6 @@
 import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
 
-import { MailboxNotConnectedError, MailRateLimitError, type MailAuthorization, type MailRead, type MailRepository, type MailSearch } from './index';
+import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError, type MailAuthorization, type MailRead, type MailRepository, type MailSearch } from './index';
 
 /** What one search or read costs. Gmail's numbers: messages.list 5 units, messages.get with the full body 60. */
 export const SEARCH_UNITS = 5;
@@ -24,6 +24,9 @@ export class MemoryMailRepository implements MailRepository {
   private readonly mailboxes: Mailbox[];
   private readonly messages = new Map<string, MailMessage[]>();
   private limited = 0;
+  /** Mailboxes whose consent was revoked at the provider; bapp learns it at the next authorize, search or read. */
+  private readonly revoked = new Set<string>();
+  private cancelNext = false;
 
   constructor(
     mailboxes: Mailbox[] = [],
@@ -37,9 +40,26 @@ export class MemoryMailRepository implements MailRepository {
   }
 
   async connect(): Promise<Mailbox> {
+    if (this.cancelNext) {
+      this.cancelNext = false;
+      throw new MailConnectCancelledError();
+    }
     const n = this.mailboxes.length + 1;
     const mailbox: Mailbox = { id: `mb${n}`, address: `mailbox${n}@example.com`, state: 'connected', connectedAt: this.now() };
     this.mailboxes.push(mailbox);
+    return { ...mailbox };
+  }
+
+  async reconnect(mailboxId: string): Promise<Mailbox> {
+    const mailbox = this.mailboxes.find((m) => m.id === mailboxId);
+    if (!mailbox) throw new MailboxNotConnectedError(mailboxId);
+    if (this.cancelNext) {
+      this.cancelNext = false;
+      throw new MailConnectCancelledError();
+    }
+    this.revoked.delete(mailboxId);
+    if (mailbox.state === 'removed') mailbox.connectedAt = this.now();
+    mailbox.state = 'connected';
     return { ...mailbox };
   }
 
@@ -50,9 +70,13 @@ export class MemoryMailRepository implements MailRepository {
 
   async disconnectAll(): Promise<void> {
     this.mailboxes.length = 0;
+    // Ids restart at mb1, so nothing of a forgotten mailbox may carry over to a new one.
+    this.revoked.clear();
+    this.messages.clear();
   }
 
   async authorize(mailboxId: string): Promise<MailAuthorization> {
+    this.noticeRevoked(mailboxId);
     return this.mailboxes.find((m) => m.id === mailboxId)?.state === 'connected' ? 'ready' : 'needs-reconnect';
   }
 
@@ -82,10 +106,17 @@ export class MemoryMailRepository implements MailRepository {
     this.messages.set(mailboxId, [...(this.messages.get(mailboxId) ?? []).filter((m) => m.id !== message.id), { ...message }]);
   }
 
-  /** Consent was revoked: the mailbox needs reconnecting. */
+  /**
+   * Consent was revoked at the provider (myaccount.google.com). The mailbox still lists as connected
+   * until the next authorize, search or read finds out and marks it `needs-reconnect`, as Gmail does.
+   */
   loseConsent(mailboxId: string): void {
-    const mailbox = this.mailboxes.find((m) => m.id === mailboxId);
-    if (mailbox) mailbox.state = 'needs-reconnect';
+    this.revoked.add(mailboxId);
+  }
+
+  /** The next `connect` or `reconnect` is closed at the consent screen. */
+  cancelNextConnect(): void {
+    this.cancelNext = true;
   }
 
   /** The next `count` searches or reads throw `MailRateLimitError`. */
@@ -93,7 +124,13 @@ export class MemoryMailRepository implements MailRepository {
     this.limited = count;
   }
 
+  private noticeRevoked(mailboxId: string): void {
+    const mailbox = this.mailboxes.find((m) => m.id === mailboxId);
+    if (mailbox?.state === 'connected' && this.revoked.has(mailboxId)) mailbox.state = 'needs-reconnect';
+  }
+
   private check(mailboxId: string): void {
+    this.noticeRevoked(mailboxId);
     if (this.mailboxes.find((m) => m.id === mailboxId)?.state !== 'connected') throw new MailboxNotConnectedError(mailboxId);
     if (this.limited > 0) {
       this.limited -= 1;

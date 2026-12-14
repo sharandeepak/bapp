@@ -1,7 +1,7 @@
 import { WALLETS } from '@/repositories/entries/contract';
 import { testServices } from '@/testing/services';
 import type { Entry } from '@/types/ledger';
-import type { PaymentSignal, MerchantMemory } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal, type MerchantMemory } from '@/types/payments';
 
 import type { AppEvent } from './events';
 import { SmsNotInReviewError, WalletUnavailableError } from './review-service';
@@ -21,7 +21,7 @@ function savedSms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal 
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: '612345678901', status: 'unassigned', entryId: null,
-    source: 'sms', app: null, pairedId: null, ...over,
+    source: 'sms', app: null, pairedId: null, ...NO_ORIGIN, ...over,
   };
 }
 

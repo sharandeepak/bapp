@@ -66,8 +66,8 @@ export const entries = sqliteTable(
   (t) => [
     check('entries_kind', sql`${t.kind} in ('credit', 'expire', 'debit', 'adjust')`),
     check('entries_status', sql`${t.status} in ('pending', 'confirmed', 'cancelled')`),
-    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification')`),
-    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'notification', 'auto', 'manual')`),
+    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification', 'email')`),
+    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'email', 'notification', 'auto', 'manual')`),
     check('entries_amount', sql`${t.kind} = 'adjust' or ${t.amount} >= 0`),
     // Wallet detail list and filters. `id` is the cursor tie-break, so a page reads the index in order
     // (SQLite scans it backwards for newest first).
@@ -114,7 +114,7 @@ export const merchantNames = sqliteTable('merchant_names', {
 export const paymentSignals = sqliteTable(
   'payment_signals',
   {
-    id: text('id').primaryKey(), // Android SMS id, or "n-<app>-<unique>" for a notification
+    id: text('id').primaryKey(), // Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
     receivedAt: text('received_at').notNull(),
     sender: text('sender').notNull(),
     amount: integer('amount').notNull(),
@@ -128,12 +128,16 @@ export const paymentSignals = sqliteTable(
     source: text('source').notNull().default('sms'),
     app: text('app'), // UPI app id for a notification, null for an SMS
     pairedId: text('paired_id'), // the other source's signal for the same payment
+    bankId: text('bank_id'), // supported bank, when known
+    accountLast4: text('account_last4'), // when the signal names the account
+    mailboxId: text('mailbox_id'), // bank email only
+    messageId: text('message_id'), // bank email only: the provider's message id
     ...timestamps,
   },
   (t) => [
     check('payment_signals_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
     check('payment_signals_amount', sql`${t.amount} > 0`),
-    check('payment_signals_source', sql`${t.source} in ('sms', 'notification')`),
+    check('payment_signals_source', sql`${t.source} in ('sms', 'notification', 'email')`),
     check('payment_signals_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
     index('payment_signals_status_received').on(t.status, t.receivedAt),
     // Duplicate rule: signals that arrived within 10 minutes of a new one.

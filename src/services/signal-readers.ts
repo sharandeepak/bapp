@@ -3,9 +3,10 @@
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
 import type { SettingKey } from '@/types/settings';
 import type { NotificationSignal, ReadSignal, SignalSource } from '@/types/signals';
-import type { InboxSms } from '@/types/payments';
+import { NO_ORIGIN, type InboxSms } from '@/types/payments';
 
 import type { Repositories } from './index';
+import type { EmailSignalQueue } from './mail-sync';
 import { UPI_APP_NAMES } from './payment-service';
 import type { SettingsService } from './settings-service';
 import { parseBankSms } from './sms-parse';
@@ -28,8 +29,8 @@ export async function configureListener(notifications: PaymentNotificationsRepos
 }
 
 /** Every source the scan reads, in reading order. */
-export function signalReaders(repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications'>, settings: SettingsService): SignalReader[] {
-  return [smsReader(repos, settings), notificationReader(repos, settings)];
+export function signalReaders(repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications'>, settings: SettingsService, emailQueue: EmailSignalQueue): SignalReader[] {
+  return [smsReader(repos, settings), notificationReader(repos, settings), emailReader(emailQueue)];
 }
 
 /** Bank SMS: read when "Read bank SMS" is on and READ_SMS is granted. */
@@ -64,11 +65,27 @@ function notificationReader({ paymentNotifications }: Pick<Repositories, 'paymen
   };
 }
 
+/**
+ * Bank email (SPEC.md section 5): debits a fetch queued. On while any wait. Reads those queued since
+ * the scan cursor, not by signal time: a fetch can find a payment made hours ago.
+ */
+function emailReader(queue: EmailSignalQueue): SignalReader {
+  return {
+    source: 'email',
+    async prepare() {
+      return queue.size > 0;
+    },
+    async readSince(from) {
+      return queue.since(from);
+    },
+  };
+}
+
 /** Debit SMS from the inbox, parsed. Other messages are dropped here and never stored. */
 function smsSignals(inbox: InboxSms[]): ReadSignal[] {
   return inbox.flatMap((message) => {
     const parsed = parseBankSms(message.sender, message.body, message.receivedAt);
-    return parsed ? [{ ...parsed, id: message.id, receivedAt: message.receivedAt, sender: message.sender.trim(), source: 'sms' as const, app: null }] : [];
+    return parsed ? [{ ...parsed, ...NO_ORIGIN, id: message.id, receivedAt: message.receivedAt, sender: message.sender.trim(), source: 'sms' as const, app: null }] : [];
   });
 }
 
@@ -84,5 +101,6 @@ function notificationSignals(list: NotificationSignal[]): ReadSignal[] {
     sender: UPI_APP_NAMES[n.app],
     source: 'notification' as const,
     app: n.app,
+    ...NO_ORIGIN,
   }));
 }

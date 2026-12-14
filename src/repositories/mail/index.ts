@@ -1,0 +1,48 @@
+import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
+
+/** The provider asked bapp to slow down. The fetch policy backs off (ticket 08). */
+export class MailRateLimitError extends Error {
+  constructor() {
+    super('The mail provider asked bapp to slow down.');
+    this.name = 'MailRateLimitError';
+  }
+}
+
+/** A search or read on a mailbox that is not connected. */
+export class MailboxNotConnectedError extends Error {
+  constructor(readonly mailboxId: string) {
+    super('This mailbox is not connected.');
+    this.name = 'MailboxNotConnectedError';
+  }
+}
+
+/** Message ids, newest first, and the units the search cost. */
+export type MailSearch = { messageIds: string[]; units: number };
+/** One message as plain text, and the units the read cost. */
+export type MailRead = { message: MailMessage; units: number };
+/** `needs-reconnect`: consent is needed again. Only a foreground `connect` can ask for it. */
+export type MailAuthorization = 'ready' | 'needs-reconnect';
+
+/**
+ * Mail access (.scratch/bank-email/spec.md, "Mail access interface"): connected mailboxes, consent,
+ * search and reading one email as plain text. Provider-neutral: no provider types or query syntax
+ * leave this folder. Each call reports the units it cost, so the fetch policy can count them.
+ */
+export interface MailRepository {
+  /** The provider's per-minute unit limit per mailbox, so the fetch policy holds no provider numbers. */
+  readonly unitsPerMinute: number;
+  /** Every mailbox bapp has connected, in connect order, with its state. */
+  listMailboxes(): Promise<Mailbox[]>;
+  /** Foreground only: shows the provider's consent screen and returns the mailbox, connected. */
+  connect(): Promise<Mailbox>;
+  /** Revokes bapp's access and marks the mailbox removed. */
+  disconnect(mailboxId: string): Promise<void>;
+  /** Authorizes without UI. Never shows UI: lost consent marks the mailbox `needs-reconnect` and says so. */
+  authorize(mailboxId: string): Promise<MailAuthorization>;
+  /** Throws `MailRateLimitError` or `MailboxNotConnectedError`. */
+  search(mailboxId: string, query: MailQuery): Promise<MailSearch>;
+  /** Throws `MailRateLimitError` or `MailboxNotConnectedError`, or when the message is gone. */
+  read(mailboxId: string, messageId: string): Promise<MailRead>;
+  /** Fake mailboxes only (web, tests): the "Simulate bank email" dev panel drops an email here. */
+  deliver?(mailboxId: string, message: MailMessage): void;
+}

@@ -104,7 +104,7 @@ export function entryTags(entry: Entry): EntryTag[] {
   if (entry.status === 'cancelled') return ['cancelled'];
   const tags: EntryTag[] = [];
   if (entry.status === 'pending') tags.push('pending');
-  else if (entry.verification === 'sms') tags.push('verified');
+  else if (entry.verification === 'sms' || entry.verification === 'email') tags.push('verified');
   else if (entry.verification === 'auto') tags.push('not-verified');
   if (entry.overspend) tags.push('overspend');
   return tags;

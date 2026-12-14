@@ -7,6 +7,7 @@ import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
 import type { FilesRepository } from '@/repositories/files';
 import type { HapticsRepository } from '@/repositories/haptics';
+import type { MailRepository } from '@/repositories/mail';
 import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { MerchantsRepository } from '@/repositories/merchants';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
@@ -25,6 +26,7 @@ import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
+import { EmailSignalQueue, MailSyncService } from './mail-sync';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
 import { ReviewService } from './review-service';
@@ -50,6 +52,8 @@ export type Repositories = {
   camera: CameraRepository;
   files: FilesRepository;
   haptics: HapticsRepository;
+  /** Connected mailboxes for bank email (.scratch/bank-email/spec.md, mail access). */
+  mail: MailRepository;
 };
 
 export type ServiceDeps = {
@@ -78,7 +82,9 @@ export type Services = {
   sms: SmsService;
   /** To review: assign or ignore signals no wallet was found for. */
   review: ReviewService;
-  /** The web dev panels that simulate a bank SMS or a UPI notification. */
+  /** Bank email: fetches connected mailboxes and queues debits for the scan. Refresh. */
+  mailSync: MailSyncService;
+  /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
   simulator: SignalSimulatorService;
   data: DataService;
 };
@@ -89,7 +95,8 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const haptics = new HapticsService(repos.haptics, settings);
   const events = new AppEvents();
   const deps: ServiceDeps = { ...base, settings, haptics, events };
-  const sms = new SmsService(repos, deps);
+  const emailQueue = new EmailSignalQueue();
+  const sms = new SmsService(repos, deps, emailQueue);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -102,6 +109,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     paymentDetection: new PaymentDetectionService(repos, deps),
     sms,
     review: new ReviewService(repos, deps),
+    mailSync: new MailSyncService(repos, deps, emailQueue, sms),
     simulator: new SignalSimulatorService(repos, deps, sms),
     data: new DataService(repos, deps),
   };

@@ -2,13 +2,14 @@ import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-not
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
-import type { InboxSms } from '@/types/payments';
+import { NO_ORIGIN, type InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 import type { NotificationSignal, ReadSignal } from '@/types/signals';
 
 import { fixedClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
+import { EmailSignalQueue } from './mail-sync';
 import { signalReaders } from './signal-readers';
 
 const NOW = '2026-12-20T04:32:00.000Z';
@@ -28,8 +29,9 @@ async function setup(s: Setup) {
   for (const n of s.notifications ?? []) paymentNotifications.simulate(n, null);
   // Settings writes above re-send the listener config; each row checks what `prepare` sends.
   paymentNotifications.config = null;
-  const [sms, notification] = signalReaders(repos, services.settings);
-  return { sms, notification, paymentNotifications };
+  const queue = new EmailSignalQueue();
+  const [sms, notification, email] = signalReaders(repos, services.settings, queue);
+  return { sms, notification, email, queue, paymentNotifications };
 }
 
 // SPEC.md section 5, when it runs: a source is read when its setting is on and Android allows it.
@@ -67,7 +69,7 @@ describe('signalReaders: readSince', () => {
     id, sender, receivedAt: at, body: `Rs.200.00 debited from a/c **1234 on 20-12-26 to VPA tea@okaxis(UPI Ref No ${REF}). Not you? Call 18002586161`,
   });
   const smsSignal = (id: string, at: string): ReadSignal => ({
-    id, source: 'sms', app: null, sender: 'AX-HDFCBK', receivedAt: at, amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF,
+    id, source: 'sms', app: null, sender: 'AX-HDFCBK', receivedAt: at, amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, ...NO_ORIGIN,
   });
   const notif = (id: string, postedAt: string): NotificationSignal => ({ id, app: 'gpay', postedAt, amount: 12000, payeeUpiId: null, payeeName: 'Swiggy', upiRef: null });
 
@@ -92,11 +94,34 @@ describe('signalReaders: readSince', () => {
       case: 'a notification is read at its post time, with the app name as sender',
       setup: { notifications: [notif('n-before', '2026-12-20T04:29:59.999Z'), notif('n-1', FROM)] },
       sms: [],
-      notification: [{ id: 'n-1', source: 'notification', app: 'gpay', sender: 'GPay', receivedAt: FROM, amount: 12000, payeeUpiId: null, payeeName: 'Swiggy', upiRef: null }],
+      notification: [{ id: 'n-1', source: 'notification', app: 'gpay', sender: 'GPay', receivedAt: FROM, amount: 12000, payeeUpiId: null, payeeName: 'Swiggy', upiRef: null, ...NO_ORIGIN }],
     },
   ])('$case', async ({ setup: s, sms, notification }) => {
     const readers = await setup(s);
     await expect(readers.sms.readSince(FROM)).resolves.toEqual(sms);
     await expect(readers.notification.readSince(FROM)).resolves.toEqual(notification);
+  });
+});
+
+// SPEC.md section 5, bank email: the scan reads debits a fetch queued, by when they were queued.
+describe('signalReaders: bank email', () => {
+  const emailSignal = (id: string, receivedAt: string): ReadSignal => ({
+    id, source: 'email', app: null, sender: 'HDFC Bank', receivedAt, amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF,
+    bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: id,
+  });
+  const HOURS_AGO = '2026-12-20T01:00:00.000Z';
+
+  it.each<{ case: string; queued: { signal: ReadSignal; at: string }[]; prepare: boolean; read: string[] }>([
+    { case: 'nothing queued: off', queued: [], prepare: false, read: [] },
+    { case: 'queued at the cursor: read', queued: [{ signal: emailSignal('e-mb1-m1', FROM), at: FROM }], prepare: true, read: ['e-mb1-m1'] },
+    { case: 'queued now for a payment hours ago: read, by queue time not signal time', queued: [{ signal: emailSignal('e-mb1-m1', HOURS_AGO), at: NOW }], prepare: true, read: ['e-mb1-m1'] },
+    { case: 'queued before the cursor: read by an earlier scan', queued: [{ signal: emailSignal('e-mb1-m1', FROM), at: '2026-12-20T04:29:59.999Z' }], prepare: true, read: [] },
+    { case: 'queued twice: the later copy only', queued: [{ signal: emailSignal('e-mb1-m1', FROM), at: '2026-12-20T04:29:00.000Z' }, { signal: emailSignal('e-mb1-m1', FROM), at: NOW }], prepare: true, read: ['e-mb1-m1'] },
+    { case: 'queued more than a day before the newest: dropped', queued: [{ signal: emailSignal('e-mb1-old', FROM), at: '2026-12-19T04:29:00.000Z' }, { signal: emailSignal('e-mb1-m2', FROM), at: NOW }], prepare: true, read: ['e-mb1-m2'] },
+  ])('$case', async ({ queued, prepare, read }) => {
+    const readers = await setup({});
+    for (const q of queued) readers.queue.push([q.signal], q.at);
+    await expect(readers.email.prepare()).resolves.toBe(prepare);
+    expect((await readers.email.readSince(FROM)).map((s) => s.id)).toEqual(read);
   });
 });

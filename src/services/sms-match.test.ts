@@ -1,4 +1,4 @@
-import type { Entry } from '@/types/ledger';
+import type { Entry, Verification } from '@/types/ledger';
 
 import { dueForAutoConfirm, fitsPayment, upgradableBy, type SmsDebit } from './sms-match';
 
@@ -64,7 +64,7 @@ describe('dueForAutoConfirm', () => {
 // payment (SPEC.md section 12, late SMS), and a notification counts as one.
 describe('upgradableBy', () => {
   const REF = '612345678901';
-  it.each<{ case: string; entry: Entry; verification: 'sms' | 'notification'; upiRef: string | null; expected: boolean }>([
+  it.each<{ case: string; entry: Entry; verification: Verification; upiRef: string | null; expected: boolean }>([
     { case: 'auto-confirmed, by an SMS', entry: autoConfirmed('p'), verification: 'sms', upiRef: REF, expected: true },
     { case: 'auto-confirmed, by a notification', entry: autoConfirmed('p'), verification: 'notification', upiRef: null, expected: true },
     { case: 'marked paid QR payment, by a notification', entry: hold('p', { status: 'confirmed', verification: 'manual' }), verification: 'notification', upiRef: null, expected: true },
@@ -76,6 +76,11 @@ describe('upgradableBy', () => {
     { case: 'a reference on the entry, none on the signal', entry: hold('p', { status: 'confirmed', verification: 'notification', upiRef: REF }), verification: 'sms', upiRef: null, expected: false },
     { case: 'an expense added by hand is not a bapp payment', entry: hold('p', { status: 'confirmed', verification: 'manual', source: 'manual' }), verification: 'sms', upiRef: null, expected: false },
     { case: 'a pending payment is confirmed, not upgraded', entry: hold('p'), verification: 'sms', upiRef: null, expected: false },
+    // SPEC.md section 12: a bank email 2 hours after an auto-confirmed payment raises it to email.
+    { case: 'auto-confirmed, by a bank email', entry: autoConfirmed('p'), verification: 'email', upiRef: REF, expected: true },
+    { case: 'confirmed by a notification, by a bank email', entry: hold('p', { status: 'confirmed', verification: 'notification', smsId: 'n-1' }), verification: 'email', upiRef: REF, expected: true },
+    { case: 'confirmed by an SMS, by a bank email: equal, not raised', entry: hold('p', { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 's1' }), verification: 'email', upiRef: REF, expected: false },
+    { case: 'confirmed by a bank email, by an SMS: equal, not raised', entry: hold('p', { status: 'confirmed', verification: 'email', upiRef: REF, smsId: 'e-mb1-m1' }), verification: 'sms', upiRef: REF, expected: false },
   ])('$case', ({ entry, verification, upiRef, expected }) => {
     expect(upgradableBy(entry, verification, upiRef)).toBe(expected);
   });

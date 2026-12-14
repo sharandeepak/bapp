@@ -1,6 +1,6 @@
 // Home (SPEC.md section 8, design `home` and `home-pending`): greeting, summary card with the
 // segmented ring and "Scan & pay", the pending banner, wallet tiles in the saved style with a
-// "New wallet" tile, and the Recent card with "View all".
+// "New wallet" tile, and the Recent card with "View all". Refresh checks bank email (SPEC.md section 5).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/app-text';
 import { IconButton, TextLink } from '@/components/button';
 import { EntryRow } from '@/components/entry-row';
-import { GearIcon, PlusIcon } from '@/components/icons';
+import { GearIcon, PlusIcon, RefreshIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
@@ -19,6 +19,7 @@ import { WalletTile } from '@/components/wallet-tile';
 import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
+import { useRefresh } from '@/hooks/use-refresh';
 import { RiseIn } from '@/screens/activity/entry-list';
 import { navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 import type { TileStyle } from '@/types/settings';
@@ -31,6 +32,7 @@ export function Home() {
   const insets = useSafeAreaInsets();
   const haptics = useHaptics();
   const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
+  const refresh = useRefresh();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const scroll = useScrolled();
 
@@ -55,12 +57,21 @@ export function Home() {
     haptics.notify('success');
   };
 
+  const onRefresh = async () => {
+    if (refresh.isRunning()) return;
+    haptics.impact('light');
+    if ((await refresh.run()) === undefined) {
+      haptics.notify('error');
+      setToast({ id: Date.now(), text: "Couldn't check bank email. Try again.", kind: 'error' });
+    }
+  };
+
   const busy = markPaid.state.status === 'running' || cancelPending.state.status === 'running';
 
   return (
     <View testID="home-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
       <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 16, paddingBottom: spacing.cardGap }]}>
-        {state.status === 'ready' ? <Greeting view={state.view} /> : null}
+        {state.status === 'ready' ? <Greeting view={state.view} refreshing={refresh.state.status === 'running'} onRefresh={() => void onRefresh()} /> : null}
       </StickyHeader>
       <ScrollView {...scroll.scrollProps} contentContainerStyle={[column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }]}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
@@ -72,8 +83,8 @@ export function Home() {
   );
 }
 
-/** Greeting, what's left and the Settings gear. Stays above the scrolling content. */
-function Greeting({ view }: { view: HomeView }) {
+/** Greeting, what's left, Refresh and the Settings gear. Stays above the scrolling content. */
+function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing: boolean; onRefresh: () => void }) {
   const { colors } = useTheme();
   return (
     <View style={styles.header}>
@@ -85,6 +96,7 @@ function Greeting({ view }: { view: HomeView }) {
           {view.subtitle}
         </AppText>
       </View>
+      <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={onRefresh} disabled={refreshing} testID="home-refresh" />
       <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
     </View>
   );

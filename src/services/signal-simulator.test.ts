@@ -1,3 +1,4 @@
+import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
@@ -11,7 +12,7 @@ import { fixedClock } from './clock';
 import type { AppEvent } from './events';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
-import { NotPaymentNotificationError, SmsSimulatorUnavailableError } from './signal-simulator';
+import { EmailSimulatorUnavailableError, NotPaymentNotificationError, PaymentNotPendingError, SmsSimulatorUnavailableError } from './signal-simulator';
 
 const NOW = '2026-12-20T04:32:00.000Z';
 const ONBOARDED = '2026-12-01T00:00:00.000Z';
@@ -123,3 +124,43 @@ describe('SignalSimulatorService: UPI notifications', () => {
   });
 });
 
+
+// SPEC.md section 5, where it works, and spec story 66: the web "Simulate bank email" panel drops
+// an HDFC alert into the fake mailbox; Refresh then fetches it.
+describe('SignalSimulatorService: bank email', () => {
+  const MAILBOX = { id: 'web', address: 'you@example.com', state: 'connected', connectedAt: ONBOARDED } as const;
+
+  async function emailSetup(entries: Entry[], mailboxes = [MAILBOX]) {
+    const mail = new MemoryMailRepository([...mailboxes]);
+    const repos = { ...memoryRepositories(), mail };
+    const services = createServices(repos, { clock: fixedClock(NOW), ids: sequentialIds() });
+    await repos.settings.set('onboardedAt', ONBOARDED, NOW);
+    for (const w of WALLETS) await repos.wallets.insert(w, NOW);
+    for (const e of entries) await repos.entries.insert(e, NOW);
+    return { repos, services };
+  }
+
+  it.each<{ case: string; entries: Entry[]; entryId: string | null; expected: { entries: Partial<Entry>[]; review: number } }>([
+    { case: 'a pending payment with a UPI ID: its email confirms it', entries: [hold('p1')], entryId: 'p1', expected: { entries: [{ status: 'confirmed', verification: 'email', smsId: 'e-web-sim-id-1' }], review: 0 } },
+    { case: 'a pending payment without a UPI ID: its email (masked VPA) confirms it', entries: [hold('p1', { merchantUpiId: null })], entryId: 'p1', expected: { entries: [{ status: 'confirmed', verification: 'email' }], review: 0 } },
+    { case: 'no pending payment: an unknown payee goes to To review', entries: [], entryId: null, expected: { entries: [], review: 1 } },
+  ])('$case', async ({ entries, entryId, expected }) => {
+    const { repos, services } = await emailSetup(entries);
+    expect(services.simulator.canSimulateEmail()).toBe(true);
+    await services.simulator.simulateBankEmail(entryId);
+    // Nothing happens until Refresh fetches the mailbox.
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toEqual([]);
+    await services.mailSync.refresh();
+    const debits = (await repos.entries.list({ direction: 'out', limit: 10 })).items;
+    expect(debits).toEqual(expected.entries.map((e) => expect.objectContaining(e)));
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toHaveLength(expected.review);
+  });
+
+  it.each<{ case: string; entries: Entry[]; entryId: string | null; mailboxes: (typeof MAILBOX)[]; error: unknown }>([
+    { case: 'a payment that is no longer pending', entries: [hold('p1', { status: 'confirmed', verification: 'manual' })], entryId: 'p1', mailboxes: [MAILBOX], error: PaymentNotPendingError },
+    { case: 'no connected mailbox', entries: [], entryId: null, mailboxes: [], error: EmailSimulatorUnavailableError },
+  ])('refuses: $case', async ({ entries, entryId, mailboxes, error }) => {
+    const { services } = await emailSetup(entries, mailboxes);
+    await expect(services.simulator.simulateBankEmail(entryId)).rejects.toBeInstanceOf(error);
+  });
+});

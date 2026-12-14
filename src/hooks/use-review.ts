@@ -13,7 +13,7 @@ export function useReview() {
   const { review } = useServices();
   const { state, retry } = useServiceQuery<PaymentSignal[]>('review', (s) => s.review.listUnassigned(), { events: onReviewChange });
 
-  /** Creates a confirmed debit with `verification: 'sms'` in the wallet. */
+  /** Creates a confirmed debit in the wallet, verified by the signal's source (`sms`, `email` or `notification`). */
   const assign = (smsId: string, walletId: string): Promise<Entry> => review.assign(smsId, walletId);
   const ignore = (smsId: string): Promise<void> => review.ignore(smsId);
 

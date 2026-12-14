@@ -38,7 +38,8 @@ export class SignalAssigner {
       occurredAt: sms.receivedAt,
       resolvedAt: now,
       source: sms.source,
-      verification: strongerVerification(pair ? signalVerification(pair.source) : null, signalVerification(sms.source)),
+      // The signal's own source, unless its pair is stronger: an SMS paired with an email (equal) stays sms.
+      verification: pair ? strongerVerification(signalVerification(sms.source), signalVerification(pair.source)) : signalVerification(sms.source),
       merchantUpiId: payeeUpiId,
       merchantName: payeeName,
       upiRef: sms.upiRef ?? pair?.upiRef ?? null,

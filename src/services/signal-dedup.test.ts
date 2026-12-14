@@ -160,6 +160,12 @@ describe('strongerVerification', () => {
     { case: 'notification rises to sms', current: 'notification', signal: 'sms', expected: 'sms' },
     { case: 'sms stays sms after a notification', current: 'sms', signal: 'notification', expected: 'sms' },
     { case: 'notification stays after auto', current: 'notification', signal: 'auto', expected: 'notification' },
+    // SPEC.md section 2: email and sms are equal (both come from the bank). A later signal only raises.
+    { case: 'auto rises to email', current: 'auto', signal: 'email', expected: 'email' },
+    { case: 'notification rises to email', current: 'notification', signal: 'email', expected: 'email' },
+    { case: 'email stays email after an sms', current: 'email', signal: 'sms', expected: 'email' },
+    { case: 'sms stays sms after an email', current: 'sms', signal: 'email', expected: 'sms' },
+    { case: 'email stays email after a notification', current: 'email', signal: 'notification', expected: 'email' },
   ])('$case', ({ current, signal, expected }) => {
     expect(strongerVerification(current, signal)).toBe(expected);
   });
@@ -167,6 +173,7 @@ describe('strongerVerification', () => {
   it.each<{ source: SignalSource; expected: Verification }>([
     { source: 'sms', expected: 'sms' },
     { source: 'notification', expected: 'notification' },
+    { source: 'email', expected: 'email' },
   ])('a $source signal verifies as $expected', ({ source, expected }) => {
     expect(signalVerification(source)).toBe(expected);
   });

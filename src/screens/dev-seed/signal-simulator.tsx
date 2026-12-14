@@ -1,6 +1,8 @@
 // Web dev panel, "Simulate UPI notification" (story 29). Sends a GPay-style payment notification
 // into the fake reader (for the oldest pending payment, or ₹120 to Swiggy), then the bank SMS for
-// the same payment, so the duplicate rule can be tried without a phone: one entry. Collapsed to a
+// the same payment, so the duplicate rule can be tried without a phone: one entry. "Simulate bank
+// email" (.scratch/bank-email/spec.md story 66) drops an HDFC alert into the fake mailbox for the
+// same payment, or ₹85 to an unknown payee; Refresh on Home or To review fetches it. Collapsed to a
 // small pill so it never covers a screen. Mount once beside the "Simulate bank SMS" panel.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
@@ -10,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill } from '@/components/button';
 import { usePendingEntries } from '@/hooks/use-entries';
-import { useSignalSimulator } from '@/hooks/use-sms-simulator';
+import { useEmailSimulator, useSignalSimulator } from '@/hooks/use-sms-simulator';
 import { useLayout, useTheme } from '@/theme';
 
 /** Full-screen routes with their own footer buttons. */
@@ -27,6 +29,7 @@ function Panel() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const simulator = useSignalSimulator();
+  const email = useEmailSimulator();
   const pending = usePendingEntries();
   const [open, setOpen] = useState(false);
   if (!simulator.available || NO_PANEL_ROUTES.includes(pathname)) return null;
@@ -43,13 +46,13 @@ function Panel() {
       <View pointerEvents="box-none" style={[styles.chipRow, { top: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open the UPI notification simulator"
+          accessibilityLabel="Open the payment signal simulator"
           onPress={() => setOpen(true)}
           testID="notif-simulator-open"
           style={[styles.chip, shadows.floating, { backgroundColor: colors.card, borderRadius: radii.pill }]}
         >
           <AppText variant="micro" style={{ color: colors.textMuted }}>
-            DEV · UPI
+            DEV · SIGNALS
           </AppText>
         </Pressable>
       </View>
@@ -71,6 +74,18 @@ function Panel() {
       ) : null}
       <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
       <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />
+      <SecondaryPill
+        label={email.state.status === 'loading' ? 'Sending…' : oldest ? 'Simulate bank email for it' : 'Simulate bank email: ₹85 to Ravi Kumar'}
+        surface="card"
+        disabled={busy || !email.available || email.state.status === 'loading'}
+        onPress={() => void email.send(oldest?.id ?? null)}
+        testID="email-simulate"
+      />
+      {email.state.status === 'sent' || email.state.status === 'error' ? (
+        <AppText variant="label" testID="email-simulator-status" style={{ color: email.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
+          {email.state.status === 'error' ? email.state.error.message : 'Bank email in the fake mailbox. Tap Refresh.'}
+        </AppText>
+      ) : null}
       <SecondaryPill label="Close" surface="card" onPress={() => setOpen(false)} testID="notif-simulator-close" />
     </View>
   );

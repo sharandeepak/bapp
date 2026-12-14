@@ -3,7 +3,7 @@
 // SPEC.md section 3 (payment_signals), section 5 (outcomes), F3 (assign), section 12 (same SMS read twice).
 import { DuplicateUpiRefError, EntryNotFoundError, EntryStatusChangedError, type EntriesRepository } from '@/repositories/entries';
 import { entry } from '@/repositories/entries/contract';
-import type { PaymentSignal } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal } from '@/types/payments';
 
 import { SignalNotUnassignedError, type PaymentSignalsRepository, type PairEntry } from './index';
 
@@ -14,7 +14,7 @@ export function sms(id: string, over: Partial<PaymentSignal> = {}): PaymentSigna
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', upiRef: REF, status: 'unassigned', entryId: null,
-    source: 'sms', app: null, pairedId: null, ...over,
+    source: 'sms', app: null, pairedId: null, ...NO_ORIGIN, ...over,
   };
 }
 
@@ -41,6 +41,15 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
       await repos.sms.insert(sms('s1'), NOW);
       await expect(repos.sms.insert(second, NOW)).resolves.toBe(expected);
       expect(await repos.sms.get('s1')).toEqual(sms('s1'));
+    });
+
+    // SPEC.md section 3: a bank email keeps its bank, account, mailbox and message; never its text.
+    it('a bank email signal keeps its bank, account, mailbox and message id', async () => {
+      const repos = await seeded();
+      const email = sms('e-mb1-m1', { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: 'm1' });
+      await expect(repos.sms.insert(email, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('e-mb1-m1')).toEqual(email);
+      expect(await repos.sms.listSeen(['e-mb1-m1'], [])).toEqual([email]);
     });
 
     it('listByStatus filters by status, newest first, ties by id', async () => {

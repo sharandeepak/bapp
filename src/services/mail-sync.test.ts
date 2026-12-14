@@ -1,0 +1,306 @@
+import { MemoryMailRepository, READ_UNITS, SEARCH_UNITS } from '@/repositories/mail/memory';
+import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { memoryRepositories } from '@/testing/services';
+import type { Entry, Wallet } from '@/types/ledger';
+import type { Mailbox, MailMessage } from '@/types/mail';
+import type { InboxSms, MerchantMemory, PaymentSignal } from '@/types/payments';
+import type { Settings } from '@/types/settings';
+import type { NotificationSignal } from '@/types/signals';
+
+import { movableClock } from './clock';
+import { sequentialIds } from './ids';
+import { createServices } from './index';
+
+const CONNECTED = '2026-12-01T00:00:00.000Z';
+const T0 = Date.parse('2026-12-14T05:00:00.000Z');
+const MIN = 60_000;
+const at = (ms: number) => new Date(T0 + ms).toISOString();
+const REF = '634812345678';
+const MAILBOX: Mailbox = { id: 'mb1', address: 'me@example.com', state: 'connected', connectedAt: CONNECTED };
+
+const wallet = (id: string, over: Partial<Wallet> = {}): Wallet => ({
+  id, name: id, icon: '*', colorKey: 'lavender', categoryTag: null, monthlyAmount: 100000, unusedMoney: 'expire',
+  period: 'monthly', isSystem: false, sortOrder: 0, archivedAt: null, ...over,
+});
+const WALLETS = [
+  wallet('food', { name: 'Food', categoryTag: 'food', sortOrder: 0 }),
+  wallet('travel', { name: 'Travel', categoryTag: 'travel', sortOrder: 1 }),
+  wallet('other', { name: 'Other', isSystem: true, monthlyAmount: 0, sortOrder: 9 }),
+];
+
+/**
+ * An HDFC UPI debit alert (template in bank-email-parse.test.ts), sent `ms` after T0 and received
+ * by the mailbox at the same time unless `receivedMs` says otherwise.
+ */
+function hdfcEmail(id: string, ms: number, over: { rupees?: string; vpa?: string; name?: string; ref?: string; from?: string; sentence?: string; receivedMs?: number } = {}): MailMessage {
+  const { rupees = '200.00', vpa = 'sharmatea@ybl', name = 'SHARMA TEA STALL', ref = REF, from = 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>' } = over;
+  const sentence = over.sentence ?? `Rs.${rupees} has been debited from account 4321 to VPA ${vpa} ${name} on 14-12-26. Your UPI transaction reference number is ${ref}.`;
+  return {
+    id, from, subject: '❗  You have done a UPI txn. Check details!',
+    body: `Dear Customer,\n\n${sentence}\n\nIf you did not authorize this transaction, please report it immediately by calling 18002586161.\n\nWarm Regards,\nHDFC Bank`,
+    sentAt: at(ms), receivedAt: at(over.receivedMs ?? ms),
+  };
+}
+
+/** An HDFC debit SMS `ms` after T0 for the same payment as the default email. */
+const hdfcSms = (id: string, ms: number, vpa = 'sharmatea@ybl'): InboxSms => ({
+  id, sender: 'AX-HDFCBK', receivedAt: at(ms), body: `Rs.200.00 debited from a/c **4321 on 14-12-26 to VPA ${vpa}(UPI Ref No ${REF}). Not you? Call 18002586161`,
+});
+
+const payment = (id: string, over: Partial<Entry> = {}): Entry => ({
+  id, walletId: 'food', kind: 'debit', status: 'pending', amount: 20000, periodKey: '2026-12', occurredAt: at(0), resolvedAt: null,
+  source: 'qr', verification: null, merchantUpiId: 'sharmatea@ybl', merchantName: 'Sharma Tea Stall', merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false, ...over,
+});
+
+/** A GPay notification `ms` after T0 for the same payment as the default email: no reference, no UPI ID. */
+const gpay = (id: string, ms: number): NotificationSignal => ({
+  id, app: 'gpay', postedAt: at(ms), amount: 20000, payeeUpiId: null, payeeName: 'Sharma Tea Stall', upiRef: null,
+});
+
+/** One step: deliver what it lists at its time, then tap Refresh. `restart` builds the services again (fetch state lost). */
+type Step = { ms: number; emails?: MailMessage[]; sms?: InboxSms[]; notifications?: NotificationSignal[]; restart?: boolean; loseConsent?: boolean };
+type Setup = { entries?: Entry[]; memory?: MerchantMemory[]; settings?: Partial<Settings>; steps: Step[] };
+
+async function run(s: Setup) {
+  const clock = movableClock(at(0));
+  const mail = new MemoryMailRepository([MAILBOX]);
+  const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+  const paymentNotifications = new MemoryPaymentNotificationsRepository('granted');
+  const repos = { ...memoryRepositories(), mail, smsInbox, paymentNotifications };
+  const build = () => createServices(repos, { clock, ids: sequentialIds() });
+  let services = build();
+  const settings: Partial<Settings> = { onboardedAt: CONNECTED, smsEnabled: true, notificationsEnabled: true, ...s.settings };
+  for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, at(0));
+  for (const w of WALLETS) await repos.wallets.insert(w, at(0));
+  for (const m of s.memory ?? []) await repos.merchants.upsert(m, at(0));
+  for (const e of s.entries ?? []) await repos.entries.insert(e, at(0));
+  const results = [];
+  for (const step of s.steps) {
+    clock.set(at(step.ms));
+    if (step.restart) services = build();
+    if (step.loseConsent) mail.loseConsent('mb1');
+    for (const m of step.emails ?? []) mail.deliver('mb1', m);
+    for (const m of step.sms ?? []) smsInbox.simulate(m);
+    for (const n of step.notifications ?? []) paymentNotifications.simulate(n, null);
+    results.push(await services.mailSync.refresh());
+  }
+  return { repos, mail, results };
+}
+
+type EntryOutcome = { walletId: string; amount: number; source: string; status: string; verification: string | null; upiRef: string | null };
+
+async function outcome(repos: Awaited<ReturnType<typeof run>>['repos'], ids: string[]) {
+  const page = await repos.entries.list({ direction: 'out', limit: 50 });
+  const entries: EntryOutcome[] = page.items
+    .filter((e) => e.kind === 'debit')
+    .map((e) => ({ walletId: e.walletId, amount: e.amount, source: e.source, status: e.status, verification: e.verification, upiRef: e.upiRef }));
+  const signals: Record<string, string> = {};
+  for (const id of ids) signals[id] = (await repos.paymentSignals.get(id))?.status ?? 'none';
+  return { entries, signals };
+}
+
+const e = (walletId: string, source: string, verification: string, over: Partial<EntryOutcome> = {}): EntryOutcome => ({
+  walletId, amount: 20000, source, status: 'confirmed', verification, upiRef: REF, ...over,
+});
+const ID = 'e-mb1-m1';
+
+// SPEC.md section 5, bank email, and .scratch/bank-email/spec.md: Refresh fetches the connected
+// mailbox, and the scan treats an email signal like any other source.
+describe('MailSyncService.refresh: a bank email to an entry', () => {
+  it.each<{ case: string; setup: Setup; expected: { entries: EntryOutcome[]; signals: Record<string, string> } }>([
+    {
+      case: 'a ₹200 payment started in bapp, then its HDFC email: confirmed, verification email',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched' } },
+    },
+    {
+      case: 'no pending payment, a known brand: added to Food from the email',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'swiggy@icici', name: 'SWIGGY' })] }] },
+      expected: { entries: [e('food', 'email', 'email')], signals: { [ID]: 'assigned' } },
+    },
+    {
+      case: 'no pending payment, merchant memory places it',
+      setup: { memory: [{ upiId: 'ravi@okicici', walletId: 'travel', lastName: 'Ravi' }], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] },
+      expected: { entries: [e('travel', 'email', 'email')], signals: { [ID]: 'assigned' } },
+    },
+    {
+      case: 'no pending payment, unknown payee: To review',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] },
+      expected: { entries: [], signals: { [ID]: 'unassigned' } },
+    },
+    {
+      case: 'Refresh twice: the email read twice makes one signal',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 4 * MIN }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched' } },
+    },
+    {
+      case: 'bapp restarts between two Refreshes: read again, still one signal',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }, { ms: 4 * MIN, restart: true }] },
+      expected: { entries: [], signals: { [ID]: 'unassigned' } },
+    },
+    {
+      case: 'a credit email: nothing saved',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: `Rs.500.00 is successfully credited to your account **4321 by VPA friend@okaxis ASHA RAO on 14-12-26. Your UPI transaction reference number is ${REF}.` })] }] },
+      expected: { entries: [], signals: { [ID]: 'none' } },
+    },
+    {
+      case: 'an unreadable alert: nothing saved',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited. View the details in the HDFC Bank app.' })] }] },
+      expected: { entries: [], signals: { [ID]: 'none' } },
+    },
+    {
+      case: 'an email sent before the mailbox connected is never a signal, even when received after',
+      setup: { steps: [{ ms: 3 * MIN, emails: [{ ...hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }), sentAt: '2026-11-30T23:59:00.000Z', receivedAt: '2026-12-01T00:01:00.000Z' }] }] },
+      expected: { entries: [], signals: { [ID]: 'none' } },
+    },
+    {
+      case: 'SPEC.md section 12: the email 2 hours after the payment auto-confirmed raises it to email by signal time',
+      setup: { entries: [payment('pay', { status: 'confirmed', verification: 'auto', resolvedAt: at(30 * MIN) })], steps: [{ ms: 120 * MIN, emails: [hdfcEmail('m1', MIN, { receivedMs: 2 * MIN })] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched' } },
+    },
+    {
+      case: 'SMS first, then the bank email: one entry, verification stays sms',
+      setup: { entries: [payment('pay')], steps: [{ ms: MIN, sms: [hdfcSms('s1', 30_000)] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [e('food', 'qr', 'sms')], signals: { s1: 'matched', [ID]: 'matched' } },
+    },
+    {
+      case: 'bank email first, then the SMS: one entry, verification stays email',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 4 * MIN, sms: [hdfcSms('s1', MIN + 30_000)] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched', s1: 'matched' } },
+    },
+    {
+      case: 'GPay notification confirms the payment, then the bank email pairs with it and raises it to email',
+      setup: { entries: [payment('pay')], steps: [{ ms: MIN, notifications: [gpay('n-gpay-1', 30_000)] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { 'n-gpay-1': 'matched', [ID]: 'matched' } },
+    },
+    {
+      case: 'bank email confirms the payment, then the GPay notification pairs with it: verification stays email',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 4 * MIN, notifications: [gpay('n-gpay-1', MIN + 30_000)] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched', 'n-gpay-1': 'matched' } },
+    },
+    {
+      case: 'outside payment: SMS to Food by brand, then its email joins: one entry',
+      setup: { steps: [{ ms: MIN, sms: [hdfcSms('s1', 30_000, 'swiggy@icici')] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'swiggy@icici', name: 'SWIGGY' })] }] },
+      expected: { entries: [e('food', 'sms', 'sms')], signals: { s1: 'assigned', [ID]: 'matched' } },
+    },
+    {
+      case: 'an email from a sender that is not a supported bank is never read',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { from: 'friend@example.com', vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] },
+      expected: { entries: [], signals: { [ID]: 'none' } },
+    },
+    {
+      case: 'a mailbox that lost consent is not read; the SMS still confirms the payment',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)], sms: [hdfcSms('s1', 30_000)] }] },
+      expected: { entries: [e('food', 'qr', 'sms')], signals: { s1: 'matched', [ID]: 'none' } },
+    },
+  ])('$case', async ({ setup, expected }) => {
+    const { repos } = await run(setup);
+    await expect(outcome(repos, Object.keys(expected.signals))).resolves.toEqual(expected);
+  });
+});
+
+// Spec, mail sync steps 3 to 5 and 10, and what the fake mailbox was asked.
+describe('MailSyncService.fetch: searches, reads and units', () => {
+  it.each<{ case: string; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: { read: number; queued: number; unreadable: Record<string, number>; units: number; needsReconnect: string[] } } }>([
+    {
+      case: 'first fetch searches HDFC from the connection time and reads the alert',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+    },
+    {
+      case: 'the next fetch searches from the last fetch minus 10 minutes and skips messages read before',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 40 * MIN }],
+      expected: { searches: [CONNECTED, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [] } },
+    },
+    {
+      case: 'an unreadable alert is counted for its bank',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited.' })] }],
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+    },
+    {
+      case: 'a credit is read but not queued and not unreadable',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Rs.500.00 is successfully credited to your account **4321 on 14-12-26.' })] }],
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+    },
+    {
+      case: 'lost consent: no search, the mailbox is reported',
+      steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)] }],
+      expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'] } },
+    },
+  ])('$case', async ({ steps, expected }) => {
+    const { mail, results } = await run({ steps });
+    const searches = mail.calls.flatMap((c) => (c.kind === 'search' ? [c.query] : []));
+    expect(searches.map((q) => q.receivedAfter)).toEqual(expected.searches);
+    for (const q of searches) expect(q.senders).toEqual(['alerts@hdfcbank.bank.in', 'alerts@hdfcbank.net']);
+    expect(mail.calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : []))).toEqual(expected.reads);
+    expect(results[results.length - 1].fetch).toEqual(expected.fetch);
+  });
+
+  it('a rate-limit error fails the Refresh and the next one reads the email', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    mail.deliver('mb1', hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }));
+    mail.rateLimit();
+    await expect(services.mailSync.refresh()).rejects.toThrow('slow down');
+    clock.advance(MIN);
+    await services.mailSync.refresh();
+    expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+  });
+});
+
+// Spec, signal pipeline: the scan reads queued email signals from its cursor. A scan that runs while
+// a fetch is still reading moves the cursor; what the fetch queues after that still reaches the scan.
+describe('MailSyncService: a scan during a slow fetch', () => {
+  it.each<{ case: string; readMs: number }>([
+    { case: 'reads take 1 minute', readMs: MIN },
+    { case: 'reads take 5 minutes, past the 2-minute scan overlap', readMs: 5 * MIN },
+  ])('$case: the email still reaches To review', async ({ readMs }) => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+    const repos = { ...memoryRepositories(), mail, smsInbox };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    await repos.settings.set('smsEnabled', true, at(0));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    const read = mail.read.bind(mail);
+    // The read is slow, and the app's poll scans while it waits.
+    mail.read = async (mailboxId, messageId) => {
+      clock.advance(readMs);
+      await services.sms.scanAndMatch();
+      return read(mailboxId, messageId);
+    };
+    mail.deliver('mb1', hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }));
+    await services.mailSync.refresh();
+    expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+  });
+
+  it('two Refresh taps at once make one fetch', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    mail.deliver('mb1', hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }));
+    const [a, b] = await Promise.all([services.mailSync.refresh(), services.mailSync.refresh()]);
+    expect(a.fetch).toEqual(b.fetch);
+    expect(mail.calls.map((c) => c.kind)).toEqual(['search', 'read']);
+    expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+  });
+});
+
+// SPEC.md section 5, bank email privacy, and spec signal time: only parsed fields are saved.
+describe('MailSyncService: what is saved', () => {
+  it('saves only the parsed fields, with the sent-date header as the signal time of a date-only email', async () => {
+    const { repos } = await run({ steps: [{ ms: 30 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR', receivedMs: 2 * MIN })] }] });
+    const saved = await repos.paymentSignals.get(ID);
+    expect(saved).toEqual<PaymentSignal>({
+      id: ID, source: 'email', app: null, sender: 'HDFC Bank', receivedAt: at(MIN), amount: 20000, payeeUpiId: 'ravi@okicici', payeeName: 'RAVI KUMAR', upiRef: REF,
+      bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: 'm1', status: 'unassigned', entryId: null, pairedId: null,
+    });
+    expect(JSON.stringify(await repos.paymentSignals.listReceivedBetween(at(-60 * MIN), at(60 * MIN)))).not.toMatch(/authorize|Dear Customer|UPI txn/);
+  });
+});

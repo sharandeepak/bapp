@@ -1,8 +1,15 @@
-import { testServices } from '@/testing/services';
+import { MemoryMailRepository } from '@/repositories/mail/memory';
+import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { memoryRepositories, testServices } from '@/testing/services';
+import type { Mailbox, MailMessage } from '@/types/mail';
 import type { Settings } from '@/types/settings';
+
+import { movableClock } from './clock';
 
 import { buildExport, exportFileName, nextResetStep, type ResetAction, type ResetStep } from './data-service';
 import type { AppEvent } from './events';
+import { sequentialIds } from './ids';
+import { createServices } from './index';
 import { DEFAULT_SETTINGS } from './settings-service';
 
 const NOW = '2026-11-26T04:30:00.000Z';
@@ -27,6 +34,12 @@ describe('buildExport', () => {
       case: 'rows are kept as given',
       tables: { wallets: [{ id: 'w1', monthlyAmount: 100000 }], settings: [{ key: 'theme', value: 'dark' }] },
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { wallets: [{ id: 'w1', monthlyAmount: 100000 }], settings: [{ key: 'theme', value: 'dark' }] } },
+    },
+    {
+      // SPEC.md section 5, bank email privacy: the masked sample leaves the phone only through Share sample.
+      case: 'unreadable bank emails stay on the device',
+      tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unreadableEmails', value: { hdfc: { count: 1, seen: ['mb1/m1'], sample: { from: 'a@b.in', subject: 'UPI', body: 'Dear RAVI' } } } }] },
+      expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
     },
   ])('$case', ({ tables, expected }) => {
     expect(JSON.parse(buildExport(tables, NOW))).toEqual(expected);
@@ -118,5 +131,100 @@ describe('DataService.reset', () => {
 
     await expect(services.data.reset()).rejects.toThrow('database is locked');
     await expect(services.settings.isOnboarded()).resolves.toBe(true);
+  });
+});
+
+// SPEC.md section 8, Reset app, and .scratch/bank-email/spec.md (architecture review bug 5): reset
+// clears every device store, not only the database.
+describe('DataService.reset: device stores', () => {
+  const T = '2026-12-14T05:00:00.000Z';
+  const MAILBOX: Mailbox = { id: 'mb1', address: 'me@example.com', state: 'connected', connectedAt: '2026-12-01T00:00:00.000Z' };
+  const email = (id: string, sentence: string): MailMessage => ({
+    id, from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', subject: 'You have done a UPI txn', receivedAt: T, sentAt: T,
+    body: `Dear Customer,\n\n${sentence}\n\nWarm Regards,\nHDFC Bank`,
+  });
+  const UNREADABLE = 'Your account 4321 has been debited for a UPI txn on 14-12-26.';
+  const DEBIT = 'Rs.85.00 has been debited from account 4321 to VPA ravi@okicici RAVI KUMAR on 14-12-26. Your UPI transaction reference number is 634800000001.';
+
+  function setup() {
+    const clock = movableClock('2026-12-14T05:03:00.000Z');
+    const mail = new MemoryMailRepository([MAILBOX], () => clock.now());
+    const paymentNotifications = new MemoryPaymentNotificationsRepository('granted');
+    const repos = { ...memoryRepositories(), mail, paymentNotifications };
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    return { clock, mail, paymentNotifications, repos, services };
+  }
+
+  it('clears notification samples, connected mailboxes, fetch state and unreadable counts', async () => {
+    const { mail, paymentNotifications, repos, services } = setup();
+    await services.settings.set('onboardedAt', MAILBOX.connectedAt);
+    paymentNotifications.simulate(null, { app: 'gpay', postedAt: T, title: '₹### paid to Swiggy', body: 'Ref ####', parsed: true });
+    mail.deliver('mb1', email('m1', UNREADABLE));
+    mail.deliver('mb1', email('m2', DEBIT));
+    // Fetched, so the debit waits in the queue for a scan, and the unreadable alert is counted.
+    await services.mailSync.fetch();
+    expect((await services.settings.get('unreadableEmails')).hdfc.count).toBe(1);
+
+    await services.data.reset();
+
+    await expect(paymentNotifications.listSamples()).resolves.toEqual([]);
+    await expect(mail.listMailboxes()).resolves.toEqual([]);
+    await expect(services.settings.get('unreadableEmails')).resolves.toEqual({});
+    await expect(services.paymentDetection.unreadableEmails()).resolves.toBeNull();
+    // The queued debit from before the reset never reaches a scan.
+    await services.sms.scanAndMatch();
+    await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.toBeNull();
+  });
+
+  it('a fetch running when Reset is tapped finishes first, and nothing it found survives', async () => {
+    const { mail, services } = setup();
+    await services.settings.set('onboardedAt', MAILBOX.connectedAt);
+    mail.deliver('mb1', email('m1', UNREADABLE));
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const read = mail.read.bind(mail);
+    mail.read = async (mailboxId, messageId) => {
+      await gate;
+      return read(mailboxId, messageId);
+    };
+
+    const fetching = services.mailSync.fetch();
+    const resetting = services.data.reset();
+    release();
+    await Promise.all([fetching, resetting]);
+
+    await expect(services.settings.get('unreadableEmails')).resolves.toEqual({});
+    await expect(mail.listMailboxes()).resolves.toEqual([]);
+  });
+
+  it('a mailbox that cannot be revoked fails the reset before anything is deleted', async () => {
+    const { mail, repos, services } = setup();
+    await services.settings.set('onboardedAt', MAILBOX.connectedAt);
+    mail.disconnectAll = async () => {
+      throw new Error('Network unavailable');
+    };
+
+    await expect(services.data.reset()).rejects.toThrow('Network unavailable');
+    expect(repos.maintenance.resets).toBe(0);
+    await expect(services.settings.isOnboarded()).resolves.toBe(true);
+  });
+
+  it('a mailbox that cannot be revoked keeps fetch state and queued debits', async () => {
+    const { mail, repos, services } = setup();
+    await services.settings.set('onboardedAt', MAILBOX.connectedAt);
+    mail.deliver('mb1', email('m2', DEBIT));
+    await services.mailSync.fetch();
+    const reads = mail.calls.filter((c) => c.kind === 'read').length;
+    mail.disconnectAll = async () => {
+      throw new Error('Network unavailable');
+    };
+
+    await expect(services.data.reset()).rejects.toThrow('Network unavailable');
+    // The debit found before the failed reset still reaches the scan.
+    await services.sms.scanAndMatch();
+    await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.not.toBeNull();
+    // Fetch state survived: the next fetch does not read the same email again.
+    await services.mailSync.fetch();
+    expect(mail.calls.filter((c) => c.kind === 'read')).toHaveLength(reads);
   });
 });

@@ -48,6 +48,10 @@ export class MemoryMailRepository implements MailRepository {
     if (mailbox) mailbox.state = 'removed';
   }
 
+  async disconnectAll(): Promise<void> {
+    this.mailboxes.length = 0;
+  }
+
   async authorize(mailboxId: string): Promise<MailAuthorization> {
     return this.mailboxes.find((m) => m.id === mailboxId)?.state === 'connected' ? 'ready' : 'needs-reconnect';
   }

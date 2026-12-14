@@ -5,6 +5,7 @@ import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
+import type { UnreadableEmails, UnreadableSample } from '@/types/mail';
 import type { CardAccess } from '@/types/payments';
 import type { NotificationSample } from '@/types/signals';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
@@ -179,5 +180,55 @@ describe('PaymentDetectionService notification samples', () => {
     for (const s of samples) notifications.simulate(null, s);
     await expect(service.shareNotificationSamples()).resolves.toEqual(expected);
     expect(expected.fileName ? repos.files.written.get(expected.fileName) : null).toBe(text);
+  });
+});
+
+// SPEC.md section 8, Payment detection screen, and stories 58 and 59: "3 bank emails couldn't be
+// read" with Share sample, which shares the masked sample only when you tap it.
+describe('PaymentDetectionService unreadable bank emails', () => {
+  const masked: UnreadableSample = { from: 'alerts@hdfcbank.bank.in', subject: 'UPI txn', body: 'Account #### was debited.' };
+  const store = (count: number): UnreadableEmails => ({ hdfc: { count, seen: ['mb1/m1'], sample: masked } });
+
+  it.each<{ case: string; store: UnreadableEmails | null; expected: { count: number; line: string } | null }>([
+    { case: 'never fetched: no row', store: null, expected: null },
+    { case: 'none unreadable: no row', store: {}, expected: null },
+    { case: 'three unreadable', store: store(3), expected: { count: 3, line: "3 bank emails couldn't be read" } },
+  ])('view: $case', async ({ store: s, expected }) => {
+    const { service, settings } = setup();
+    if (s) await settings.set('unreadableEmails', s);
+    await expect(service.unreadableEmails()).resolves.toEqual(expected);
+  });
+
+  it.each<{ case: string; store: UnreadableEmails; canShare: boolean; expected: { count: number; shared: boolean; fileName: string | null }; text: string | null }>([
+    { case: 'nothing to share: no file, no share sheet', store: {}, canShare: true, expected: { count: 0, shared: false, fileName: null }, text: null },
+    {
+      case: 'shares the masked sample as a file',
+      store: store(3),
+      canShare: true,
+      expected: { count: 3, shared: true, fileName: 'bapp-bank-email-sample-2026-12-09.txt' },
+      text: "HDFC Bank: 3 couldn't be read\nFrom: alerts@hdfcbank.bank.in\nSubject: UPI txn\n\nAccount #### was debited.\n",
+    },
+    {
+      case: 'no share sheet (web): the file is only written',
+      store: store(1),
+      canShare: false,
+      expected: { count: 1, shared: false, fileName: 'bapp-bank-email-sample-2026-12-09.txt' },
+      text: "HDFC Bank: 1 couldn't be read\nFrom: alerts@hdfcbank.bank.in\nSubject: UPI txn\n\nAccount #### was debited.\n",
+    },
+  ])('share: $case', async ({ store: s, canShare, expected, text }) => {
+    const { service, settings, repos } = setup();
+    repos.sharer.isAvailable = async () => canShare;
+    await settings.set('unreadableEmails', s);
+    await expect(service.shareUnreadableSample()).resolves.toEqual(expected);
+    expect(expected.fileName ? repos.files.written.get(expected.fileName) : null).toBe(text);
+    expect(repos.sharer.shared).toEqual(expected.shared ? [{ uri: `memory://files/${expected.fileName}`, mimeType: 'text/plain' }] : []);
+  });
+
+  it('nothing is written or shared until Share is tapped', async () => {
+    const { service, settings, repos } = setup();
+    await settings.set('unreadableEmails', store(2));
+    await service.unreadableEmails();
+    expect(repos.files.written.size).toBe(0);
+    expect(repos.sharer.shared).toEqual([]);
   });
 });

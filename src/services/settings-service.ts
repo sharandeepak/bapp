@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationsEnabled: false,
   upiNotifAnswers: {},
   notificationSamples: false,
+  unreadableEmails: {},
 };
 
 type Listener = (key: SettingKey) => void;

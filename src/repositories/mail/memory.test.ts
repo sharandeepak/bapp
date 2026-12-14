@@ -59,3 +59,17 @@ describe('MemoryMailRepository calls, consent and limits', () => {
     await expect(mail.listMailboxes()).resolves.toHaveLength(1);
   });
 });
+
+// SPEC.md section 8, Reset app: every mailbox is revoked and forgotten.
+describe('MemoryMailRepository.disconnectAll', () => {
+  it.each<{ case: string; mailboxes: Mailbox[] }>([
+    { case: 'no mailbox', mailboxes: [] },
+    { case: 'a connected and a disconnected mailbox', mailboxes: [MB, { ...MB, id: 'mb2', state: 'needs-reconnect' }] },
+  ])('$case: none left, and search refuses', async ({ mailboxes }) => {
+    const mail = new MemoryMailRepository(mailboxes);
+    await mail.disconnectAll();
+    await expect(mail.listMailboxes()).resolves.toEqual([]);
+    await expect(mail.authorize('mb1')).resolves.toBe('needs-reconnect');
+    await expect(mail.search('mb1', QUERY)).rejects.toBeInstanceOf(MailboxNotConnectedError);
+  });
+});

@@ -97,4 +97,9 @@ module.exports = defineConfig([
       [['@/services', '@/services/*', '@/hooks', '@/hooks/*', '@/providers', '@/providers/*', ...UI_LAYERS], 'Repositories must not depend on services or React layers.'],
     ]),
   },
+
+  // SPEC.md section 5, bank email privacy: email text is never logged. Android keeps console output
+  // in the system log, so app code has no console calls at all. src/services/email-privacy.test.ts
+  // checks the same at run time.
+  { files: ['src/**'], ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx'], rules: { 'no-console': 'error' } },
 ]);

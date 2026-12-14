@@ -1,4 +1,5 @@
 // Setting keys and value types from SPEC.md section 3.
+import type { UnreadableEmails } from './mail';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -33,6 +34,11 @@ export type Settings = {
   upiNotifAnswers: Partial<Record<UpiAppId, UpiNotifAnswer>>;
   /** Keep the last 20 UPI notifications, digits masked, so the parser can be tuned. */
   notificationSamples: boolean;
+  /**
+   * SPEC.md section 5, bank email: unreadable alerts per bank, with one masked sample each, for
+   * "3 bank emails couldn't be read" and Share sample. Device only.
+   */
+  unreadableEmails: UnreadableEmails;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

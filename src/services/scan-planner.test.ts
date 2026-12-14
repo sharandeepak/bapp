@@ -1,3 +1,4 @@
+import type { TrackedAccount } from '@/types/accounts';
 import type { Entry, Wallet } from '@/types/ledger';
 import { NO_ORIGIN, type PaymentSignal, type CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
@@ -48,7 +49,7 @@ const choice = (id: string, ms: number, walletId: string | null, over: Partial<C
 });
 
 const input = (over: Partial<ScanInput>): ScanInput => ({
-  now: NOW, signals: [], saved: [], entries: [], pending: [], confirmed: [], choices: [], waiting: [], wallets: WALLETS, memory: [], names: [], ...over,
+  now: NOW, signals: [], saved: [], entries: [], pending: [], confirmed: [], choices: [], waiting: [], wallets: WALLETS, memory: [], names: [], accounts: [], picked: false, ...over,
 });
 
 /** One line per write, so a row reads like the scan's log. */
@@ -59,7 +60,7 @@ function label(w: ScanWrite): string {
     case 'match':
       return `match ${w.signal.id} -> ${w.signal.entryId} ${w.patch.status ? `${w.patch.status} ` : ''}${w.patch.verification}`;
     case 'pair':
-      return `pair ${w.signal.id} ~ ${w.signal.pairedId}${w.entry ? ` -> ${w.entry.id} ${w.entry.patch.verification}` : ''}`;
+      return `pair ${w.signal.id} ~ ${w.signal.pairedId}${w.entry ? ` -> ${w.entry.id} ${w.entry.patch.verification}` : ''}${w.signal.status === 'matched' ? '' : ` ${w.signal.status}`}${w.partnerPatch.status ? ` (partner ${w.partnerPatch.status})` : ''}`;
     case 'assign':
       return `assign ${w.signal.id} -> ${w.wallet.id}${w.learn ? ' learn' : ''}`;
     case 'ignore':
@@ -68,6 +69,8 @@ function label(w: ScanWrite): string {
       return `auto-confirm ${w.entryId}`;
     case 'drop-choices':
       return `drop ${w.ids.join(',')}`;
+    case 'note-account':
+      return `note ${w.account.bankId}:${w.account.last4}`;
   }
 }
 
@@ -622,6 +625,176 @@ describe('planScan: auto-confirm', () => {
     const { writes: got, summary } = run(input(scan), outcomes);
     expect(got).toEqual(writes);
     expect(ids(summary.autoConfirmed)).toEqual(autoConfirmed);
+  });
+});
+
+// SPEC.md section 5, when it runs: tracked accounts apply to every signal that names an account.
+// Section 12: a debit from an ignored account is dropped, no card, not in To review; a debit with
+// no account and two tracked accounts at that bank goes to To review.
+describe('planScan: tracked accounts', () => {
+  const account = (last4: string, state: TrackedAccount['state'], bankId = 'hdfc'): TrackedAccount => ({ bankId, last4, state, firstSeenAt: at(-60 * MIN) });
+  const MINE = account('1234', 'tracked');
+  const PARENT = account('5678', 'ignored');
+  const NEW = account('9999', 'undecided');
+  const SECOND = account('2468', 'tracked');
+  const tea = { upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' };
+  /** An HDFC SMS naming account `last4` (null: names none), ₹200 to tea@okaxis. */
+  const hdfc = (id: string, ms: number, last4: string | null, over: Partial<ReadSignal> = {}) => signal(id, ms, { bankId: 'hdfc', accountLast4: last4, payeeUpiId: 'tea@okaxis', ...over });
+
+  it.each<{ case: string; scan: Partial<ScanInput>; writes: string[]; added?: string[]; unassigned?: string[]; held?: string[]; dropped?: string[]; confirmed?: string[] }>([
+    {
+      case: 'tracked account: placed by memory',
+      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], signals: [hdfc('s1', 0, '1234')] },
+      writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
+    },
+    {
+      case: 'tracked account: confirms a pending payment',
+      scan: { picked: true, accounts: [MINE], pending: [debit('pay')], signals: [hdfc('s1', MIN, '1234')] },
+      writes: ['match s1 -> pay confirmed sms'], confirmed: ['pay'],
+    },
+    {
+      case: 'ignored account: dropped, not placed by memory, not in To review',
+      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], signals: [hdfc('s1', 0, '5678')] },
+      writes: ['save s1 ignored'], dropped: ['s1'],
+    },
+    {
+      case: 'ignored account: does not confirm a pending payment',
+      scan: { picked: true, accounts: [MINE, PARENT], pending: [debit('pay')], signals: [hdfc('s1', MIN, '5678')] },
+      writes: ['save s1 ignored'], dropped: ['s1'], confirmed: [],
+    },
+    {
+      case: 'ignored account: its card choice is used up, not placed',
+      scan: { picked: true, accounts: [PARENT], choices: [choice('c1', 0, 'travel')], signals: [hdfc('s1', 30_000, '5678')] },
+      writes: ['save s1 ignored', 'drop c1'], dropped: ['s1'],
+    },
+    {
+      case: 'ignored account: its card choice is not given to another payment of the same amount',
+      scan: { picked: true, accounts: [MINE, PARENT], choices: [choice('c1', 0, 'travel')], signals: [hdfc('s1', 30_000, '5678'), hdfc('s2', MIN, '1234', { payeeUpiId: 'cab@ybl' })] },
+      writes: ['save s1 ignored', 'save s2 unassigned', 'drop c1'], dropped: ['s1'], unassigned: ['s2'],
+    },
+    {
+      case: 'undecided account: its card choice is used up, not given to another payment',
+      scan: { picked: true, accounts: [MINE, NEW], choices: [choice('c1', 0, 'travel')], signals: [hdfc('s1', 30_000, '9999'), hdfc('s2', MIN, '1234', { payeeUpiId: 'cab@ybl' })] },
+      writes: ['save s1 held', 'save s2 unassigned', 'drop c1'], held: ['s1'], unassigned: ['s2'],
+    },
+    {
+      case: 'undecided account: held, not placed by memory',
+      scan: { picked: true, accounts: [MINE, NEW], memory: [tea], signals: [hdfc('s1', 0, '9999')] },
+      writes: ['save s1 held'], held: ['s1'],
+    },
+    {
+      case: 'account never seen, after the pick: noted and held',
+      scan: { picked: true, accounts: [MINE], memory: [tea], signals: [hdfc('s1', 0, '4444')] },
+      writes: ['note hdfc:4444', 'save s1 held'], held: ['s1'],
+    },
+    {
+      case: 'account never seen, before the pick: noted and counted',
+      scan: { picked: false, accounts: [], memory: [tea], signals: [hdfc('s1', 0, '4444')] },
+      writes: ['note hdfc:4444', 'save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
+    },
+    {
+      case: 'before the pick, an ignored account still counts',
+      scan: { picked: false, accounts: [PARENT], memory: [tea], signals: [hdfc('s1', 0, '5678')] },
+      writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
+    },
+    {
+      case: 'two debits from one new account: noted once, both held',
+      scan: { picked: true, accounts: [MINE], signals: [hdfc('s1', 0, '4444', { upiRef: R1 }), hdfc('s2', MIN, '4444', { upiRef: R2 })] },
+      writes: ['note hdfc:4444', 'save s1 held', 'save s2 held'], held: ['s1', 's2'],
+    },
+    {
+      case: 'same digits at another bank is a new account',
+      scan: { picked: true, accounts: [MINE], signals: [hdfc('s1', 0, '1234', { bankId: 'sbi' })] },
+      writes: ['note sbi:1234', 'save s1 held'], held: ['s1'],
+    },
+    {
+      case: 'no account, one tracked at that bank: placed by memory',
+      scan: { picked: true, accounts: [MINE, PARENT, NEW], memory: [tea], signals: [hdfc('s1', 0, null)] },
+      writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
+    },
+    {
+      case: 'no account, two tracked at that bank: To review even with memory',
+      scan: { picked: true, accounts: [MINE, SECOND], memory: [tea], signals: [hdfc('s1', 0, null)] },
+      writes: ['save s1 unassigned'], unassigned: ['s1'],
+    },
+    {
+      case: 'no account, two tracked: a pending payment you started is still confirmed',
+      scan: { picked: true, accounts: [MINE, SECOND], pending: [debit('pay')], signals: [hdfc('s1', MIN, null)] },
+      writes: ['match s1 -> pay confirmed sms'], confirmed: ['pay'],
+    },
+    {
+      case: 'no account, two tracked: your card choice still places it',
+      scan: { picked: true, accounts: [MINE, SECOND], choices: [choice('c1', 0, 'travel')], signals: [hdfc('s1', 30_000, null)] },
+      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'drop c1'], added: ['e-s1'],
+    },
+    {
+      case: 'no bank (a UPI notification): counts after the pick',
+      scan: { picked: true, accounts: [PARENT], memory: [tea], signals: [signal('n-1', 0, { payeeUpiId: 'tea@okaxis' })] },
+      writes: ['save n-1 unassigned', 'assign n-1 -> travel'], added: ['e-n-1'],
+    },
+    {
+      case: 'a notification for a payment from an ignored account pairs with it and is not counted',
+      scan: { picked: true, accounts: [PARENT], memory: [tea], saved: [saved('s1', 0, { bankId: 'hdfc', accountLast4: '5678', payeeUpiId: 'tea@okaxis', status: 'ignored' })], signals: [signal('n-1', MIN, { payeeUpiId: 'tea@okaxis' })] },
+      writes: ['pair n-1 ~ s1'],
+    },
+    {
+      case: 'a notification read before an ignored account\'s SMS in one scan pairs with it and is not counted',
+      scan: { picked: true, accounts: [PARENT], memory: [tea], signals: [signal('n-1', 0, { payeeUpiId: 'tea@okaxis' }), hdfc('s1', 30_000, '5678')] },
+      writes: ['save s1 ignored', 'pair n-1 ~ s1'], dropped: ['s1'],
+    },
+    {
+      case: 'a notification read before an ignored account\'s SMS does not confirm a pending payment',
+      scan: { picked: true, accounts: [PARENT], pending: [debit('pay')], signals: [signal('n-1', 30_000, { payeeUpiId: 'tea@okaxis' }), hdfc('s1', MIN, '5678')] },
+      writes: ['save s1 ignored', 'pair n-1 ~ s1'], dropped: ['s1'], confirmed: [],
+    },
+    {
+      case: 'a notification in To review from an earlier scan leaves To review with the ignored SMS it pairs with',
+      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis' })], signals: [hdfc('s1', 30_000, '5678')] },
+      writes: ['pair s1 ~ n-1 ignored (partner ignored)'], dropped: ['s1'],
+    },
+    {
+      case: 'a notification in To review is held with the undecided account\'s SMS it pairs with',
+      scan: { picked: true, accounts: [NEW], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis' })], signals: [hdfc('s1', 30_000, '9999')] },
+      writes: ['pair s1 ~ n-1 held (partner held)'], held: ['s1'],
+    },
+    {
+      case: 'a notification already placed: the ignored SMS links to it and its entry stays',
+      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis', status: 'assigned', entryId: 'e-n-1' })], signals: [hdfc('s1', 30_000, '5678')] },
+      writes: ['pair s1 ~ n-1 ignored'], dropped: ['s1'],
+    },
+    {
+      case: 'an SMS and an email from one undecided account for one payment: both held, linked once',
+      scan: { picked: true, accounts: [NEW], signals: [hdfc('s1', 0, '9999', { upiRef: R1 }), hdfc('e-1', 30_000, '9999', { upiRef: R1, source: 'email', sender: 'HDFC Bank' })] },
+      writes: ['save s1 held', 'pair e-1 ~ s1 held'], held: ['s1', 'e-1'],
+    },
+    {
+      case: 'an email in To review from a tracked account is not taken by an ignored account\'s SMS of the same amount',
+      scan: { picked: true, accounts: [MINE, PARENT], saved: [saved('e-1', 0, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '1234' })], signals: [hdfc('s1', 30_000, '5678')] },
+      writes: ['save s1 ignored'], dropped: ['s1'],
+    },
+    {
+      case: 'an email with no account in To review pairs with the held SMS from its bank',
+      scan: { picked: true, accounts: [MINE, SECOND, NEW], saved: [saved('e-1', 0, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: null })], signals: [hdfc('s1', 30_000, '9999')] },
+      writes: ['pair s1 ~ e-1 held (partner held)'], held: ['s1'],
+    },
+    {
+      case: 'a tracked account\'s SMS does not pair with an ignored email from another account of the same amount',
+      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], saved: [saved('e-1', 0, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '5678', status: 'ignored' })], signals: [hdfc('s1', 30_000, '1234')] },
+      writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
+    },
+    {
+      case: 'a held SMS read again: skipped as a repeat',
+      scan: { picked: true, accounts: [NEW], saved: [saved('s1', 0, { bankId: 'hdfc', accountLast4: '9999', status: 'held' })], signals: [hdfc('s1', 0, '9999')] },
+      writes: [],
+    },
+  ])('$case', ({ scan, writes, added = [], unassigned = [], held = [], dropped = [], confirmed: confirmedIds = [] }) => {
+    const { writes: got, summary } = run(input(scan));
+    expect(got).toEqual(writes);
+    expect(ids(summary.added)).toEqual(added);
+    expect(ids(summary.unassigned)).toEqual(unassigned);
+    expect(ids(summary.held)).toEqual(held);
+    expect(ids(summary.dropped)).toEqual(dropped);
+    expect(ids(summary.confirmed)).toEqual(confirmedIds);
   });
 });
 

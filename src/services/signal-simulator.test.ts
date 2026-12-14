@@ -45,7 +45,8 @@ async function setup(s: { permission?: PermissionState; settings?: Partial<Setti
   for (const w of WALLETS) await repos.wallets.insert(w, NOW);
   for (const e of s.entries ?? []) await repos.entries.insert(e, NOW);
   const events: AppEvent[] = [];
-  services.events.subscribe((e) => events.push(e));
+  // A sample SMS names an account, so a scan also emits `accounts-changed`; tracked-accounts.test.ts covers it.
+  services.events.subscribe((e) => e.type !== 'accounts-changed' && events.push(e));
   return { repos, services, events };
 }
 

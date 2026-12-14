@@ -70,6 +70,8 @@ describe('signalReaders: readSince', () => {
   });
   const smsSignal = (id: string, at: string): ReadSignal => ({
     id, source: 'sms', app: null, sender: 'AX-HDFCBK', receivedAt: at, amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, ...NO_ORIGIN,
+    // SPEC.md section 5, tracked accounts: an SMS names its bank (from the header) and account.
+    bankId: 'hdfc', accountLast4: '1234',
   });
   const notif = (id: string, postedAt: string): NotificationSignal => ({ id, app: 'gpay', postedAt, amount: 12000, payeeUpiId: null, payeeName: 'Swiggy', upiRef: null });
 

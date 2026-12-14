@@ -15,6 +15,7 @@ import type { QrImageRepository } from '@/repositories/qr-image';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
+import type { TrackedAccountsRepository } from '@/repositories/tracked-accounts';
 import type { UpiAppsRepository } from '@/repositories/upi-apps';
 import type { WalletCardRepository } from '@/repositories/wallet-card';
 import type { WalletsRepository } from '@/repositories/wallets';
@@ -34,6 +35,7 @@ import { ReviewService } from './review-service';
 import { SettingsService } from './settings-service';
 import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
+import { TrackedAccountsService } from './tracked-accounts';
 import { WalletService } from './wallet-service';
 
 export type Repositories = {
@@ -56,6 +58,8 @@ export type Repositories = {
   haptics: HapticsRepository;
   /** Connected mailboxes for bank email (.scratch/bank-email/spec.md, mail access). */
   mail: MailRepository;
+  /** Bank accounts seen in signals, and whether their debits count (SPEC.md section 5, tracked accounts). */
+  trackedAccounts: TrackedAccountsRepository;
 };
 
 export type ServiceDeps = {
@@ -88,6 +92,8 @@ export type Services = {
   mailSync: MailSyncService;
   /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
   simulator: SignalSimulatorService;
+  /** Tracked accounts: the first pick, and Track or Ignore in Settings. */
+  trackedAccounts: TrackedAccountsService;
   data: DataService;
 };
 
@@ -113,6 +119,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     review: new ReviewService(repos, deps),
     mailSync: new MailSyncService(repos, deps, emailQueue, sms),
     simulator: new SignalSimulatorService(repos, deps, sms),
+    trackedAccounts: new TrackedAccountsService(repos, deps),
     data: new DataService(repos, deps),
   };
 }

@@ -33,6 +33,8 @@ export type Settings = {
   upiNotifAnswers: Partial<Record<UpiAppId, UpiNotifAnswer>>;
   /** Keep the last 20 UPI notifications, digits masked, so the parser can be tuned. */
   notificationSamples: boolean;
+  /** SPEC.md section 5, tracked accounts: you picked the accounts to track. Until then every account counts. */
+  trackedAccountsPicked: boolean;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

@@ -17,6 +17,7 @@ import { createQrImageRepository } from '@/repositories/qr-image/create';
 import { createSettingsRepository } from '@/repositories/settings/create';
 import { createSharerRepository } from '@/repositories/sharer/create';
 import { createSmsInboxRepository } from '@/repositories/sms-inbox/create';
+import { createTrackedAccountsRepository } from '@/repositories/tracked-accounts/create';
 import { createUpiAppsRepository } from '@/repositories/upi-apps/create';
 import { createWalletCardRepository } from '@/repositories/wallet-card/create';
 import { createWalletsRepository } from '@/repositories/wallets/create';
@@ -43,5 +44,6 @@ export function createRepositories(db: AppDb): Repositories {
     files: createFilesRepository(),
     haptics: createHapticsRepository(),
     mail: createMailRepository(),
+    trackedAccounts: createTrackedAccountsRepository(db),
   };
 }

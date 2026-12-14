@@ -13,6 +13,8 @@ import { sequentialIds } from './ids';
 import { createServices } from './index';
 
 const CONNECTED = '2026-12-01T00:00:00.000Z';
+/** The budget month the tests run in starts at midnight on 1 December, India time. */
+const MONTH_START = '2026-11-30T18:30:00.000Z';
 const T0 = Date.parse('2026-12-14T05:00:00.000Z');
 const MIN = 60_000;
 const at = (ms: number) => new Date(T0 + ms).toISOString();
@@ -202,34 +204,40 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
 
 // Spec, mail sync steps 3 to 5 and 10, and what the fake mailbox was asked.
 describe('MailSyncService.fetch: searches, reads and units', () => {
-  it.each<{ case: string; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: { read: number; queued: number; unreadable: Record<string, number>; units: number; needsReconnect: string[] } } }>([
+  it.each<{ case: string; settings?: Partial<Settings>; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: { read: number; queued: number; unreadable: Record<string, number>; units: number; needsReconnect: string[] } } }>([
     {
-      case: 'first fetch searches HDFC from the connection time and reads the alert',
+      case: 'first sync searches HDFC from the start of the budget month and reads the alert',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
     },
     {
       case: 'the next fetch searches from the last fetch minus 10 minutes and skips messages read before',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 40 * MIN }],
-      expected: { searches: [CONNECTED, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [] } },
+      expected: { searches: [MONTH_START, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [] } },
     },
     {
       case: 'an unreadable alert is counted for its bank',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
     },
     {
       case: 'a credit is read but not queued and not unreadable',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Rs.500.00 is successfully credited to your account **4321 on 14-12-26.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+    },
+    {
+      case: 'after the pick, a first fetch searches from the connection time',
+      settings: { trackedAccountsPicked: true },
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
     },
     {
       case: 'lost consent: no search, the mailbox is reported',
       steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)] }],
       expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'] } },
     },
-  ])('$case', async ({ steps, expected }) => {
-    const { mail, results } = await run({ steps });
+  ])('$case', async ({ settings, steps, expected }) => {
+    const { mail, results } = await run({ settings, steps });
     const searches = mail.calls.flatMap((c) => (c.kind === 'search' ? [c.query] : []));
     expect(searches.map((q) => q.receivedAfter)).toEqual(expected.searches);
     for (const q of searches) expect(q.senders).toEqual(['alerts@hdfcbank.bank.in', 'alerts@hdfcbank.net']);
@@ -249,6 +257,44 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
     clock.advance(MIN);
     await services.mailSync.refresh();
     expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+  });
+});
+
+// Spec, mail sync, first sync: read the current budget month to list accounts and ask "Pick the
+// accounts to track". Only debits with a signal time after the connection become signals (story 28).
+describe('MailSyncService: first sync lists accounts', () => {
+  /** An HDFC alert from account `last4` printed on `day` (no time), sent at `iso`. */
+  const alert = (id: string, iso: string, last4: string, day: string, ref: string) =>
+    hdfcEmail(id, Date.parse(iso) - T0, { sentence: `Rs.150.00 has been debited from account ${last4} to VPA ravi@okicici RAVI KUMAR on ${day}. Your UPI transaction reference number is ${ref}.` });
+
+  it('lists the accounts of the month, imports only debits after the connection', async () => {
+    const { repos, results } = await run({
+      steps: [{
+        ms: 3 * MIN,
+        emails: [
+          alert('last-month', '2026-11-30T18:29:00.000Z', '1111', '30-11-26', '634800000001'),
+          alert('before', '2026-11-30T20:00:00.000Z', '9876', '01-12-26', '634800000002'),
+          alert('after', at(MIN), '4321', '14-12-26', '634800000003'),
+        ],
+      }],
+    });
+    const services = createServices(repos, { clock: movableClock(at(4 * MIN)), ids: sequentialIds() });
+    expect((await services.trackedAccounts.pickList()).map((a) => `${a.label} ${a.state}`)).toEqual(['HDFC Bank XX4321 undecided', 'HDFC Bank XX9876 undecided']);
+    expect(results[0].fetch.queued).toBe(1);
+    expect(await repos.paymentSignals.get('e-mb1-before')).toBeNull();
+    expect(await repos.paymentSignals.get('e-mb1-last-month')).toBeNull();
+    expect((await repos.paymentSignals.get('e-mb1-after'))?.status).toBe('unassigned');
+    expect(await services.trackedAccounts.pickNeeded()).toBe(true);
+  });
+
+  it('an account seen only before the connection is listed, and ignored when the pick leaves it unticked', async () => {
+    const { repos } = await run({
+      steps: [{ ms: 3 * MIN, emails: [alert('before', '2026-11-30T20:00:00.000Z', '9876', '01-12-26', '634800000002')] }],
+    });
+    const clock = movableClock(at(4 * MIN));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    await services.trackedAccounts.pick([]);
+    expect((await services.trackedAccounts.view()).accounts.map((a) => `${a.label} ${a.state}`)).toEqual(['HDFC Bank XX9876 ignored']);
   });
 });
 

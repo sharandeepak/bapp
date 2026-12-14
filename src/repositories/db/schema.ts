@@ -4,9 +4,10 @@
 //
 // Sync scope for a later cloud move:
 // - wallets, entries, merchant_memory, merchant_names: synced. Rows newer than the last sync push up by updated_at.
+// - tracked_accounts: synced later, with wallets.
 // - payment_signals, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 const timestamps = {
   createdAt: text('created_at').notNull(),
@@ -135,7 +136,8 @@ export const paymentSignals = sqliteTable(
     ...timestamps,
   },
   (t) => [
-    check('payment_signals_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
+    // held: a debit from an account you have not answered "Track its debits?" for (tracked accounts).
+    check('payment_signals_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored', 'held')`),
     check('payment_signals_amount', sql`${t.amount} > 0`),
     check('payment_signals_source', sql`${t.source} in ('sms', 'notification', 'email')`),
     check('payment_signals_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
@@ -145,6 +147,19 @@ export const paymentSignals = sqliteTable(
     // Same signal read twice: one lookup by UPI reference per read.
     index('payment_signals_upi_ref').on(t.upiRef),
   ],
+);
+
+/** SPEC.md section 3: every bank account seen in a signal, and whether its debits count. Syncs with wallets later. */
+export const trackedAccounts = sqliteTable(
+  'tracked_accounts',
+  {
+    bankId: text('bank_id').notNull(),
+    accountLast4: text('account_last4').notNull(),
+    state: text('state').notNull(),
+    firstSeenAt: text('first_seen_at').notNull(),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.bankId, t.accountLast4] }), check('tracked_accounts_state', sql`${t.state} in ('tracked', 'ignored', 'undecided')`)],
 );
 
 /** Device only. */

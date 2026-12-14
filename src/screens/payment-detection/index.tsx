@@ -1,6 +1,7 @@
 // Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
-// bapp's notification reader.
+// bapp's notification reader. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
+import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -11,11 +12,12 @@ import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
 import { type AppRowView, usePaymentDetection } from '@/hooks/use-payment-detection';
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
+import { useTrackedAccounts } from '@/hooks/use-tracked-accounts';
 import { useSmsSetting } from '@/hooks/use-settings';
 import { useScrollColumn, useTheme } from '@/theme';
 
-import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
-import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
+import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
+import { BellIcon, CardIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
 
@@ -108,6 +110,8 @@ export function PaymentDetection() {
               )}
             </Section>
 
+            <TrackedAccountsSection />
+
             {state.data.notifications.pill !== null ? <SamplesSection /> : null}
           </>
         )}
@@ -173,6 +177,115 @@ function SamplesSection() {
   );
 }
 
+/**
+ * Tracked accounts (story 22): each account bapp has seen with Track or Ignore. Before the first
+ * pick, a row opens "Pick the accounts to track"; until then every account counts.
+ */
+function TrackedAccountsSection() {
+  const { colors } = useTheme();
+  const accounts = useTrackedAccounts();
+  const { state } = accounts;
+  const muted = colors.textMuted;
+  const busy = accounts.saveState.status === 'running';
+
+  return (
+    <Section title="Tracked accounts" testID="tracked-accounts-section">
+      {state.status === 'loading' ? (
+        <LoadingState rows={1} bare />
+      ) : state.status === 'error' ? (
+        <ErrorState title="Couldn't load your accounts" line={state.error.message} onRetry={accounts.retry} bare testID="tracked-accounts-error" />
+      ) : (
+        <>
+          {state.data.askPick ? (
+            <Row
+              icon={CardIcon}
+              label="Pick the accounts to track"
+              status={{ text: 'Until you pick, debits from every account count', color: muted }}
+              onPress={() => router.push('/settings/tracked-accounts')}
+              divider={state.data.accounts.length > 0}
+              testID="tracked-accounts-pick-row"
+            />
+          ) : null}
+          {state.data.empty ? (
+            <AppText variant="body" style={[styles.empty, { color: muted }]} testID="tracked-accounts-empty">
+              No accounts seen yet.
+            </AppText>
+          ) : null}
+          {state.data.accounts.map((account, i) => (
+            <TrackedAccountRow
+              key={`${account.bankId}:${account.last4}`}
+              label={account.label}
+              line={account.line}
+              actions={ACCOUNT_ACTIONS.filter((a) => account.actions.includes(a.state))}
+              last={i === state.data.accounts.length - 1}
+              busy={busy}
+              onSet={(next) => void accounts.setState(account, next)}
+              testID={`${account.bankId}-${account.last4}`}
+            />
+          ))}
+          {accounts.saveState.status === 'error' ? (
+            <AppText variant="label" style={[styles.empty, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+              {"Couldn't save. Try again."}
+            </AppText>
+          ) : null}
+        </>
+      )}
+    </Section>
+  );
+}
+
+const ACCOUNT_ACTIONS = [
+  { state: 'tracked', label: 'Track', id: 'track' },
+  { state: 'ignored', label: 'Ignore', id: 'ignore' },
+] as const;
+
+type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
+
+/**
+ * One tracked account: card icon, name and state line, with its Track or Ignore pills under the
+ * text so two pills never squeeze the name on a narrow phone. The line crossfades after a change.
+ */
+function TrackedAccountRow({ label, line, actions, last, busy, onSet, testID }: {
+  label: string;
+  line: string;
+  actions: readonly AccountAction[];
+  last: boolean;
+  busy: boolean;
+  onSet: (state: AccountAction['state']) => void;
+  testID: string;
+}) {
+  const { colors, size } = useTheme();
+  const fadeIn = useCrossfadeIn();
+  return (
+    <View style={[styles.account, rowDivider(last, colors.hairline)]} testID={`tracked-account-${testID}`}>
+      <View style={styles.accountHead} accessible accessibilityLabel={`${label}, ${line}`}>
+        <IconCircle icon={CardIcon} />
+        <View style={styles.labels}>
+          <AppText variant="body" style={{ color: colors.text }}>{label}</AppText>
+          <Animated.View key={line} entering={fadeIn}>
+            <AppText variant="label" style={{ color: colors.textMuted }}>{line}</AppText>
+          </Animated.View>
+        </View>
+      </View>
+      {actions.length > 0 ? (
+        <View style={[styles.actions, { paddingLeft: size.iconButtonInRow + ROW_GAP }]}>
+          {actions.map((action) => (
+            <SecondaryPill
+              key={action.state}
+              label={action.label}
+              surface="card"
+              disabled={busy}
+              onPress={() => onSet(action.state)}
+              accessibilityLabel={`${action.label} ${label}`}
+              testID={`${action.id}-${testID}`}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function AppRow({ app, last, onOpen }: { app: AppRowView; last: boolean; onOpen: () => void }) {
   const { colors } = useTheme();
   const fadeIn = useCrossfadeIn();
@@ -192,9 +305,14 @@ function AppRow({ app, last, onOpen }: { app: AppRowView; last: boolean; onOpen:
   );
 }
 
+const ROW_GAP = 12;
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP, paddingVertical: 12 },
+  account: { gap: 10, paddingVertical: 12 },
+  accountHead: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   labels: { flex: 1, minWidth: 0 },
   empty: { paddingVertical: 12 },
 });

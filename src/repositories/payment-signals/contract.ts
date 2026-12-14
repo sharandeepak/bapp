@@ -231,6 +231,24 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
         entryPatch: null,
         expected: { second: sms('s1', { status: 'matched', pairedId: 'n-1' }), partner: notif({ pairedId: 's1', upiRef: REF }), entry: ADDED },
       },
+      // SPEC.md section 5, tracked accounts: a debit from an undecided or ignored account takes its
+      // To review partner with it.
+      {
+        case: 'a held SMS holds the notification in To review it pairs with',
+        partner: notif(),
+        second: sms('s1', { status: 'held', pairedId: 'n-1', bankId: 'hdfc', accountLast4: '1234' }),
+        partnerPatch: { status: 'held' },
+        entryPatch: null,
+        expected: { second: sms('s1', { status: 'held', pairedId: 'n-1', bankId: 'hdfc', accountLast4: '1234' }), partner: notif({ status: 'held', pairedId: 's1' }), entry: ADDED },
+      },
+      {
+        case: 'an ignored SMS ignores the notification in To review it pairs with',
+        partner: notif(),
+        second: sms('s1', { status: 'ignored', pairedId: 'n-1', bankId: 'hdfc', accountLast4: '5678' }),
+        partnerPatch: { status: 'ignored' },
+        entryPatch: null,
+        expected: { second: sms('s1', { status: 'ignored', pairedId: 'n-1', bankId: 'hdfc', accountLast4: '5678' }), partner: notif({ status: 'ignored', pairedId: 's1' }), entry: ADDED },
+      },
     ])('$case', async ({ partner, second, partnerPatch, entryPatch, expected }) => {
       const repos = await seeded();
       await repos.entries.insert(ADDED, NOW);

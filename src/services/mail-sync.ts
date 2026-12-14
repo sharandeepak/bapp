@@ -2,7 +2,10 @@
 // bank email debits for the scan. Mail sync never writes entries: the scan reads the queue through
 // the email signal reader (signal-readers.ts). SPEC.md section 5, bank email.
 //
-// Tracer (ticket 07): no fetch policy, schedule or tracked accounts yet. Refresh fetches every time.
+// Tracer (ticket 07): no fetch policy or schedule yet. Refresh fetches every time. Tracked accounts
+// apply in the scan (scan-planner.ts); a first sync lists the accounts of the budget month.
+import { periodKeyOf, periodStart } from '@/lib/period';
+import type { AccountKey } from '@/types/accounts';
 import type { Mailbox, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
 
@@ -69,7 +72,7 @@ export class MailSyncService {
   private running: Promise<MailFetchResult> | null = null;
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch'>,
@@ -103,17 +106,25 @@ export class MailSyncService {
     return result;
   }
 
-  /** Spec, mail sync steps 3 to 5, 8 and 10. Fetch state changes only when the whole mailbox was fetched. */
+  /**
+   * Spec, mail sync steps 3 to 5, 8 and 10. Fetch state changes only when the whole mailbox was
+   * fetched. A first sync before you picked tracked accounts reads from the start of the budget
+   * month, so "Pick the accounts to track" lists the month's accounts; only debits after the
+   * connection are queued.
+   */
   private async fetchMailbox(mailbox: Mailbox, result: MailFetchResult): Promise<void> {
-    const { mail } = this.repos;
+    const { mail, trackedAccounts } = this.repos;
     const startedAt = this.deps.clock.now();
     const previous = this.state.get(mailbox.id);
+    const firstSync = !previous && !(await this.deps.settings.get('trackedAccountsPicked'));
+    const monthStart = periodStart(periodKeyOf(startedAt));
     const from = previous ? shift(previous.lastFetchAt, -FETCH_OVERLAP_MS) : mailbox.connectedAt;
     const query: MailQuery = {
       senders: BANK_PROFILES.flatMap((b) => b.senders),
       subjectWords: [...new Set(BANK_PROFILES.flatMap((b) => b.subjectWords))],
-      receivedAfter: from > mailbox.connectedAt ? from : mailbox.connectedAt,
+      receivedAfter: firstSync && monthStart < mailbox.connectedAt ? monthStart : from > mailbox.connectedAt ? from : mailbox.connectedAt,
     };
+    const accounts: AccountKey[] = [];
     const search = await mail.search(mailbox.id, query);
     result.units += search.units;
 
@@ -132,6 +143,7 @@ export class MailSyncService {
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
+      if (firstSync && debit.accountLast4 !== null && receivedAt >= monthStart) accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
       // Spec, first sync: only debits after the connection become signals.
       if (receivedAt < mailbox.connectedAt) continue;
       signals.push({
@@ -152,6 +164,10 @@ export class MailSyncService {
     }
     // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
     // moved the cursor past the start, and would never read these.
+    if (accounts.length > 0) {
+      await trackedAccounts.noteSeen(accounts, this.deps.clock.now());
+      this.deps.events.emit({ type: 'accounts-changed' });
+    }
     this.queue.push(signals, this.deps.clock.now());
     result.queued += signals.length;
     this.state.set(mailbox.id, { lastFetchAt: startedAt, read });

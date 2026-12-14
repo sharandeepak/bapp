@@ -74,21 +74,23 @@ export class SmsService {
   }
 
   private async scan(force: readonly SignalSource[]): Promise<ScanResult> {
-    const { entries, paymentSignals, walletCard, wallets, merchants } = this.repos;
+    const { entries, paymentSignals, walletCard, wallets, merchants, trackedAccounts } = this.repos;
     const now = this.deps.clock.now();
     // Read before the signals, so a payment you cancel or mark paid while they are read is caught by the guarded writes.
     const pending = await entries.listPending();
     const read = await this.read(force);
-    let input: ScanInput = { now, signals: [], saved: [], entries: [], pending, confirmed: [], choices: [], waiting: [], wallets: [], memory: [], names: [] };
+    let input: ScanInput = { now, signals: [], saved: [], entries: [], pending, confirmed: [], choices: [], waiting: [], wallets: [], memory: [], names: [], accounts: [], picked: false };
     if (read) {
       // Read after the signals: a choice for a signal this read missed waits for the next scan.
       const choices = await walletCard.listChoices();
-      const [seen, waiting, active, memory, names] = await Promise.all([
+      const [seen, waiting, active, memory, names, accounts, picked] = await Promise.all([
         read.length > 0 ? paymentSignals.listSeen(read.map((s) => s.id), read.flatMap((s) => s.upiRef ?? [])) : [],
         choices.length > 0 ? paymentSignals.listByStatus('unassigned') : [],
         wallets.list({ includeArchived: false }),
         merchants.list(),
         merchants.listNames(),
+        trackedAccounts.list(),
+        this.deps.settings.get('trackedAccountsPicked'),
       ]);
       // Only signals not saved before pair, match or join, so a read of repeats (most polls) loads nothing more.
       const windows = scanWindows(freshSignals(read, seen));
@@ -99,16 +101,21 @@ export class SmsService {
       // The planner reads an entry only through an unpaired partner (duplicate rule); a paired signal pairs no more.
       const entryIds = windows ? [...new Set(saved.flatMap((s) => (s.pairedId === null ? (s.entryId ?? []) : [])))] : [];
       const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
-      input = { now, signals: read, saved, entries: linked, pending, confirmed, choices, waiting, wallets: active, memory, names };
+      input = { now, signals: read, saved, entries: linked, pending, confirmed, choices, waiting, wallets: active, memory, names, accounts, picked };
     }
 
     const plan = planScan(input);
     let step = plan.next();
-    while (!step.done) step = plan.next(await this.apply(step.value));
+    let noted = false;
+    while (!step.done) {
+      noted ||= step.value.kind === 'note-account';
+      step = plan.next(await this.apply(step.value));
+    }
     const result: ScanResult = { ...step.value, read: read !== null };
     if (read) await this.deps.settings.set('lastSmsScanAt', now);
 
     this.emit(result);
+    if (noted) this.deps.events.emit({ type: 'accounts-changed' });
     await this.publish();
     return result;
   }
@@ -160,6 +167,9 @@ export class SmsService {
       case 'drop-choices':
         await walletCard.removeChoices(write.ids);
         return { kind: 'saved' };
+      case 'note-account':
+        await this.repos.trackedAccounts.noteSeen([write.account], now);
+        return { kind: 'saved' };
     }
   }
 
@@ -193,8 +203,10 @@ export class SmsService {
       this.deps.events.emit({ type: 'entries-changed', walletIds: [...new Set(changed.map((e) => e.walletId))] });
     }
     for (const entry of result.confirmed) this.deps.events.emit({ type: 'payment-confirmed', entry });
-    // Adds and skips may come from signals that were waiting in To review.
-    if (result.unassigned.length > 0 || result.added.length > 0 || result.skipped.length > 0) this.deps.events.emit({ type: 'review-changed' });
+    // Adds and skips may come from signals that were waiting in To review. A held or dropped signal
+    // takes its paired partner out of To review.
+    const setAside = [...result.held, ...result.dropped].some((s) => s.pairedId !== null);
+    if (result.unassigned.length > 0 || result.added.length > 0 || result.skipped.length > 0 || setAside) this.deps.events.emit({ type: 'review-changed' });
   }
 }
 

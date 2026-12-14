@@ -87,6 +87,7 @@ function RootStack() {
           <Stack.Screen name="settings/archived" />
           <Stack.Screen name="settings/upi-apps" />
           <Stack.Screen name="settings/payment-detection" />
+          <Stack.Screen name="settings/tracked-accounts" />
           <Stack.Screen name="quick-add" options={sheet} />
         </Stack.Protected>
       </Stack>

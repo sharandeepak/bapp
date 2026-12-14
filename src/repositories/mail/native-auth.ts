@@ -2,10 +2,12 @@ import { requireOptionalNativeModule } from 'expo';
 
 import type { GmailAuth, GmailToken } from './gmail';
 
+type PickResult = { status: 'picked' | 'cancelled' | 'error'; email?: string; error?: string };
 type NativeResult = { status: 'granted' | 'needs-consent' | 'cancelled' | 'error'; token?: string; scopes?: string[]; error?: string };
 
 /** The local Expo module in `modules/gmail-auth` (Kotlin). Present only in the Android custom build. */
 type GmailAuthModule = {
+  pickAccountAsync(): Promise<PickResult>;
   authorizeAsync(email: string | null, interactive: boolean): Promise<NativeResult>;
   clearTokenAsync(token: string): Promise<void>;
 };
@@ -28,11 +30,19 @@ export class GoogleAuthorizationError extends Error {
   }
 }
 
+/** The account picker's answer: the email, null when the person backed out, or a thrown error. */
+export function pickedAccount(result: PickResult): string | null {
+  if (result.status === 'error') throw new GoogleAuthorizationError(authErrorDetail(result.error));
+  if (result.status !== 'picked' || !result.email || result.email.trim() === '') return null;
+  return result.email.trim();
+}
+
 /** Android's Google authorization client, or null where the module is missing (web, iOS, Expo Go). */
 export function nativeGmailAuth(): GmailAuth | null {
   const native = requireOptionalNativeModule<GmailAuthModule>('GmailAuth');
   if (!native) return null;
   return {
+    pickAccount: async () => pickedAccount(await native.pickAccountAsync()),
     async authorize(email, interactive): Promise<GmailToken> {
       const result = await native.authorizeAsync(email, interactive);
       if (result.status === 'granted' && result.token) return { status: 'granted', token: result.token, scopes: result.scopes ?? [] };

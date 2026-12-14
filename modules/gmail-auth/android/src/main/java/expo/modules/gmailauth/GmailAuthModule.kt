@@ -1,8 +1,11 @@
 package expo.modules.gmailauth
 
 import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
+import android.content.Intent
 import android.content.IntentSender
+import android.os.Build
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
@@ -12,6 +15,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -19,6 +23,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * Google authorization for bank email (.scratch/bank-email/spec.md, mail access; ADR 0001): a
  * gmail.readonly access token for one Google account, from Android's authorization client. The JS
  * side is src/repositories/mail/native-auth.ts; Gmail's REST calls run in JS.
+ *
+ * `pickAccountAsync` resolves { status, email, error }: "picked" with the chosen Google account's
+ * email, "cancelled" when the person backed out, or "error". Connect calls it first, every time:
+ * authorizing with no account lets Google return a token for an account that granted access
+ * before with no UI (spike 06, `hadUi: false`), so nobody could pick another account.
  *
  * `authorizeAsync` resolves { status, token, scopes, error }:
  *  - "granted" with the token and the scopes Google granted;
@@ -30,9 +39,32 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class GmailAuthModule : Module() {
   /** The interactive call waiting for Google's consent screen to return. */
   private var pending: Promise? = null
+  /** The call waiting for the account picker to return. */
+  private var pendingPick: Promise? = null
 
   override fun definition() = ModuleDefinition {
     Name("GmailAuth")
+
+    // On the main thread: it starts an Activity, and OnActivityResult reads pendingPick there.
+    AsyncFunction("pickAccountAsync") { promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.resolve(error("No screen to show the account picker on"))
+        return@AsyncFunction
+      }
+      if (pendingPick != null) {
+        promise.resolve(error("The account picker is still open"))
+        return@AsyncFunction
+      }
+      pendingPick = promise
+      try {
+        activity.startActivityForResult(chooseAccountIntent(), PICK_REQUEST_CODE)
+      } catch (e: Exception) {
+        // Any failure to start the chooser clears the wait, so the next Connect can try again.
+        pendingPick = null
+        promise.resolve(error(describe(e)))
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("authorizeAsync") { email: String?, interactive: Boolean, promise: Promise ->
       val activity: Activity? = if (interactive) appContext.currentActivity else null
@@ -78,6 +110,18 @@ class GmailAuthModule : Module() {
     }
 
     OnActivityResult { activity, payload ->
+      if (payload.requestCode == PICK_REQUEST_CODE) {
+        val promise = pendingPick ?: return@OnActivityResult
+        pendingPick = null
+        val email = payload.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        // Back pressed, or the picker closed with no account: the same as backing out of consent.
+        if (payload.resultCode != Activity.RESULT_OK || email.isNullOrBlank()) {
+          promise.resolve(mapOf("status" to "cancelled"))
+        } else {
+          promise.resolve(mapOf("status" to "picked", "email" to email))
+        }
+        return@OnActivityResult
+      }
       if (payload.requestCode != REQUEST_CODE) return@OnActivityResult
       val promise = pending ?: return@OnActivityResult
       pending = null
@@ -103,9 +147,24 @@ class GmailAuthModule : Module() {
     }
   }
 
+  /**
+   * Android's own account chooser, limited to Google accounts. It needs no permission and offers
+   * "Add account" when the phone has none. From Android 8 it always shows; before that, the older
+   * call asks for the same with alwaysPromptForAccount.
+   */
+  private fun chooseAccountIntent(): Intent {
+    val types = arrayOf(GOOGLE_ACCOUNT_TYPE)
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      AccountManager.newChooseAccountIntent(null, null, types, null, null, null, null)
+    } else {
+      @Suppress("DEPRECATION")
+      AccountManager.newChooseAccountIntent(null, null, types, true, null, null, null, null)
+    }
+  }
+
   private fun request(email: String?): AuthorizationRequest {
     val builder = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(GMAIL_READONLY)))
-    if (!email.isNullOrBlank()) builder.setAccount(Account(email.trim(), "com.google"))
+    if (!email.isNullOrBlank()) builder.setAccount(Account(email.trim(), GOOGLE_ACCOUNT_TYPE))
     return builder.build()
   }
 
@@ -128,5 +187,7 @@ class GmailAuthModule : Module() {
   companion object {
     private const val GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly"
     private const val REQUEST_CODE = 0x6A13
+    private const val PICK_REQUEST_CODE = 0x6A14
+    private const val GOOGLE_ACCOUNT_TYPE = "com.google"
   }
 }

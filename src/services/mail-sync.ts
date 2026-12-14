@@ -16,6 +16,7 @@ import { MailboxNotConnectedError, MailConnectCancelledError, MailMessageGoneErr
 import type { AccountKey } from '@/types/accounts';
 import type { BackgroundFetchState, FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
+import type { CardRequest } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
@@ -25,11 +26,16 @@ import { callGate, decideFetch, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS,
 import { configureGmailTrigger, gmailSenderNames } from './gmail-trigger';
 import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
+import { cardBlock, isFreshSignal } from './outside-card';
+import { repeatedAlerts } from './same-alert';
 import type { SettingsService } from './settings-service';
 import type { ScanResult, SmsService } from './sms-service';
 import { DISCOVERY, planSearch } from './mail-search-plan';
 import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 import { recordUnsupported, unsupportedBank, type UnsupportedFound } from './unsupported-banks';
+
+/** Where the wallet card says a bank email payment was seen: "Bank email · 3 min ago". */
+export const EMAIL_CARD_LABEL = 'Bank email';
 
 /** Queued signals are read by every scan within a day; the scan skips ones it saved before. */
 export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
@@ -138,10 +144,10 @@ export class MailSyncService {
   private gmailAt: string | null = null;
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications' | 'backgroundJobs' | 'paymentNotifications'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications' | 'backgroundJobs' | 'walletCard' | 'paymentNotifications'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
-    private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending'>,
+    private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending' | 'cardState'>,
   ) {}
 
   /**
@@ -571,24 +577,75 @@ export class MailSyncService {
 
   /**
    * Each mailbox on its own: an error in one (Gmail down, no network) does not stop the next. Once
-   * every mailbox ran, the first error is thrown; what the others queued stays queued.
+   * every mailbox ran, what they queued asks the wallet card to open, then the first error is
+   * thrown; what the others queued stays queued.
    */
   private async fetchAll(trigger: FetchTrigger, askedAt: string, from: FetchFrom, since: string | undefined): Promise<MailFetchResult> {
     const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [], skipped: {}, waitUntil: null };
+    const queued: ReadSignal[] = [];
     let failure: { error: unknown } | null = null;
     for (const mailbox of await this.repos.mail.listMailboxes()) {
       if (mailbox.state === 'removed') continue;
       try {
-        await this.fetchMailbox(trigger, askedAt, mailbox, result, from, since);
+        await this.fetchMailbox(trigger, askedAt, mailbox, result, from, since, queued);
       } catch (error) {
         failure ??= { error };
       }
+    }
+    try {
+      await this.openCards(queued);
+    } catch (error) {
+      failure ??= { error };
     }
     if (failure) throw failure.error;
     return result;
   }
 
-  private async fetchMailbox(trigger: FetchTrigger, askedAt: string, mailbox: Mailbox, result: MailFetchResult, from: FetchFrom, since: string | undefined): Promise<void> {
+  /**
+   * Spec, mail sync step 9: asks the wallet card to open for each fresh outside payment this fetch
+   * queued: signal time within 10 minutes, no bapp payment pending near it, account counting, one
+   * request per alert when both mailboxes have it (this fetch or one queued before), oldest first (SPEC.md section 5, card rules 4 to 6). Stale
+   * debits ask nothing; the scan places them by memory, brand or To review. The native card applies
+   * the same rules again with its own clock, its settings and the duplicate rule, and stays shut
+   * while bapp is in front (it records the payment, so its SMS opens no card later).
+   */
+  private async openCards(queued: ReadSignal[]): Promise<void> {
+    const now = this.deps.clock.now();
+    // Oldest first, so the newest payment's card is the one on top.
+    const fresh = queued.filter((s) => isFreshSignal(s.receivedAt, now)).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+    if (fresh.length === 0) return;
+    // A copy of an alert an earlier fetch queued (read late from the other mailbox) asks nothing:
+    // the native card cannot pair two bank emails, they are one source.
+    const ids = new Set(queued.map((s) => s.id));
+    const earlier = (await this.queue.since(shift(now, -QUEUE_KEEP_MS))).filter((s) => !ids.has(s.id));
+    const repeats = repeatedAlerts(fresh, earlier);
+    const state = await this.scanner.cardState();
+    // Every fresh debit is asked even when one request fails: its id is read, so no later fetch asks again.
+    let failure: { error: unknown } | null = null;
+    for (const signal of fresh) {
+      if (repeats.has(signal.id) || cardBlock({ ...signal, at: signal.receivedAt }, state, now) !== null) continue;
+      const request: CardRequest = {
+        signalId: signal.id,
+        source: signal.source,
+        amount: signal.amount,
+        upiRef: signal.upiRef,
+        payeeUpiId: signal.payeeUpiId,
+        payeeName: signal.payeeName,
+        signalAt: signal.receivedAt,
+        sourceLabel: EMAIL_CARD_LABEL,
+        bankId: signal.bankId,
+        accountLast4: signal.accountLast4,
+      };
+      try {
+        await this.repos.walletCard.show(request);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
+  }
+
+  private async fetchMailbox(trigger: FetchTrigger, askedAt: string, mailbox: Mailbox, result: MailFetchResult, from: FetchFrom, since: string | undefined, queued: ReadSignal[]): Promise<void> {
     const { mail } = this.repos;
     // Spec, mail sync step 1: ask the fetch policy.
     const state = await this.deps.settings.get('mailFetch');
@@ -611,7 +668,7 @@ export class MailSyncService {
       return;
     }
     try {
-      await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+      await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue, queued);
     } catch (error) {
       // Consent lost between authorize and a search or read: this mailbox stops, the next one goes on.
       if (!(error instanceof MailboxNotConnectedError)) throw error;
@@ -675,7 +732,8 @@ class MailboxFetch {
     return Object.fromEntries([...this.read].filter(([, receivedAt]) => receivedAt >= from));
   }
 
-  async run(queue: EmailSignalQueue): Promise<void> {
+  /** `queued` gets the signals this fetch queued for the scan. */
+  async run(queue: EmailSignalQueue, queued: ReadSignal[]): Promise<void> {
     let done = false;
     let backoff: MailboxFetchState['backoff'] = this.previous.backoff;
     let failure: { error: unknown } | null = null;
@@ -693,6 +751,7 @@ class MailboxFetch {
     // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
     // moved the cursor past the start, and would never read these.
     const queueFailure = await this.queueSignals(queue);
+    if (!queueFailure) queued.push(...this.signals);
     const accountsFailure = (await this.saveAccounts()) ?? queueFailure;
     const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
     // Spec, daily discovery: stamped only when it ran in full, so one the gate stopped runs again.

@@ -173,6 +173,17 @@ describe('TrackedAccountsService: the first pick on an existing install', () => 
     expect(labels(await services.trackedAccounts.pickList())).toEqual(['HDFC Bank XX1234 undecided']);
   });
 
+  // Ticket 16, card rule 6: the card reads the pick at once, so an ignored account's next SMS opens no card.
+  it('the pick reaches the card state', async () => {
+    const { repos, services } = await existingInstall([hdfcSms('s1', -MIN, '1234', '600000000001'), hdfcSms('s2', -MIN, '5678', '600000000002')]);
+    await services.trackedAccounts.pickList();
+    await services.trackedAccounts.pick([{ bankId: 'hdfc', last4: '1234' }]);
+    expect(repos.walletCard.published?.accounts).toEqual({
+      picked: true,
+      list: [{ bankId: 'hdfc', last4: '1234', state: 'tracked' }, { bankId: 'hdfc', last4: '5678', state: 'ignored' }],
+    });
+  });
+
   it('the pick leaves an account found after the list was shown undecided', async () => {
     const { clock, smsInbox, services } = await existingInstall([hdfcSms('s1', -MIN, '1234', '600000000001')]);
     const shown = await services.trackedAccounts.pickList();

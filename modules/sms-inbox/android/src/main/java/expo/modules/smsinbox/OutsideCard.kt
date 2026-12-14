@@ -76,6 +76,18 @@ object OutsideCard {
     return shown
   }
 
+  /**
+   * The header line, `cardHeader` in src/services/outside-card.ts (card-rules.json, cardHeader):
+   * where the payment was seen ("Bank SMS" when unnamed), then "just now" under a minute (or ahead
+   * of the clock), else "3 min ago".
+   */
+  fun header(sourceLabel: String?, signalAtMs: Long, nowMs: Long): String {
+    val source = sourceLabel?.takeIf { it.isNotBlank() } ?: "Bank SMS"
+    // Integer division: a time ahead of the clock reads 0 or less, which is "just now".
+    val minutes = (nowMs - signalAtMs) / 60_000L
+    return if (minutes < 1) "$source · just now" else "$source · $minutes min ago"
+  }
+
   /** Whole days until the wallets reset, or null when unknown or already past (the app has not run since). */
   fun daysLeft(resetsAtMs: Long?, nowMs: Long): Int? {
     if (resetsAtMs == null || resetsAtMs <= nowMs) return null

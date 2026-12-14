@@ -320,7 +320,19 @@ describe('SmsService.publishCardState', () => {
       holdAfterMs: 60_000,
       brandPrefixMin: 5,
       appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
+      freshMs: 10 * 60_000,
     });
+  });
+
+  // Ticket 16, rule 6: the card reads the tracked accounts and whether the first pick is done.
+  it('publishCardState sends the tracked accounts and the pick', async () => {
+    const { services, walletCard, repos } = await setup();
+    await repos.trackedAccounts.noteSeen([{ bankId: 'hdfc', last4: '4321' }], '2026-12-01T00:00:00.000Z');
+    await repos.trackedAccounts.setStates([{ bankId: 'hdfc', last4: '4321', state: 'tracked' }], '2026-12-01T00:00:00.000Z');
+    await services.settings.set('trackedAccountsPicked', true);
+    await services.sms.publishCardState();
+    expect(walletCard.published?.accounts).toEqual({ picked: true, list: [{ bankId: 'hdfc', last4: '4321', state: 'tracked' }] });
+    expect(walletCard.published?.smsBanks.HDFCBK).toBe('hdfc');
   });
 
   // SPEC.md section 5: each source follows its own setting, and the card places a signal with no

@@ -1,7 +1,7 @@
 import { WALLETS } from '@/repositories/entries/contract';
 import { memoryRepositories } from '@/testing/services';
 import type { Entry } from '@/types/ledger';
-import type { PaymentSignal, MerchantMemory } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal, type MerchantMemory } from '@/types/payments';
 import type { MerchantNameMemory } from '@/types/signals';
 
 import { fixedClock } from './clock';
@@ -15,10 +15,12 @@ const REF = '612345678901';
 function signal(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea',
-    upiRef: REF, status: 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null, ...over,
+    upiRef: REF, status: 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null, ...NO_ORIGIN, ...over,
   };
 }
 const notif = (id: string, over: Partial<PaymentSignal> = {}) => signal(id, { source: 'notification', app: 'gpay', sender: 'GPay', ...over });
+const email = (id: string, over: Partial<PaymentSignal> = {}) =>
+  signal(id, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: id.slice('e-mb1-'.length), ...over });
 
 type Row = {
   case: string;
@@ -69,6 +71,27 @@ describe('SignalAssigner.assign', () => {
       assign: 'n-1', learn: true,
       entry: { verification: 'sms', source: 'notification', merchantUpiId: 'tea@okaxis', merchantName: 'Sharma Tea', upiRef: REF, smsId: 'n-1' },
       learned: true, memory: [{ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Sharma Tea' }], names: [],
+    },
+    // SPEC.md F3: the debit is verified by the signal's source, `email` for a bank email.
+    {
+      case: 'a bank email becomes a confirmed email debit',
+      saved: [email('e-mb1-m1')], assign: 'e-mb1-m1', learn: true,
+      entry: { status: 'confirmed', verification: 'email', source: 'email', merchantUpiId: 'tea@okaxis', upiRef: REF, smsId: 'e-mb1-m1' },
+      learned: true, memory: [{ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Sharma Tea' }], names: [],
+    },
+    {
+      case: 'duplicate rule: a notification paired with a bank email takes email verification and the reference',
+      saved: [email('e-mb1-m1', { status: 'matched', pairedId: 'n-1' }), notif('n-1', { payeeUpiId: null, upiRef: null, pairedId: 'e-mb1-m1' })],
+      assign: 'n-1', learn: false,
+      entry: { verification: 'email', source: 'notification', merchantUpiId: 'tea@okaxis', upiRef: REF, smsId: 'n-1' },
+      learned: false, memory: [], names: [],
+    },
+    {
+      case: 'duplicate rule: an SMS paired with a bank email keeps sms verification (equal strength)',
+      saved: [email('e-mb1-m1', { status: 'matched', pairedId: 's1' }), signal('s1', { pairedId: 'e-mb1-m1' })],
+      assign: 's1', learn: false,
+      entry: { verification: 'sms', source: 'sms', upiRef: REF, smsId: 's1' },
+      learned: false, memory: [], names: [],
     },
   ])('$case', async ({ saved, assign, learn, memoryFails, entry, learned, memory, names }) => {
     const repos = memoryRepositories();

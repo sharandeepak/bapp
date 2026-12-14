@@ -3,7 +3,7 @@ import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry } from '@/types/ledger';
-import type { PaymentSignal, InboxSms } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal, type InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 
 import { fixedClock } from './clock';
@@ -34,7 +34,7 @@ function savedSms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal 
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, status: 'unassigned', entryId: null,
-    source: 'sms', app: null, pairedId: null, ...over,
+    source: 'sms', app: null, pairedId: null, ...NO_ORIGIN, ...over,
   };
 }
 

@@ -8,7 +8,7 @@ import type { MerchantNameMemory, ReadSignal } from '@/types/signals';
 import { knownWallet } from './categories';
 import { payeeNameKey } from './notification-parse';
 import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
-import { attachesToManual, pairFor, SAME_PAYMENT_MS, signalVerification, strongerVerification, type CardSignal } from './signal-dedup';
+import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
 
 /** Everything one scan decides from. The scan service loads it; nothing here reads a repository. */
@@ -165,6 +165,8 @@ const dryEntry = (signal: PaymentSignal, walletId: string): Entry => ({
   upiRef: signal.upiRef, smsId: signal.id, note: null, overspend: false,
 });
 
+const isBankVerified = (e: Entry) => e.verification !== null && VERIFICATION_STRENGTH[e.verification] >= BANK_VERIFIED;
+
 const byOccurred = (a: Entry, b: Entry) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const toKey = (s: Pick<PaymentSignal, 'id' | 'source' | 'amount' | 'upiRef' | 'payeeUpiId' | 'receivedAt'>): CardSignal => ({
@@ -194,7 +196,8 @@ class ScanPlan {
     private unclaimed: Entry[],
   ) {
     this.pending = input.pending.filter((e) => e.kind === 'debit' && e.status === 'pending').sort(byOccurred);
-    this.near = input.confirmed.filter((e) => e.kind === 'debit' && e.status === 'confirmed' && e.verification !== 'sms').sort(byOccurred);
+    // A bank-verified entry (SMS or email) can only be paired with, not raised.
+    this.near = input.confirmed.filter((e) => e.kind === 'debit' && e.status === 'confirmed' && !isBankVerified(e)).sort(byOccurred);
     this.handled = new Map(input.saved.map((s) => [s.id, s]));
     this.entries = new Map([...input.pending, ...input.confirmed, ...input.entries].map((e) => [e.id, e]));
     this.free = [...input.choices];

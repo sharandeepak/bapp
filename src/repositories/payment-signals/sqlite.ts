@@ -23,6 +23,10 @@ const columns = {
   source: paymentSignals.source,
   app: paymentSignals.app,
   pairedId: paymentSignals.pairedId,
+  bankId: paymentSignals.bankId,
+  accountLast4: paymentSignals.accountLast4,
+  mailboxId: paymentSignals.mailboxId,
+  messageId: paymentSignals.messageId,
 };
 
 type Row = { [K in keyof typeof columns]: (typeof paymentSignals.$inferSelect)[K] };

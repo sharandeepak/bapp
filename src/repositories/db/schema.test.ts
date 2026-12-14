@@ -72,7 +72,8 @@ describe('checks', () => {
     { case: 'notification entry source and verification are allowed', insert: (db) => db.insert(entries).values(entryRow('x', { source: 'notification', verification: 'notification' })).run(), throws: false },
     { case: 'SMS signal defaults to source sms', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'unassigned', ...stamps }).run(), throws: false },
     { case: 'notification signal with a UPI app is allowed', insert: (db) => db.insert(paymentSignals).values({ id: 'n-1', receivedAt: NOW, sender: 'GPay', amount: 100, status: 'unassigned', source: 'notification', app: 'gpay', ...stamps }).run(), throws: false },
-    { case: 'unknown signal source fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'email', ...stamps }).run(), throws: true },
+    { case: 'bank email signal is allowed', insert: (db) => db.insert(paymentSignals).values({ id: 'e-mb1-m1', receivedAt: NOW, sender: 'HDFC Bank', amount: 100, status: 'unassigned', source: 'email', bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: 'm1', ...stamps }).run(), throws: false },
+    { case: 'unknown signal source fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'fax', ...stamps }).run(), throws: true },
     { case: 'unknown UPI app fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'notification', app: 'amazonpay', ...stamps }).run(), throws: true },
   ])('$case', ({ insert, throws }) => {
     const db = seeded();
@@ -172,6 +173,45 @@ describe('payment_signals rename on existing data', () => {
     const sqlite = oldPhone();
     const values = { ...OLD[2], id: 'x', ...row };
     expect(() => sqlite.prepare(`insert into payment_signals (${Object.keys(values).join(', ')}) values (${Object.keys(values).map((k) => '@' + k).join(', ')})`).run(values)).toThrow(/CHECK/);
+  });
+});
+
+// .scratch/bank-email/spec.md, data: the bank email migration adds signal source `email`, entry
+// source and verification `email`, and four nullable signal columns. Old rows keep every value.
+describe('bank email migration on existing data', () => {
+  const OLD_SIGNAL = { id: 's1', received_at: NOW, sender: 'AX-HDFCBK', amount: 100, payee_upi_id: 'tea@okaxis', payee_name: 'Sharma Tea', upi_ref: '612345678901', status: 'matched', entry_id: 'e1', source: 'sms', app: null, paired_id: null, created_at: NOW, updated_at: NOW, deleted_at: null };
+  const OLD_ENTRY = { id: 'e1', wallet_id: 'food', kind: 'debit', status: 'confirmed', amount: 100, period_key: '2026-12', occurred_at: NOW, source: 'qr', verification: 'sms', upi_ref: '612345678901', sms_id: 's1' };
+
+  function oldPhone() {
+    const { sqlite, db } = migratedUpTo('0006');
+    sqlite.exec(`insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');`);
+    const insert = (table: string, row: Record<string, unknown>) =>
+      sqlite.prepare(`insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row);
+    insert('entries', { ...OLD_ENTRY, created_at: NOW, updated_at: NOW });
+    insert('payment_signals', OLD_SIGNAL);
+    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    return { sqlite, insert };
+  }
+
+  it('keeps old signal and entry rows, with the new columns empty', () => {
+    const { sqlite } = oldPhone();
+    expect(sqlite.prepare('select * from payment_signals').all()).toEqual([{ ...OLD_SIGNAL, bank_id: null, account_last4: null, mailbox_id: null, message_id: null }]);
+    expect(sqlite.prepare(`select ${Object.keys(OLD_ENTRY).join(', ')} from entries`).all()).toEqual([OLD_ENTRY]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it.each<{ case: string; table: 'payment_signals' | 'entries'; row: Record<string, unknown>; throws: boolean }>([
+    { case: 'an email signal with its bank, account, mailbox and message', table: 'payment_signals', row: { id: 'e-mb1-m1', source: 'email', bank_id: 'hdfc', account_last4: '4321', mailbox_id: 'mb1', message_id: 'm1', upi_ref: '634812345678' }, throws: false },
+    { case: 'an unknown signal source still fails', table: 'payment_signals', row: { id: 'x', source: 'fax' }, throws: true },
+    { case: 'an entry from a bank email, verified by it', table: 'entries', row: { id: 'e2', source: 'email', verification: 'email', upi_ref: null, sms_id: 'e-mb1-m1' }, throws: false },
+    { case: 'an unknown entry source still fails', table: 'entries', row: { id: 'e2', source: 'fax', upi_ref: null }, throws: true },
+    { case: 'an unknown verification still fails', table: 'entries', row: { id: 'e2', verification: 'fax', upi_ref: null }, throws: true },
+  ])('$case', ({ table, row, throws }) => {
+    const { insert } = oldPhone();
+    const base = table === 'entries' ? { ...OLD_ENTRY, created_at: NOW, updated_at: NOW } : OLD_SIGNAL;
+    const run = () => insert(table, { ...base, ...row });
+    if (throws) expect(run).toThrow(/CHECK/);
+    else expect(run).not.toThrow();
   });
 });
 

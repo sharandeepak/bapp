@@ -101,7 +101,7 @@ type Entry = {
   merchantName: string | null;
   merchantMcc: string | null;
   upiRef: string | null;       // from the bank SMS
-  smsId: string | null;        // signal id: an Android SMS id, or "n-<app>-<unique>" for a notification
+  smsId: string | null;        // signal id: an Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
   note: string | null;
   overspend: boolean;
 };
@@ -171,8 +171,8 @@ entries
   period_key       text not null
   occurred_at      text not null
   resolved_at      text null
-  source           text not null   check in (cycle, qr, manual, sms, notification)
-  verification     text null       check in (sms, notification, auto, manual)
+  source           text not null   check in (cycle, qr, manual, sms, notification, email)
+  verification     text null       check in (sms, email, notification, auto, manual)
   merchant_upi_id  text null
   merchant_name    text null
   merchant_mcc     text null
@@ -200,7 +200,7 @@ merchant_names                       -- merchant memory for signals with a payee
   created_at, updated_at, deleted_at
 
 payment_signals                      -- every payment signal: SMS, notification or bank email. Device only.
-  id              text pk          -- Android SMS id, or "n-<app>-<unique>" for a notification
+  id              text pk          -- Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
   received_at     text not null
   sender          text not null    -- bank sender ID, or the UPI app's name ("GPay")
   source          text not null    default 'sms'  check in (sms, notification, email)
@@ -241,7 +241,7 @@ Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (order
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank.
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, then one migration for bank email (signal columns and `tracked_accounts`).
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), then `tracked_accounts`. Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
 The outside-payment card reads a small copy of wallets, merchant memory, brand words and pending payments that the app writes to Android shared preferences after each change, and leaves its choices there for the next scan. Neither is part of the database.
 
@@ -392,10 +392,10 @@ While a payment is pending, Home and the wallet show a slim banner: "Waiting for
 
 ### Where it works
 
-| Build | SMS | Notifications |
-|-------|-----|---------------|
-| Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) | Real notifications through `PaymentNotificationListener` in `modules/sms-inbox`. |
-| Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. | A fake reader. On web, the dev panel "Simulate UPI notification" sends a GPay notification (for the oldest pending payment, or ₹120 to Swiggy), then "Then its bank SMS" sends the SMS for the same payment. |
+| Build | SMS | Notifications | Bank email |
+|-------|-----|---------------|------------|
+| Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) | Real notifications through `PaymentNotificationListener` in `modules/sms-inbox`. | Gmail access is not built yet: no mailbox can connect, so Refresh finds nothing. |
+| Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. | A fake reader. On web, the dev panel "Simulate UPI notification" sends a GPay notification (for the oldest pending payment, or ₹120 to Swiggy), then "Then its bank SMS" sends the SMS for the same payment. | A fake mailbox. On web it has one connected mailbox, and the dev panel "Simulate bank email" drops an HDFC alert into it (for the oldest pending payment, or ₹85 to an unknown payee). Refresh on Home or To review fetches it. |
 
 ### Bank email
 
@@ -545,7 +545,8 @@ As in section 4. The not-enough sheet appears between tapping Pay and opening th
 
 ### F3. To review (tab)
 
-- Unassigned bank debits: amount, payee, time, with "Assign to wallet" (opens a wallet picker, creates a confirmed debit with `verification: sms`) and "Ignore".
+- Unassigned bank debits: amount, payee, time, with "Assign to wallet" (opens a wallet picker, creates a confirmed debit verified by the signal's source: `sms`, `email` or `notification`) and "Ignore". A bank email row also shows the bank and account ("HDFC Bank · XX4321").
+- Refresh fetches bank email once (section 5, bank email), then scans.
 - Badge with the count.
 - Empty state: "Nothing to review."
 
@@ -610,7 +611,7 @@ Expo Router file routes.
 | `/onboarding/sms` | Bank SMS (step 7) |
 | `/onboarding/wallet-card` | Wallet card (step 8) |
 | `/onboarding/done` | You're set |
-| `/(tabs)/index` | Home: total left, pending banner, wallet cards, Scan button, recent entries |
+| `/(tabs)/index` | Home: total left, Refresh (bank email), pending banner, wallet cards, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
 | `/settings/payment-detection` | Payment detection |

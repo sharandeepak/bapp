@@ -49,6 +49,8 @@ describe('entryTags', () => {
   it.each<{ case: string; e: Partial<Entry>; expected: string[] }>([
     { case: 'pending', e: { status: 'pending', verification: null, source: 'qr' }, expected: ['pending'] },
     { case: 'confirmed by SMS', e: { verification: 'sms', source: 'qr' }, expected: ['verified'] },
+    { case: 'confirmed by a bank email', e: { verification: 'email', source: 'qr' }, expected: ['verified'] },
+    { case: 'added from a bank email', e: { verification: 'email', source: 'email' }, expected: ['verified'] },
     { case: 'auto-confirmed is not verified', e: { verification: 'auto', source: 'qr' }, expected: ['not-verified'] },
     { case: 'manual has no verification tag', e: { verification: 'manual' }, expected: [] },
     { case: 'cancelled drops the other tags', e: { status: 'cancelled', verification: 'sms', overspend: true }, expected: ['cancelled'] },

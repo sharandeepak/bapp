@@ -1,5 +1,5 @@
 import type { Entry, Wallet } from '@/types/ledger';
-import type { PaymentSignal, CardChoice } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal, type CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type WriteOutcome } from './scan-planner';
@@ -26,7 +26,7 @@ function signal(id: string, ms: number, over: Partial<ReadSignal> = {}): ReadSig
   const notification = id.startsWith('n-');
   return {
     id, source: notification ? 'notification' : 'sms', app: notification ? 'gpay' : null, sender: notification ? 'GPay' : 'AX-HDFCBK',
-    receivedAt: at(ms), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null, ...over,
+    receivedAt: at(ms), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null, ...NO_ORIGIN, ...over,
   };
 }
 

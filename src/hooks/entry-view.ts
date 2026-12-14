@@ -239,6 +239,7 @@ function subtitleOf(detail: EntryDetail): string {
   if (e.kind === 'expire') return 'Unused money at month end';
   if (e.source === 'manual') return 'Added by hand';
   if (e.source === 'sms') return 'From a bank SMS';
+  if (e.source === 'email') return 'From a bank email';
   if (e.source === 'notification') return `From ${notificationApp(e.smsId)} notification`;
   return '';
 }
@@ -249,6 +250,7 @@ export function verifyLine(detail: EntryDetail): VerifyLine | null {
   if (e.status === 'cancelled') return null;
   if (e.status === 'pending') return { text: 'Waiting for bank SMS', tone: 'warning' };
   if (e.verification === 'sms') return { text: 'Verified by bank SMS', tone: 'success' };
+  if (e.verification === 'email') return { text: 'Verified by bank email', tone: 'success' };
   if (e.verification === 'notification') return { text: `Verified by ${notificationApp(e.smsId)} notification`, tone: 'success' };
   if (e.verification === 'auto') return { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' };
   if (e.verification === 'manual' && e.source !== 'manual') return { text: 'Marked as paid by you', tone: 'muted' };

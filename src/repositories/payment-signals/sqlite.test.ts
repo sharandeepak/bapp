@@ -4,6 +4,7 @@
 import { wallets } from '@/repositories/db/schema';
 import { WALLETS } from '@/repositories/entries/contract';
 import { SqliteEntriesRepository } from '@/repositories/entries/sqlite';
+import { NO_ORIGIN } from '@/types/payments';
 
 import { createTestDb } from '../test-db';
 
@@ -27,7 +28,7 @@ describe('SqlitePaymentSignalsRepository: table rules', () => {
   ])('$case', async ({ amount, status }) => {
     const repo = new SqlitePaymentSignalsRepository(createTestDb());
     await expect(
-      repo.insert({ id: 's1', receivedAt: NOW, sender: 'AX-HDFCBK', amount, payeeUpiId: null, payeeName: null, upiRef: null, status: status as 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null }, NOW),
+      repo.insert({ id: 's1', receivedAt: NOW, sender: 'AX-HDFCBK', amount, payeeUpiId: null, payeeName: null, upiRef: null, status: status as 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null, ...NO_ORIGIN }, NOW),
     ).rejects.toThrow();
   });
 });

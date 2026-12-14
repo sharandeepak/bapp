@@ -9,6 +9,7 @@ import { createDeviceSettingsRepository } from '@/repositories/device-settings/c
 import { createEntriesRepository } from '@/repositories/entries/create';
 import { createFilesRepository } from '@/repositories/files/create';
 import { createHapticsRepository } from '@/repositories/haptics/create';
+import { createMailRepository } from '@/repositories/mail/create';
 import { createMaintenanceRepository } from '@/repositories/maintenance/create';
 import { createMerchantsRepository } from '@/repositories/merchants/create';
 import { createPaymentNotificationsRepository } from '@/repositories/payment-notifications/create';
@@ -41,5 +42,6 @@ export function createRepositories(db: AppDb): Repositories {
     camera: createCameraRepository(),
     files: createFilesRepository(),
     haptics: createHapticsRepository(),
+    mail: createMailRepository(),
   };
 }

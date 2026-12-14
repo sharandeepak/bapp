@@ -97,3 +97,27 @@ export function useSignalSimulator() {
     smsForLast,
   };
 }
+
+export type EmailSimulatorState = { status: 'idle' } | { status: 'loading' } | { status: 'sent' } | { status: 'error'; error: Error };
+
+/**
+ * Web "Simulate bank email" dev panel (.scratch/bank-email/spec.md story 66). `send` drops an HDFC
+ * debit alert into the fake mailbox: for the pending payment `entryId`, or ₹85 to an unknown payee
+ * (To review). Nothing is read until Refresh. `available` is false without the fake mailbox.
+ */
+export function useEmailSimulator() {
+  const { simulator } = useServices();
+  const [state, setState] = useState<EmailSimulatorState>({ status: 'idle' });
+
+  const send = async (entryId: string | null) => {
+    setState({ status: 'loading' });
+    try {
+      await simulator.simulateBankEmail(entryId);
+      setState({ status: 'sent' });
+    } catch (error) {
+      setState({ status: 'error', error: error as Error });
+    }
+  };
+
+  return { available: simulator.canSimulateEmail(), state, send };
+}

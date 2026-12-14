@@ -6,6 +6,7 @@ import { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/m
 import { MemoryEntriesRepository } from '@/repositories/entries/memory';
 import { MemoryFilesRepository } from '@/repositories/files/memory';
 import { MemoryHapticsRepository } from '@/repositories/haptics/memory';
+import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryMaintenanceRepository } from '@/repositories/maintenance/memory';
 import { MemoryMerchantsRepository } from '@/repositories/merchants/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
@@ -41,6 +42,7 @@ export function memoryRepositories() {
     camera: new MemoryCameraRepository(),
     files: new MemoryFilesRepository(),
     haptics: new MemoryHapticsRepository(),
+    mail: new MemoryMailRepository(),
   };
 }
 

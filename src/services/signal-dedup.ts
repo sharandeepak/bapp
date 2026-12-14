@@ -77,15 +77,18 @@ export function attachesToManual(signal: SignalKey, entry: Entry): boolean {
   return true;
 }
 
-/** Weakest to strongest. */
-export const VERIFICATION_STRENGTH: readonly Verification[] = ['auto', 'manual', 'notification', 'sms'];
+/** SPEC.md section 2, weakest first. `email` and `sms` are equal: both come from the bank. */
+export const VERIFICATION_STRENGTH: Readonly<Record<Verification, number>> = { auto: 0, manual: 1, notification: 2, email: 3, sms: 3 };
 
-/** The stronger of the two: a later signal only ever raises verification. */
+/** The strongest verification there is: a bank SMS or a bank email. */
+export const BANK_VERIFIED = VERIFICATION_STRENGTH.sms;
+
+/** The stronger of the two: a later signal only ever raises verification. An equal one keeps the current. */
 export function strongerVerification(current: Verification | null, signal: Verification): Verification {
   if (current === null) return signal;
-  return VERIFICATION_STRENGTH.indexOf(signal) > VERIFICATION_STRENGTH.indexOf(current) ? signal : current;
+  return VERIFICATION_STRENGTH[signal] > VERIFICATION_STRENGTH[current] ? signal : current;
 }
 
 export function signalVerification(source: SignalSource): Verification {
-  return source === 'sms' ? 'sms' : 'notification';
+  return source;
 }

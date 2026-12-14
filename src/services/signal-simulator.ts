@@ -1,6 +1,9 @@
 // SPEC.md section 5, where it works: the web "Simulate bank SMS" and "Simulate UPI notification"
-// dev panels (story 29). Each pushes a sample into a fake reader, then scans.
+// dev panels (story 29), and "Simulate bank email" (.scratch/bank-email/spec.md story 66). The SMS and
+// notification panels push a sample into a fake reader, then scan. The email panel only drops a sample
+// into the fake mailbox: Refresh fetches it, as on a phone.
 import { formatINR } from '@/lib/money';
+import type { MailMessage } from '@/types/mail';
 import type { InboxSms } from '@/types/payments';
 import type { NotificationSample, NotificationSignal, UpiNotification } from '@/types/signals';
 
@@ -29,6 +32,13 @@ export class NotPaymentNotificationError extends Error {
   }
 }
 
+export class EmailSimulatorUnavailableError extends Error {
+  constructor() {
+    super('Simulating a bank email needs the fake mailbox with a connected mailbox (web).');
+    this.name = 'EmailSimulatorUnavailableError';
+  }
+}
+
 export class SignalNotFoundError extends Error {
   constructor(readonly signalId: string) {
     super('That payment signal is not saved.');
@@ -38,7 +48,7 @@ export class SignalNotFoundError extends Error {
 
 export class SignalSimulatorService {
   constructor(
-    private readonly repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications' | 'entries' | 'paymentSignals'>,
+    private readonly repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications' | 'entries' | 'paymentSignals' | 'mail'>,
     private readonly deps: ServiceDeps,
     private readonly scanner: Pick<SmsService, 'scanAndMatch'>,
   ) {}
@@ -112,6 +122,42 @@ export class SignalSimulatorService {
     return { app, title: `${formatINR(entry.amount)} paid to ${payee}`, body: 'UPI transaction completed', postedAt };
   }
 
+  /** True when the mailbox is the fake one that accepts simulated emails. */
+  canSimulateEmail(): boolean {
+    return typeof this.repos.mail.deliver === 'function';
+  }
+
+  /**
+   * Drops an HDFC UPI debit alert, sent now, into the first connected fake mailbox: for the pending
+   * payment `entryId` (its amount, UPI ID and name; a masked VPA when it has no UPI ID), or ₹85 to
+   * an unknown payee, which lands in To review. Tap Refresh to fetch it.
+   */
+  async simulateBankEmail(entryId: string | null): Promise<MailMessage> {
+    const { mail } = this.repos;
+    const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
+    if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
+    let [amount, vpa, name] = [8500, 'ravi.k@okaxis', 'RAVI KUMAR'];
+    if (entryId !== null) {
+      const entry = await this.repos.entries.get(entryId);
+      if (!entry || entry.kind !== 'debit' || entry.status !== 'pending') throw new PaymentNotPendingError(entryId);
+      [amount, vpa, name] = [entry.amount, entry.merchantUpiId ?? 'xx******@okicici', (entry.merchantName ?? 'MERCHANT').toUpperCase()];
+    }
+    const id = `sim-${this.deps.ids.next()}`;
+    const now = this.deps.clock.now();
+    const rupees = formatINR(amount).replace('₹', '').replace(/,/g, '');
+    const date = istDate(now);
+    const message: MailMessage = {
+      id,
+      from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>',
+      subject: '❗  You have done a UPI txn. Check details!',
+      body: `Dear Customer,\n\nRs.${rupees} has been debited from account 4321 to VPA ${vpa} ${name} on ${date}. Your UPI transaction reference number is ${sampleRef(id)}.\n\nIf you did not authorize this transaction, please report it immediately by calling 18002586161.\n\nWarm Regards,\nHDFC Bank`,
+      receivedAt: now,
+      sentAt: now,
+    };
+    mail.deliver(mailbox.id, message);
+    return message;
+  }
+
   /** The bank SMS for the payment a saved signal describes, received now, then a scan. */
   async simulateSmsFor(signalId: string): Promise<ScanResult> {
     const signal = await this.repos.paymentSignals.get(signalId);
@@ -121,6 +167,13 @@ export class SignalSimulatorService {
     const body = `Sent Rs.${rupees}\nFrom HDFC Bank A/C *1234\nTo ${signal.payeeName ?? signal.payeeUpiId ?? 'MERCHANT'}\nRef ${sampleRef(id)}\nNot You? SMS BLOCK UPI to 7308080808`;
     return this.simulate({ id, sender: 'AX-HDFCBK', body, receivedAt: this.deps.clock.now() });
   }
+}
+
+/** "14-12-26": the date as HDFC prints it, in India time. */
+function istDate(iso: string): string {
+  const d = new Date(Date.parse(iso) + 330 * 60_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCDate())}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCFullYear() % 100)}`;
 }
 
 /** A 12-digit reference for a simulated SMS, stable for a given id. Dev panel only. */

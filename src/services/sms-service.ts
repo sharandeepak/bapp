@@ -5,6 +5,7 @@ import type { ReadSignal, SignalSource } from '@/types/signals';
 
 import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites } from './ledger-writes';
+import { EmailSignalQueue } from './mail-sync';
 import { buildCardState } from './outside-card';
 import { freshSignals, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome } from './scan-planner';
 import { SignalAssigner } from './signal-assign';
@@ -35,10 +36,12 @@ export class SmsService {
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
+    /** Bank email debits a fetch found (mail-sync.ts). */
+    emailQueue: EmailSignalQueue = new EmailSignalQueue(),
   ) {
     this.writes = new LedgerWrites(repos, deps);
     this.assigner = new SignalAssigner(repos, this.writes, deps);
-    this.readers = signalReaders(repos, deps.settings);
+    this.readers = signalReaders(repos, deps.settings, emailQueue);
   }
 
   /**

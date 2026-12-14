@@ -41,12 +41,30 @@ export type ParsedDebitSms = {
   upiRef: string | null;
 };
 
-/** Row of the `payment_signals` table: a payment signal, from a bank SMS or a UPI app notification. */
-export type PaymentSignal = ParsedDebitSms & {
+/**
+ * Where a signal came from beyond its source (SPEC.md section 3, `payment_signals`). A bank email
+ * sets all four; an SMS or notification sets none today.
+ */
+export type SignalOrigin = {
+  /** The supported bank's id, such as `hdfc`, when known. */
+  bankId: string | null;
+  /** The account's last four digits, when the signal names the account. */
+  accountLast4: string | null;
+  /** Bank email only: the connected mailbox it was read from. */
+  mailboxId: string | null;
+  /** Bank email only: the provider's message id. */
+  messageId: string | null;
+};
+
+/** An SMS or notification signal: no bank, account, mailbox or message. */
+export const NO_ORIGIN: SignalOrigin = { bankId: null, accountLast4: null, mailboxId: null, messageId: null };
+
+/** Row of the `payment_signals` table: a payment signal, from a bank SMS, a UPI app notification or a bank email. */
+export type PaymentSignal = ParsedDebitSms & SignalOrigin & {
   id: string;
-  /** When the SMS arrived or the notification was posted. */
+  /** Signal time: when the SMS arrived, the notification was posted, or the bank email's printed or sent time. */
   receivedAt: string;
-  /** The bank sender ID, or the UPI app's name for a notification. */
+  /** The bank sender ID, the UPI app's name for a notification, or the bank's name for a bank email. */
   sender: string;
   status: PaymentSignalStatus;
   entryId: string | null;

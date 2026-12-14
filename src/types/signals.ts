@@ -1,10 +1,10 @@
 // Payment signal types from .scratch/payment-signals/spec.md.
 import type { Paise } from './ledger';
-import type { ParsedDebitSms } from './payments';
+import type { ParsedDebitSms, SignalOrigin } from './payments';
 import type { UpiAppId } from './settings';
 
-/** Where a payment signal came from. Both are stored in `payment_signals`. */
-export type SignalSource = 'sms' | 'notification';
+/** Where a payment signal came from. All three are stored in `payment_signals`. */
+export type SignalSource = 'sms' | 'notification' | 'email';
 
 /** What the native notification listener reports, for Settings > Payment detection. Times are ISO 8601 UTC. */
 export type NotificationListenerStatus = {
@@ -45,9 +45,10 @@ export type MerchantNameMemory = { nameKey: string; walletId: string; lastName: 
 
 /**
  * A payment signal as a signal reader returns it: one shape for every source. `receivedAt` is the
- * signal time. `sender` is the bank sender ID, or the UPI app's name for a notification.
+ * signal time. `sender` is the bank sender ID, the UPI app's name for a notification, or the bank's
+ * name for a bank email.
  */
-export type ReadSignal = ParsedDebitSms & { id: string; source: SignalSource; app: UpiAppId | null; sender: string; receivedAt: string };
+export type ReadSignal = ParsedDebitSms & SignalOrigin & { id: string; source: SignalSource; app: UpiAppId | null; sender: string; receivedAt: string };
 
 /** A signal as the duplicate rule sees it. `at` is when it arrived. */
 export type SignalKey = { source: SignalSource; amount: Paise; upiRef: string | null; payeeUpiId: string | null; at: string };

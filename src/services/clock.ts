@@ -11,3 +11,19 @@ export const systemClock: Clock = {
 export function fixedClock(iso: string): Clock {
   return { now: () => iso };
 }
+
+/** A clock tests move forward: `set` jumps to a time, `advance` adds milliseconds. */
+export type MovableClock = Clock & { set(iso: string): void; advance(ms: number): void };
+
+export function movableClock(iso: string): MovableClock {
+  let current = Date.parse(iso);
+  return {
+    now: () => new Date(current).toISOString(),
+    set: (next) => {
+      current = Date.parse(next);
+    },
+    advance: (ms) => {
+      current += ms;
+    },
+  };
+}

@@ -1,6 +1,17 @@
 import type { EntryPatch } from '@/repositories/entries';
-import type { Entry } from '@/types/ledger';
+import type { Entry, EntryStatus } from '@/types/ledger';
 import type { BankSms, BankSmsStatus } from '@/types/payments';
+
+/** SPEC.md F3, architecture review bug 4: only a signal still in To review can be assigned. */
+export class SignalNotUnassignedError extends Error {
+  constructor(
+    readonly smsId: string,
+    readonly status: BankSmsStatus,
+  ) {
+    super(`Signal ${smsId} is ${status}, not waiting in To review`);
+    this.name = 'SignalNotUnassignedError';
+  }
+}
 
 export type BankSmsPatch = Partial<Pick<BankSms, 'status' | 'entryId' | 'pairedId' | 'upiRef' | 'payeeUpiId' | 'payeeName'>>;
 
@@ -17,11 +28,12 @@ export interface BankSmsRepository {
   insert(sms: BankSms, now: string): Promise<boolean>;
   /**
    * SPEC.md section 5, SMS matches: saves `sms` (status `matched`, `entryId` set) and applies
-   * `entryPatch` to that entry, in one transaction. Returns false, and writes nothing, when the SMS id
-   * exists. Throws, and writes nothing, when the entry is missing or `DuplicateUpiRefError` when the
-   * patch's `upiRef` is used by another entry.
+   * `entryPatch` to that entry, in one transaction, only while the entry's status is still
+   * `expected`. Returns false, and writes nothing, when the SMS id exists. Throws, and writes
+   * nothing, when the entry is missing, `EntryStatusChangedError` when its status is no longer
+   * `expected`, or `DuplicateUpiRefError` when the patch's `upiRef` is used by another entry.
    */
-  insertMatched(sms: BankSms, entryPatch: AttachPatch, now: string): Promise<boolean>;
+  insertMatched(sms: BankSms, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean>;
   /**
    * Duplicate rule: saves `sms`, the second signal of a payment, and links it with `sms.pairedId`
    * both ways. Applies `partnerPatch` to the partner and, when `sms.entryId` and `entryPatch` are
@@ -34,7 +46,8 @@ export interface BankSmsRepository {
    * SPEC.md F3, assign to wallet: inserts `entry` and sets the SMS to `assigned` with that entry id,
    * in one transaction. The signal paired with it (duplicate rule), when it has no entry yet, gets
    * the same entry id, so both signals of one payment point at its one entry. Throws, and writes
-   * nothing, when the SMS is missing or the insert fails.
+   * nothing, when the SMS is missing, `SignalNotUnassignedError` when it is not `unassigned`, or
+   * when the insert fails.
    */
   assign(smsId: string, entry: Entry, now: string): Promise<void>;
   update(id: string, patch: BankSmsPatch, now: string): Promise<void>;

@@ -1,6 +1,6 @@
-import type { Entry, EntryQuery, EntryTotal, Page } from '@/types/ledger';
+import type { Entry, EntryQuery, EntryStatus, EntryTotal, Page } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
+import { DuplicateUpiRefError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
 
 const isIn = (e: Entry) => e.kind === 'credit' || (e.kind === 'adjust' && e.amount > 0);
 const isOut = (e: Entry) => e.kind === 'debit' || e.kind === 'expire' || (e.kind === 'adjust' && e.amount < 0);
@@ -97,10 +97,24 @@ export class MemoryEntriesRepository implements EntriesRepository {
     return fresh.length;
   }
 
-  async update(id: string, patch: EntryPatch, _now: string): Promise<void> {
+  async update(id: string, patch: EntryFieldsPatch, _now: string): Promise<void> {
+    this.patch(id, patch);
+  }
+
+  async updateIf(id: string, expected: EntryStatus, patch: EntryPatch, _now: string): Promise<boolean> {
+    if (this.mustGet(id).status !== expected) return false;
+    this.patch(id, patch);
+    return true;
+  }
+
+  private mustGet(id: string): Entry {
     const row = this.rows.get(id);
     if (!row || this.deleted.has(id)) throw new Error(`Entry ${id} not found`);
-    const next = { ...row, ...patch };
+    return row;
+  }
+
+  private patch(id: string, patch: EntryPatch): void {
+    const next = { ...this.mustGet(id), ...patch };
     this.assertUnique(next);
     this.rows.set(id, next);
   }

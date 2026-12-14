@@ -1,9 +1,10 @@
 // SPEC.md section 2: monthly cycle. `runCycle` is pure; `CycleService` loads its state and saves the result.
 import { periodKeyOf, periodsBetween, periodStart } from '@/lib/period';
-import type { Entry, EntryTotal, Paise, PeriodKey, Wallet } from '@/types/ledger';
+import type { EntryTotal, Paise, PeriodKey, Wallet } from '@/types/ledger';
 
 import { balancesByWallet } from './balance';
 import type { Repositories, ServiceDeps } from './index';
+import { LedgerWrites } from './ledger-writes';
 
 export type CycleState = {
   /** The last period the cycle ran for, or null before the first run. */
@@ -101,11 +102,14 @@ export type CycleRunResult = {
  */
 export class CycleService {
   private running: Promise<CycleRunResult> | null = null;
+  private readonly writes: LedgerWrites;
 
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
-  ) {}
+  ) {
+    this.writes = new LedgerWrites(repos, deps);
+  }
 
   /** For app start and foreground. Does nothing until onboarding is done. */
   async run(): Promise<CycleRunResult> {
@@ -132,28 +136,9 @@ export class CycleService {
       this.repos.entries.totals(),
     ]);
     const result = runCycle({ lastCycleKey, wallets, totals }, now);
-    const rows = result.entries.map((draft) => this.toEntry(draft));
-    const inserted = rows.length > 0 ? await this.repos.entries.insertCycle(rows, now) : 0;
+    const inserted = await this.writes.addCycle(result.entries);
     if (result.cycleKey !== lastCycleKey) await this.deps.settings.set('lastCycleKey', result.cycleKey);
-    if (inserted > 0) this.deps.events.emit({ type: 'entries-changed', walletIds: [...new Set(rows.map((r) => r.walletId))] });
+    if (inserted > 0) this.deps.events.emit({ type: 'entries-changed', walletIds: [...new Set(result.entries.map((r) => r.walletId))] });
     return { periodKey: result.cycleKey, inserted };
-  }
-
-  private toEntry(draft: CycleDraft): Entry {
-    return {
-      ...draft,
-      id: this.deps.ids.next(),
-      status: 'confirmed',
-      resolvedAt: null,
-      source: 'cycle',
-      verification: null,
-      merchantUpiId: null,
-      merchantName: null,
-      merchantMcc: null,
-      upiRef: null,
-      smsId: null,
-      note: null,
-      overspend: false,
-    };
   }
 }

@@ -1,11 +1,11 @@
 // Shared case tables for every BankSmsRepository. memory.test.ts runs them now;
 // PR5's sqlite.test.ts must run the same tables so both versions behave alike.
 // SPEC.md section 3 (bank_sms), section 5 (outcomes), F3 (assign), section 12 (same SMS read twice).
-import { DuplicateUpiRefError, type EntriesRepository } from '@/repositories/entries';
+import { DuplicateUpiRefError, EntryStatusChangedError, type EntriesRepository } from '@/repositories/entries';
 import { entry } from '@/repositories/entries/contract';
 import type { BankSms } from '@/types/payments';
 
-import type { BankSmsRepository } from './index';
+import { SignalNotUnassignedError, type BankSmsRepository } from './index';
 
 const NOW = '2026-12-20T04:35:00.000Z';
 const REF = '612345678901';
@@ -84,7 +84,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
   describe(`${name}: insertMatched`, () => {
     it('saves the SMS as matched and confirms its entry', async () => {
       const repos = await seeded();
-      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId: 'pay' }), CONFIRM, NOW)).resolves.toBe(true);
+      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId: 'pay' }), CONFIRM, 'pending', NOW)).resolves.toBe(true);
       expect(await repos.sms.get('s1')).toEqual(sms('s1', { status: 'matched', entryId: 'pay' }));
       expect(await repos.entries.get('pay')).toEqual({ ...PENDING, ...CONFIRM });
     });
@@ -92,7 +92,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
     it('the same SMS read twice writes nothing', async () => {
       const repos = await seeded();
       await repos.sms.insert(sms('s1', { upiRef: null }), NOW);
-      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId: 'pay' }), CONFIRM, NOW)).resolves.toBe(false);
+      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId: 'pay' }), CONFIRM, 'pending', NOW)).resolves.toBe(false);
       expect(await repos.entries.get('pay')).toEqual(PENDING);
     });
 
@@ -102,9 +102,24 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
     ])('$case', async ({ entryId, error }) => {
       const repos = await seeded();
       await repos.entries.insert(entry('other', { upiRef: REF }), NOW);
-      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId }), CONFIRM, NOW)).rejects.toThrow(error as typeof Error);
+      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId }), CONFIRM, 'pending', NOW)).rejects.toThrow(error as typeof Error);
       expect(await repos.sms.get('s1')).toBeNull();
       expect(await repos.entries.get('pay')).toEqual(PENDING);
+    });
+  });
+
+  // Architecture review bug 1: a signal confirms a pending payment only while it is still pending.
+  describe(`${name}: insertMatched status guard`, () => {
+    it.each<{ case: string; expected: 'pending' | 'confirmed' }>([
+      { case: 'the payment was cancelled after the scan read it: refused, nothing written', expected: 'pending' },
+      { case: 'a late signal for a payment no longer confirmed: refused, nothing written', expected: 'confirmed' },
+    ])('$case', async ({ expected }) => {
+      const repos = await seeded();
+      await repos.entries.updateIf('pay', 'pending', { status: 'cancelled', resolvedAt: NOW }, NOW);
+      const cancelled = await repos.entries.get('pay');
+      await expect(repos.sms.insertMatched(sms('s1', { status: 'matched', entryId: 'pay' }), CONFIRM, expected, NOW)).rejects.toThrow(EntryStatusChangedError);
+      expect(await repos.sms.get('s1')).toBeNull();
+      expect(await repos.entries.get('pay')).toEqual(cancelled);
     });
   });
 
@@ -138,6 +153,29 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       await repos.sms.assign('s1', assigned, NOW);
       expect(await repos.sms.get('s1')).toEqual(sms('s1', { pairedId: 'n-1', status: 'assigned', entryId: 'manual' }));
       expect(await repos.sms.get('n-1')).toEqual(expected);
+    });
+
+    // Architecture review bug 4: the repository itself refuses a signal that is not in To review,
+    // so a second assign cannot insert a second entry and orphan the first.
+    it.each<{ case: string; saved: BankSms }>([
+      { case: 'an already assigned signal', saved: sms('s1', { status: 'assigned', entryId: 'first' }) },
+      { case: 'a signal matched to a payment', saved: sms('s1', { status: 'matched', entryId: 'pay' }) },
+      { case: 'an ignored signal', saved: sms('s1', { status: 'ignored' }) },
+    ])('$case is refused and inserts no entry', async ({ saved }) => {
+      const repos = await seeded();
+      await repos.sms.insert(saved, NOW);
+      await expect(repos.sms.assign('s1', assigned, NOW)).rejects.toThrow(SignalNotUnassignedError);
+      expect(await repos.sms.get('s1')).toEqual(saved);
+      expect(await repos.entries.get('manual')).toBeNull();
+    });
+
+    it('assigning the same signal twice keeps the first entry only', async () => {
+      const repos = await seeded();
+      await repos.sms.insert(sms('s1'), NOW);
+      await repos.sms.assign('s1', assigned, NOW);
+      await expect(repos.sms.assign('s1', { ...assigned, id: 'second', upiRef: null }, NOW)).rejects.toThrow(SignalNotUnassignedError);
+      expect(await repos.sms.get('s1')).toEqual(sms('s1', { status: 'assigned', entryId: 'manual' }));
+      expect(await repos.entries.get('second')).toBeNull();
     });
 
     it('missing SMS throws and inserts no entry', async () => {

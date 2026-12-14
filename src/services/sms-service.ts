@@ -1,6 +1,6 @@
 import { formatINR } from '@/lib/money';
 import { periodKeyOf } from '@/lib/period';
-import type { AttachPatch, BankSmsPatch } from '@/repositories/bank-sms';
+import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch } from '@/repositories/bank-sms';
 import { DuplicateUpiRefError, type EntryPatch } from '@/repositories/entries';
 import type { PermissionState } from '@/types/device';
 import { ENTRY_PAGE_SIZE, type Entry, type Wallet } from '@/types/ledger';
@@ -8,9 +8,9 @@ import type { BankSms, CardAccess, CardChoice, InboxSms, MerchantMemory } from '
 import type { SettingKey, UpiAppId } from '@/types/settings';
 import type { NotificationSample, NotificationSignal, SignalSource, UpiNotification } from '@/types/signals';
 
-import { isOverspend, walletBalance } from './balance';
 import { knownWallet } from './categories';
 import type { Repositories, ServiceDeps } from './index';
+import { LedgerWrites } from './ledger-writes';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, matchSmsToHolds, upgradableBy, type SmsDebit } from './sms-match';
 import { buildCardState, choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
 import { parseBankSms } from './sms-parse';
@@ -131,11 +131,13 @@ const shift = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOS
 export class SmsService {
   /** Scans run one at a time, so a foreground scan and a poll never confirm the same payment twice. */
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly writes: LedgerWrites;
 
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
   ) {
+    this.writes = new LedgerWrites(repos, deps);
     // Background refresh when Settings or onboarding change what the listener reads. Every scan
     // sends the config again and reports a failure, so one lost here is not lost for long.
     deps.settings.subscribe((key) => {
@@ -179,7 +181,14 @@ export class SmsService {
     const wallet = await this.repos.wallets.get(walletId);
     if (!wallet || wallet.archivedAt !== null) throw new WalletUnavailableError(walletId);
     const now = this.deps.clock.now();
-    const entry = await this.assignSaved(sms, wallet, now, true);
+    let entry: Entry;
+    try {
+      entry = await this.assignSaved(sms, wallet, now, true);
+    } catch (error) {
+      // A scan placed it between the read and the write.
+      if (error instanceof SignalNotUnassignedError) throw new SmsNotInReviewError(smsId);
+      throw error;
+    }
     this.deps.events.emit({ type: 'entries-changed', walletIds: [walletId] });
     this.deps.events.emit({ type: 'review-changed' });
     return entry;
@@ -406,8 +415,8 @@ export class SmsService {
 
     for (const hold of dueForAutoConfirm(pending, now)) {
       const patch: EntryPatch = { status: 'confirmed', verification: 'auto', resolvedAt: now };
-      await entries.update(hold.id, patch, now);
-      result.autoConfirmed.push({ ...hold, ...patch });
+      // Architecture review bug 1: a payment cancelled while the scan read signals stays cancelled.
+      if (await this.writes.updateIf(hold.id, 'pending', patch)) result.autoConfirmed.push({ ...hold, ...patch });
     }
 
     this.emit(result);
@@ -526,12 +535,15 @@ export class SmsService {
     }
   }
 
-  /** `assignSaved`, but a UPI reference already on an entry leaves the SMS in To review. */
+  /**
+   * `assignSaved`, but a UPI reference already on an entry leaves the SMS in To review, and a signal
+   * you assigned or ignored since the scan read it is left as you set it.
+   */
   private async tryAssign(sms: BankSms, wallet: Wallet, now: string, learn: boolean): Promise<Entry | null> {
     try {
       return await this.assignSaved(sms, wallet, now, learn);
     } catch (error) {
-      if (error instanceof DuplicateUpiRefError) return null;
+      if (error instanceof DuplicateUpiRefError || error instanceof SignalNotUnassignedError) return null;
       throw error;
     }
   }
@@ -542,16 +554,14 @@ export class SmsService {
    */
   private async assignSaved(sms: BankSms, wallet: Wallet, now: string, learn: boolean): Promise<Entry> {
     const periodKey = periodKeyOf(sms.receivedAt);
-    const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
+    const { overspend } = await this.writes.checkSpend(wallet, sms.amount, periodKey);
     // A signal from the other source for the same payment raises verification (duplicate rule).
     const pair = sms.pairedId ? await this.repos.bankSms.get(sms.pairedId) : null;
     const verification = strongerVerification(pair ? signalVerification(pair.source) : null, signalVerification(sms.source));
     const payeeUpiId = sms.payeeUpiId ?? pair?.payeeUpiId ?? null;
     const payeeName = sms.payeeName ?? pair?.payeeName ?? null;
-    const entry: Entry = {
-      id: this.deps.ids.next(),
+    const entry = await this.writes.assignSignal(sms.id, {
       walletId: wallet.id,
-      kind: 'debit',
       status: 'confirmed',
       amount: sms.amount,
       periodKey,
@@ -561,13 +571,10 @@ export class SmsService {
       verification,
       merchantUpiId: payeeUpiId,
       merchantName: payeeName,
-      merchantMcc: null,
       upiRef: sms.upiRef ?? pair?.upiRef ?? null,
       smsId: sms.id,
-      note: null,
-      overspend: isOverspend(wallet, available, sms.amount),
-    };
-    await this.repos.bankSms.assign(sms.id, entry, now);
+      overspend,
+    });
     if (learn) await this.learn(payeeUpiId, payeeName, wallet.id, now);
     return entry;
   }
@@ -650,8 +657,6 @@ export class SmsService {
     const entry = hold ?? late ?? manual;
     if (!entry) return this.placeOutside(row, now, pool, result, state.unclaimed);
 
-    // A bapp payment or an expense you added wins over a card choice for the same signal; the choice is used up.
-    this.take(pool, row);
     const patch: AttachPatch = hold
       ? { status: 'confirmed', verification, upiRef: signal.upiRef, smsId: signal.id, resolvedAt: now }
       : {
@@ -661,7 +666,18 @@ export class SmsService {
           smsId: entry.smsId ?? signal.id,
         };
     const saved: BankSms = { ...row, status: 'matched', entryId: entry.id };
-    if (!(await this.saveMatch(saved, patch, now))) {
+    const write = await this.writes.matchSignal(saved, patch, entry.status);
+    if (write === 'changed') {
+      // You changed it while the scan read signals. Cancelled or refunded, it is not this signal's
+      // payment any more. Marked as paid, the signal may still raise it (SPEC.md section 12).
+      forget(state, entry.id);
+      const current = await this.repos.entries.get(entry.id);
+      if (current?.status === 'confirmed') trackNear(state, current);
+      return this.handleSignal(signal, handled, state, now, result, pool);
+    }
+    // A bapp payment or an expense you added wins over a card choice for the same signal; the choice is used up.
+    this.take(pool, row);
+    if (write === 'seen') {
       result.duplicates += 1;
       return null;
     }
@@ -712,7 +728,7 @@ export class SmsService {
             smsId: entry.smsId ?? row.id,
           }
         : null;
-    if (!(await this.savePair(paired, partnerPatch, entryPatch, now))) {
+    if ((await this.writes.pairSignal(paired, partnerPatch, entryPatch)) === 'seen') {
       result.duplicates += 1;
       return null;
     }
@@ -736,25 +752,6 @@ export class SmsService {
       result.added.push(added);
     }
     return paired;
-  }
-
-  /** Rule 4 at write time: a UPI reference already on an entry means this signal was seen before. */
-  private async saveMatch(row: BankSms, patch: AttachPatch, now: string): Promise<boolean> {
-    try {
-      return await this.repos.bankSms.insertMatched(row, patch, now);
-    } catch (error) {
-      if (error instanceof DuplicateUpiRefError) return false;
-      throw error;
-    }
-  }
-
-  private async savePair(row: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null, now: string): Promise<boolean> {
-    try {
-      return await this.repos.bankSms.pair(row, partnerPatch, entryPatch, now);
-    } catch (error) {
-      if (error instanceof DuplicateUpiRefError) return false;
-      throw error;
-    }
   }
 
   /**
@@ -787,6 +784,13 @@ export class SmsService {
 }
 
 const byOccurred = (a: Entry, b: Entry) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Drops an entry whose status changed under the scan, so no signal in this scan matches it. */
+function forget(state: MatchState, entryId: string): void {
+  state.pending = state.pending.filter((e) => e.id !== entryId);
+  state.near = state.near.filter((e) => e.id !== entryId);
+  state.unclaimed = state.unclaimed.filter((e) => e.id !== entryId);
+}
 
 /** Puts the entry as it is now into `near`, oldest first, replacing its earlier copy. */
 function trackNear(state: MatchState, entry: Entry): void {

@@ -3,8 +3,8 @@
 import { dayEnd, dayKeyOf, dayStart, periodEnd, periodKeyOf, periodStart, previousPeriodKey } from '@/lib/period';
 import { ENTRY_PAGE_SIZE, type Entry, type EntryDirection, type Page, type Paise, type Wallet } from '@/types/ledger';
 
-import { isOverspend, walletBalance } from './balance';
 import type { Repositories, ServiceDeps } from './index';
+import { LedgerWrites } from './ledger-writes';
 import { strongerVerification } from './signal-dedup';
 
 export type LedgerErrorCode = 'invalid' | 'not-found' | 'not-allowed';
@@ -134,10 +134,14 @@ const toRow = (entry: Entry): EntryRow => ({ ...entry, signedAmount: signedAmoun
  * Every write emits `entries-changed` with the wallets it touched.
  */
 export class LedgerService {
+  private readonly writes: LedgerWrites;
+
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
-  ) {}
+  ) {
+    this.writes = new LedgerWrites(repos, deps);
+  }
 
   /** SPEC.md section 3: newest first, cancelled included, 50 a page. Pass `nextCursor` for the next page. */
   async listEntries(filter: EntryFilter, cursor: string | null = null): Promise<Page<EntryRow>> {
@@ -192,14 +196,11 @@ export class LedgerService {
     if (wallet.archivedAt !== null) throw new LedgerError('not-allowed', 'This wallet is archived.');
 
     const periodKey = periodKeyOf(now);
-    const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
-    const overspend = isOverspend(wallet, available, input.amount);
-    if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall: input.amount - Math.max(available, 0), overspendBy: input.amount - available };
+    const { available, overspend, shortfall } = await this.writes.checkSpend(wallet, input.amount, periodKey);
+    if (overspend && !input.payAnyway) return { status: 'not-enough', available, shortfall, overspendBy: shortfall };
 
-    const entry: Entry = {
-      id: this.deps.ids.next(),
+    const entry = await this.writes.addDebit({
       walletId: wallet.id,
-      kind: 'debit',
       status: 'confirmed',
       amount: input.amount,
       periodKey,
@@ -207,15 +208,9 @@ export class LedgerService {
       resolvedAt: now,
       source: 'manual',
       verification: 'manual',
-      merchantUpiId: null,
-      merchantName: null,
-      merchantMcc: null,
-      upiRef: null,
-      smsId: null,
       note,
       overspend,
-    };
-    await this.repos.entries.insert(entry, now);
+    });
     this.deps.events.emit({ type: 'entries-changed', walletIds: [wallet.id] });
     return { status: 'added', entry: toRow(entry) };
   }
@@ -223,9 +218,10 @@ export class LedgerService {
   /** SPEC.md section 5: payment failed in the UPI app. The money returns to the wallet. */
   async cancelPending(id: string): Promise<void> {
     const entry = await this.mustGetEntry(id);
-    if (!entryActions(entry).canCancel) throw new LedgerError('not-allowed', 'Only a pending payment can be cancelled.');
-    const now = this.deps.clock.now();
-    await this.repos.entries.update(id, { status: 'cancelled', resolvedAt: now }, now);
+    const notAllowed = new LedgerError('not-allowed', 'Only a pending payment can be cancelled.');
+    if (!entryActions(entry).canCancel) throw notAllowed;
+    // A scan may confirm it between the read and this write; then the cancel is refused.
+    if (!(await this.writes.updateIf(id, 'pending', { status: 'cancelled', resolvedAt: this.deps.clock.now() }))) throw notAllowed;
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }
 
@@ -236,38 +232,40 @@ export class LedgerService {
    */
   async markPaid(id: string): Promise<void> {
     const entry = await this.mustGetEntry(id);
-    if (!entryActions(entry).canMarkPaid) throw new LedgerError('not-allowed', 'Only a pending or cancelled payment can be marked as paid.');
-    const now = this.deps.clock.now();
+    const notAllowed = new LedgerError('not-allowed', 'Only a pending or cancelled payment can be marked as paid.');
+    if (!entryActions(entry).canMarkPaid) throw notAllowed;
     let overspend = entry.overspend;
     if (entry.status === 'cancelled') {
       const wallet = await this.repos.wallets.get(entry.walletId);
       if (!wallet) throw new LedgerError('not-found', WALLET_NOT_FOUND);
-      const { available } = walletBalance(await this.repos.entries.totals({ walletId: entry.walletId }), entry.walletId, entry.periodKey);
-      overspend = isOverspend(wallet, available, entry.amount);
+      overspend = (await this.writes.checkSpend(wallet, entry.amount, entry.periodKey)).overspend;
     }
     // Verification only rises: a bank SMS or UPI app notification stays the proof.
     const verification = strongerVerification(entry.verification, 'manual');
-    await this.repos.entries.update(id, { status: 'confirmed', verification, resolvedAt: now, overspend }, now);
+    const patch = { status: 'confirmed', verification, resolvedAt: this.deps.clock.now(), overspend } as const;
+    if (!(await this.writes.updateIf(id, entry.status, patch))) throw notAllowed;
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }
 
   /** SPEC.md F5: a refunded payment becomes cancelled, so it no longer counts. */
   async markRefunded(id: string): Promise<void> {
     const entry = await this.mustGetEntry(id);
-    if (!entryActions(entry).canRefund) throw new LedgerError('not-allowed', 'Only a paid expense can be marked as refunded.');
-    await this.repos.entries.update(id, { status: 'cancelled' }, this.deps.clock.now());
+    const notAllowed = new LedgerError('not-allowed', 'Only a paid expense can be marked as refunded.');
+    if (!entryActions(entry).canRefund) throw notAllowed;
+    if (!(await this.writes.updateIf(id, 'confirmed', { status: 'cancelled' }))) throw notAllowed;
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }
 
   /** SPEC.md F5: move a confirmed debit to another active wallet. Its period stays. */
   async moveToWallet(id: string, walletId: string): Promise<void> {
     const entry = await this.mustGetEntry(id);
-    if (!entryActions(entry).canMove) throw new LedgerError('not-allowed', 'Only a paid expense can be moved.');
+    const notAllowed = new LedgerError('not-allowed', 'Only a paid expense can be moved.');
+    if (!entryActions(entry).canMove) throw notAllowed;
     const target = await this.repos.wallets.get(walletId);
     if (!target) throw new LedgerError('not-found', WALLET_NOT_FOUND);
     if (target.archivedAt !== null) throw new LedgerError('not-allowed', 'That wallet is archived.');
     if (target.id === entry.walletId) throw new LedgerError('not-allowed', "It's already in that wallet.");
-    await this.repos.entries.update(id, { walletId }, this.deps.clock.now());
+    if (!(await this.writes.updateIf(id, 'confirmed', { walletId }))) throw notAllowed;
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId, walletId] });
   }
 
@@ -275,7 +273,7 @@ export class LedgerService {
   async deleteManual(id: string): Promise<void> {
     const entry = await this.mustGetEntry(id);
     if (!entryActions(entry).canDelete) throw new LedgerError('not-allowed', 'Only an expense you added by hand can be deleted.');
-    await this.repos.entries.softDelete(id, this.deps.clock.now());
+    await this.writes.remove(id);
     this.deps.events.emit({ type: 'entries-changed', walletIds: [entry.walletId] });
   }
 

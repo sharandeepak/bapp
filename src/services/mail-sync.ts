@@ -7,7 +7,7 @@
 // come later. Fetch state is kept in the `mailFetch` setting, on the device.
 import { MailRateLimitError } from '@/repositories/mail';
 import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
-import type { Mailbox, MailQuery } from '@/types/mail';
+import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
@@ -16,6 +16,7 @@ import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes
 import type { Repositories, ServiceDeps } from './index';
 import { mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import type { ScanResult, SmsService } from './sms-service';
+import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 
 /** Queued signals are read by every scan within a day; the scan skips ones it saved before. */
 export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
@@ -43,6 +44,11 @@ export class EmailSignalQueue {
   /** Signals queued at or after `from`. */
   since(from: string): ReadSignal[] {
     return this.items.filter((i) => i.queuedAt >= from).map((i) => ({ ...i.signal }));
+  }
+
+  /** Reset app: drops every queued signal. */
+  clear(): void {
+    this.items = [];
   }
 
   get size(): number {
@@ -134,6 +140,24 @@ export class MailSyncService {
   /** When `due()` has work next, or null. */
   nextDue(): string | null {
     return [...this.followUps, ...Object.values(this.waiting)].reduce<string | null>(earliest, null);
+  }
+
+  /** Reset app: waits for running fetches to end. Their results or errors stay with their callers. */
+  async settle(): Promise<void> {
+    while (this.running) await this.running.promise.catch(() => undefined);
+  }
+
+  /**
+   * Reset app: waits for running fetches to end, then forgets the queued signals no scan has read,
+   * the follow-ups and the waits. Fetch state is the `mailFetch` setting, which the reset writes back
+   * to its default.
+   */
+  async forget(): Promise<void> {
+    await this.settle();
+    this.queue.clear();
+    this.followUps = [];
+    this.waiting = {};
+    this.notifyDue();
   }
 
   /** Settings > Payment detection: each mailbox's last successful fetch, and why fetching is paused. */
@@ -241,6 +265,7 @@ export class MailSyncService {
 class MailboxFetch {
   private readonly previous: MailboxFetchState;
   private readonly signals: ReadSignal[] = [];
+  private readonly unreadable: UnreadableFound[] = [];
   private readonly read: Map<string, string>;
   private readonly receivedAfter: string;
 
@@ -284,7 +309,13 @@ class MailboxFetch {
         read: Object.fromEntries(this.read),
         backoff,
       };
+      // Units first: the daily fuse depends on them, whatever fails next.
       await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
+      // Counted with the ids read, so an alert read in a fetch that stopped partway is still counted once.
+      if (this.unreadable.length > 0) {
+        const { settings } = this.deps;
+        await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), this.unreadable));
+      }
     }
   }
 
@@ -309,8 +340,11 @@ class MailboxFetch {
       this.read.set(messageId, message.receivedAt);
       const bank = bankForSender(message.from, BANK_PROFILES);
       if (!bank) continue;
-      const parsed = parseBankEmail(bank, message);
-      if (parsed.kind === 'unreadable') this.result.unreadable[bank.id] = (this.result.unreadable[bank.id] ?? 0) + 1;
+      const parsed = safeParse(bank, message);
+      if (parsed.kind === 'unreadable') {
+        this.result.unreadable[bank.id] = (this.result.unreadable[bank.id] ?? 0) + 1;
+        this.unreadable.push({ bankId: bank.id, key: `${this.mailbox.id}/${message.id}`, sample: maskedSample(message) });
+      }
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
@@ -347,5 +381,17 @@ class MailboxFetch {
   private spent(units: number): void {
     this.result.units += units;
     this.state = recordUnits(this.state, this.mailbox.id, units, this.deps.clock.now());
+  }
+}
+
+/**
+ * SPEC.md section 5, bank email privacy: a bank parse function that throws is an unreadable alert.
+ * Its error is dropped, never rethrown or logged, because a parser's message can quote the email.
+ */
+function safeParse(bank: BankProfile, message: MailMessage): BankEmailParse {
+  try {
+    return parseBankEmail(bank, message);
+  } catch {
+    return { kind: 'unreadable' };
   }
 }

@@ -13,7 +13,8 @@ export type MailQuery = { senders: string[]; subjectWords: string[]; receivedAft
 
 /**
  * One email as plain text. `receivedAt` is when the provider received it, `sentAt` the sent-date
- * header (null when missing). Only the parser sees `subject` and `body`; neither is ever stored.
+ * header (null when missing). Only the parser sees `subject` and `body`; neither is ever stored,
+ * except as an unreadable alert's masked sample (`UnreadableSample`).
  */
 export type MailMessage = { id: string; from: string; subject: string; body: string; receivedAt: string; sentAt: string | null };
 
@@ -51,3 +52,19 @@ export type BankProfile = {
   subjectWords: readonly string[];
   parse?: (email: BankEmail) => BankEmailParse;
 };
+
+/**
+ * SPEC.md section 5, bank email privacy: the one part of an unreadable alert bapp keeps, for
+ * "Share sample". The sender is the bank's address only; subject and body have every digit masked.
+ */
+export type UnreadableSample = { from: string; subject: string; body: string };
+
+/**
+ * Unreadable alerts of one bank. `count` is every alert counted; `seen` holds the newest message keys
+ * (`<mailbox>/<message>`, no email text), so an email read again is not counted twice. `sample` is the
+ * newest one, masked.
+ */
+export type UnreadableBank = { count: number; seen: string[]; sample: UnreadableSample };
+
+/** Unreadable bank alerts per bank id. Device only (a setting), cleared by Reset app. */
+export type UnreadableEmails = Record<string, UnreadableBank>;

@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   upiNotifAnswers: {},
   notificationSamples: false,
   mailFetch: EMPTY_FETCH_STATE,
+  unreadableEmails: {},
 };
 
 type Listener = (key: SettingKey) => void;

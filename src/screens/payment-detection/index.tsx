@@ -1,8 +1,10 @@
 // Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
 // bapp's notification reader. Bank email: one Sources row per mailbox with when it was last fetched,
-// and a note at the top when fetching is paused. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
+// or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" while none is connected; and a
+// note at the top when fetching is paused. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -11,8 +13,9 @@ import { SecondaryPill, TextLink } from '@/components/button';
 import { ErrorState, LoadingState } from '@/components/states';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
+import { useHaptics } from '@/hooks/use-haptics';
 import { type AppRowView, usePaymentDetection } from '@/hooks/use-payment-detection';
-import { useMailStatus } from '@/hooks/use-mail-fetch';
+import { type MailboxStatusRow, useMailboxActions, useMailStatus } from '@/hooks/use-mail-fetch';
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
 import { useTrackedAccounts } from '@/hooks/use-tracked-accounts';
 import { useSmsSetting } from '@/hooks/use-settings';
@@ -94,16 +97,8 @@ export function PaymentDetection() {
                   )
                 }
               />
-              {mailboxes.map((m) => (
-                <Row
-                  key={m.id}
-                  icon={MailIcon}
-                  label={m.address}
-                  status={{ text: m.line, color: muted }}
-                  accessibilityLabel={`Bank email ${m.address}, ${m.line}`}
-                  testID={`detection-mailbox-${m.id}`}
-                />
-              ))}
+              <BankEmailRows mailboxes={mailboxes} canConnect={mail.state.status === 'ready' && mail.state.data.canConnect} connectHint={mail.state.status === 'ready' ? mail.state.data.connectHint : 'Read-only'} />
+              {mail.state.status === 'loading' ? <Row icon={MailIcon} label="Bank email" status={{ text: 'Checking…', color: muted }} testID="detection-mail-loading" /> : null}
               {mail.state.status === 'error' ? (
                 <Row
                   icon={MailIcon}
@@ -152,6 +147,124 @@ export function PaymentDetection() {
         onDismiss={check.dismiss}
         error={check.saveState.status === 'error' ? check.saveState.error.message : null}
       />
+    </View>
+  );
+}
+
+/**
+ * Bank email rows (SPEC.md section 5, connected mailboxes): each mailbox with its last fetch, or
+ * "Gmail disconnected" with Reconnect; Remove asks once before revoking access; "Connect Gmail" while
+ * none is connected, with the supported banks. A failed action shows its message under the rows.
+ */
+function BankEmailRows({ mailboxes, canConnect, connectHint }: { mailboxes: MailboxStatusRow[]; canConnect: boolean; connectHint: string }) {
+  const { colors } = useTheme();
+  const haptics = useHaptics();
+  const actions = useMailboxActions();
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const muted = colors.textMuted;
+  const running = actions.state.status === 'running';
+  const failure = actions.state.status === 'error' ? actions.state.error.message : null;
+
+  const act = (run: () => Promise<unknown>, haptic: () => unknown) => {
+    if (actions.isRunning()) return;
+    void haptic();
+    void run();
+  };
+  const askRemove = (id: string) => {
+    void haptics.impact('light');
+    setConfirming(id);
+  };
+  // Removing revokes Google access, like archiving a wallet: the heavy impact (SPEC.md section 9).
+  const remove = (id: string) => {
+    setConfirming(null);
+    act(() => actions.remove(id), () => haptics.impact('heavy'));
+  };
+
+  return (
+    <>
+      {mailboxes.map((m) => (
+        <MailboxRow
+          key={m.id}
+          mailbox={m}
+          confirming={confirming === m.id}
+          busy={running}
+          onReconnect={() => act(() => actions.reconnect(m.id), () => haptics.impact('light'))}
+          onRemove={() => askRemove(m.id)}
+          onCancel={() => setConfirming(null)}
+          onConfirmRemove={() => remove(m.id)}
+        />
+      ))}
+      {canConnect ? (
+        <Row
+          icon={MailIcon}
+          label={running ? 'Connecting…' : 'Connect Gmail'}
+          status={{ text: connectHint, color: muted }}
+          onPress={running ? undefined : () => act(() => actions.connect(), () => haptics.impact('light'))}
+          accessibilityLabel={`Connect Gmail. ${connectHint}`}
+          testID="detection-mail-connect"
+        />
+      ) : null}
+      {failure ? (
+        <AppText variant="label" style={[styles.empty, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID="detection-mail-action-error">
+          {failure}
+        </AppText>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * One mailbox: mail icon, address and its last fetch, with Reconnect and Remove under the text so
+ * two links never squeeze the address on a narrow phone. Remove swaps the text for "Remove <address>?"
+ * with Cancel and a destructive Remove, crossfading in.
+ */
+function MailboxRow({ mailbox, confirming, busy, onReconnect, onRemove, onCancel, onConfirmRemove }: {
+  mailbox: MailboxStatusRow;
+  confirming: boolean;
+  busy: boolean;
+  onReconnect: () => void;
+  onRemove: () => void;
+  onCancel: () => void;
+  onConfirmRemove: () => void;
+}) {
+  const { colors, size } = useTheme();
+  const fadeIn = useCrossfadeIn();
+  const id = `detection-mailbox-${mailbox.id}`;
+  const label = confirming ? `Remove ${mailbox.address}?` : mailbox.address;
+  const line = confirming ? 'bapp stops reading its bank emails. Entries already made stay.' : mailbox.line;
+  const lineColor = !confirming && mailbox.disconnected ? colors.warningInk : colors.textMuted;
+
+  return (
+    <View style={[styles.account, rowDivider(false, colors.hairline)]} testID={id}>
+      <View style={styles.accountHead}>
+        <IconCircle icon={MailIcon} />
+        <Animated.View
+          key={confirming ? 'confirm' : 'status'}
+          entering={fadeIn}
+          style={styles.labels}
+          accessible
+          accessibilityLabel={confirming ? `${label} ${line}` : `Bank email ${label}, ${line}`}
+          accessibilityLiveRegion={confirming ? 'polite' : 'none'}
+        >
+          <AppText variant="body" style={{ color: colors.text }}>{label}</AppText>
+          <AppText variant="label" style={{ color: lineColor }}>{line}</AppText>
+        </Animated.View>
+      </View>
+      <View style={[styles.links, { paddingLeft: size.iconButtonInRow + ROW_GAP - LINK_INSET }]}>
+        {confirming ? (
+          <>
+            <TextLink label="Cancel" onPress={onCancel} accessibilityLabel={`Keep ${mailbox.address}`} testID={`${id}-cancel`} />
+            <TextLink label="Remove" destructive disabled={busy} onPress={onConfirmRemove} accessibilityLabel={`Remove ${mailbox.address}`} testID={`${id}-confirm-remove`} />
+          </>
+        ) : (
+          <>
+            {mailbox.disconnected ? (
+              <TextLink label="Reconnect" disabled={busy} onPress={onReconnect} accessibilityLabel={`Reconnect ${mailbox.address}`} testID={`${id}-reconnect`} />
+            ) : null}
+            <TextLink label="Remove" disabled={busy} onPress={onRemove} accessibilityLabel={`Remove ${mailbox.address}`} testID={`${id}-remove`} />
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -338,6 +451,8 @@ function AppRow({ app, last, onOpen }: { app: AppRowView; last: boolean; onOpen:
 }
 
 const ROW_GAP = 12;
+/** A text link's own side padding: the links row starts this far left so its text lines up with the label. */
+const LINK_INSET = 8;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -347,4 +462,5 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   labels: { flex: 1, minWidth: 0 },
   empty: { paddingVertical: 12 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: -6 },
 });

@@ -10,9 +10,9 @@ const keyOf = (a: AccountKey) => `${a.bankId}:${a.last4}`;
  * on the phone; `requestPermission` answers with `onRequest` the first time Android would ask.
  */
 export class MemoryPhoneNotificationsRepository implements PhoneNotificationsRepository {
-  /** Questions on the phone now, by account key, in the order posted. */
+  /** Notifications on the phone now: questions by account key, disconnected mailboxes as `mailbox:<id>`. */
   readonly shown = new Map<string, NotificationText>();
-  /** Every question posted, as `bank:last4`, repeats included. */
+  /** Every notification posted, as `bank:last4` or `mailbox:<id>`, repeats included. */
   readonly posted: string[] = [];
   /** How many times Android's prompt was shown. */
   requests = 0;
@@ -42,6 +42,16 @@ export class MemoryPhoneNotificationsRepository implements PhoneNotificationsRep
 
   async dismissAccountQuestion(account: AccountKey): Promise<void> {
     this.shown.delete(keyOf(account));
+  }
+
+  async postMailboxDisconnected(mailboxId: string, text: NotificationText): Promise<void> {
+    if (this.state !== 'granted') throw new Error('Notifications are not allowed');
+    this.shown.set(`mailbox:${mailboxId}`, text);
+    this.posted.push(`mailbox:${mailboxId}`);
+  }
+
+  async dismissMailboxDisconnected(mailboxId: string): Promise<void> {
+    this.shown.delete(`mailbox:${mailboxId}`);
   }
 
   onAccountAnswer(listener: (answer: AccountAnswer) => void): () => void {

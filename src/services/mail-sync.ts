@@ -7,7 +7,7 @@
 // come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
 // the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month.
 import { periodKeyOf, periodStart } from '@/lib/period';
-import { MailRateLimitError } from '@/repositories/mail';
+import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from '@/repositories/mail';
 import type { AccountKey } from '@/types/accounts';
 import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
@@ -17,7 +17,7 @@ import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-par
 import { BANK_PROFILES } from './bank-profiles';
 import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, recordUnits } from './fetch-policy';
 import type { Repositories, ServiceDeps } from './index';
-import { mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
+import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import type { ScanResult, SmsService } from './sms-service';
 import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 
@@ -83,10 +83,23 @@ export type RefreshResult = {
   paused: string | null;
 };
 
+/** Connect Gmail while the limit is already reached. The screen hides Connect then, so this is a guard. */
+export class MailboxLimitError extends Error {
+  constructor() {
+    super(MAILBOX_LIMIT === 1 ? 'Gmail is already connected. Remove it first to connect another account.' : `You can connect up to ${MAILBOX_LIMIT} Gmail accounts.`);
+    this.name = 'MailboxLimitError';
+  }
+}
+
+/** SPEC.md section 5, connected mailboxes: the one phone notification when a mailbox loses consent. */
+export const disconnectedText = (address: string) => ({ title: 'Gmail disconnected', body: `Reconnect ${address} in bapp to keep counting bank email payments.` });
+
 const earliest = (a: string | null, b: string | null) => (a === null ? b : b === null || a <= b ? a : b);
 
 export class MailSyncService {
-  private running: { trigger: FetchTrigger; promise: Promise<MailFetchResult> } | null = null;
+  private running: { trigger: FetchTrigger; promise: Promise<MailFetchResult>; generation: number } | null = null;
+  /** Counts Connects and Reconnects. A fetch that started before the latest one listed stale mailboxes. */
+  private generation = 0;
   /** A pending payment's follow-up times still to run while bapp is open. */
   private followUps: string[] = [];
   /** Triggers that hit a mailbox's pace, and when to run them again. */
@@ -94,7 +107,7 @@ export class MailSyncService {
   private readonly dueListeners = new Set<() => void>();
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending'>,
@@ -163,10 +176,83 @@ export class MailSyncService {
     this.notifyDue();
   }
 
-  /** Settings > Payment detection: each mailbox's last successful fetch, and why fetching is paused. */
+  /**
+   * Settings > Payment detection and onboarding: each mailbox's last successful fetch or
+   * "Gmail disconnected", why fetching is paused, whether Connect Gmail shows, and the supported banks.
+   */
   async status(): Promise<MailStatusView> {
     const [mailboxes, state] = await Promise.all([this.repos.mail.listMailboxes(), this.deps.settings.get('mailFetch')]);
-    return mailStatusView(mailboxes, state, this.deps.clock.now());
+    return mailStatusView(mailboxes, state, this.deps.clock.now(), BANK_PROFILES);
+  }
+
+  /**
+   * Connect Gmail (SPEC.md section 5, connected mailboxes): Google's account picker and consent, in
+   * the foreground. Null when you close them. Refused before any screen once the limit is reached.
+   * Then the mailbox's first sync is due at once (`due()`), so its accounts are listed for "Pick
+   * the accounts to track". A first sync that fails leaves the mailbox connected; `due()` throws it.
+   */
+  async connect(): Promise<Mailbox | null> {
+    const { mail } = this.repos;
+    if ((await mail.listMailboxes()).filter((m) => m.state !== 'removed').length >= MAILBOX_LIMIT) throw new MailboxLimitError();
+    const mailbox = await cancelledAsNull(mail.connect());
+    if (mailbox) await this.connected(mailbox.id);
+    return mailbox;
+  }
+
+  /**
+   * "Gmail disconnected. Reconnect": consent again for that account. Null when you close the screen.
+   * Then a fetch is due at once, for what arrived while it was disconnected.
+   */
+  async reconnect(mailboxId: string): Promise<Mailbox | null> {
+    const mailbox = await cancelledAsNull(this.repos.mail.reconnect(mailboxId));
+    if (mailbox) await this.connected(mailbox.id);
+    return mailbox;
+  }
+
+  /**
+   * Remove (stories 7 and 8): revokes bapp's access and forgets the mailbox's fetch state, so
+   * connecting it again starts with a first sync. Entries made from it stay. If revoking fails,
+   * nothing changes. A fetch already running ends first: it finds the mailbox removed, and its own
+   * save of the fetch state can no longer bring the forgotten state back.
+   */
+  async remove(mailboxId: string): Promise<void> {
+    await this.repos.mail.disconnect(mailboxId);
+    await this.settle();
+    const state = await this.deps.settings.get('mailFetch');
+    if (state.mailboxes[mailboxId]) {
+      const { [mailboxId]: _removed, ...rest } = state.mailboxes;
+      await this.deps.settings.set('mailFetch', { ...state, mailboxes: rest });
+    }
+    await this.repos.phoneNotifications.dismissMailboxDisconnected(mailboxId);
+    this.deps.events.emit({ type: 'mailboxes-changed' });
+  }
+
+  private async connected(mailboxId: string): Promise<void> {
+    await this.repos.phoneNotifications.dismissMailboxDisconnected(mailboxId);
+    this.deps.events.emit({ type: 'mailboxes-changed' });
+    this.generation += 1;
+    // Spec: Connect and Reconnect fetch at once, as Refresh does (even right after a good fetch). It
+    // runs from the due timer (useMailFetchTriggers), so the consent screen's caller returns now
+    // and a failure reaches the error banner. Before onboarding ends, it runs when bapp opens Home.
+    this.wait('refresh', this.deps.clock.now());
+  }
+
+  /**
+   * Spec, mail sync step 2: a mailbox found without consent. Its state is saved as needs-reconnect
+   * by the mail repository, so the next fetch skips it quietly: one notification per loss. The
+   * notification permission is asked when Android has not asked yet; refused, nothing is posted and
+   * Payment detection still shows "Gmail disconnected".
+   */
+  private async lostConsent(mailbox: Mailbox, result: MailFetchResult): Promise<void> {
+    result.needsReconnect.push(mailbox.id);
+    // Removed while this fetch ran: not a lost consent.
+    const now = (await this.repos.mail.listMailboxes()).find((m) => m.id === mailbox.id);
+    if (now?.state !== 'needs-reconnect') return;
+    this.deps.events.emit({ type: 'mailboxes-changed' });
+    const phone = this.repos.phoneNotifications;
+    let permission = await phone.permission();
+    if (permission === 'undetermined') permission = await phone.requestPermission();
+    if (permission === 'granted') await phone.postMailboxDisconnected(mailbox.id, disconnectedText(mailbox.address));
   }
 
   /** Calls `listener` whenever `nextDue()` may have changed. Returns the unsubscribe function. */
@@ -182,14 +268,17 @@ export class MailSyncService {
    * the same trigger already running is joined; another trigger's runs after it. `askedAt` is when
    * the trigger fired: a fetch that reads everything records it as the last successful fetch, so
    * the time authorizing and searching take never pushes the merge gap past the next follow-up.
+   * A fetch that started before the latest Connect or Reconnect is not joined: it skipped that mailbox.
    */
   async fetch(trigger: FetchTrigger, askedAt: string = this.deps.clock.now()): Promise<MailFetchResult> {
-    while (this.running && this.running.trigger !== trigger) await this.running.promise.catch(() => undefined);
-    if (this.running) return this.running.promise;
+    while (this.running) {
+      if (this.running.trigger === trigger && this.running.generation === this.generation) return this.running.promise;
+      await this.running.promise.catch(() => undefined);
+    }
     const promise = this.fetchAll(trigger, askedAt).finally(() => {
       this.running = null;
     });
-    this.running = { trigger, promise };
+    this.running = { trigger, promise, generation: this.generation };
     return promise;
   }
 
@@ -247,12 +336,22 @@ export class MailSyncService {
         result.waitUntil = earliest(result.waitUntil, decision.until);
         continue;
       }
-      // Spec, mail sync step 2. Notifying once and the Reconnect row come with tickets 12 and 14.
-      if (mailbox.state === 'needs-reconnect' || (await mail.authorize(mailbox.id)) === 'needs-reconnect') {
+      // Spec, mail sync step 2: a disconnected mailbox waits for Reconnect; one that just lost consent notifies once.
+      if (mailbox.state === 'needs-reconnect') {
         result.needsReconnect.push(mailbox.id);
         continue;
       }
-      await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+      if ((await mail.authorize(mailbox.id)) === 'needs-reconnect') {
+        await this.lostConsent(mailbox, result);
+        continue;
+      }
+      try {
+        await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+      } catch (error) {
+        // Consent lost between authorize and a search or read: this mailbox stops, the next one goes on.
+        if (!(error instanceof MailboxNotConnectedError)) throw error;
+        await this.lostConsent(mailbox, result);
+      }
     }
     return result;
   }
@@ -411,6 +510,16 @@ class MailboxFetch {
   private spent(units: number): void {
     this.result.units += units;
     this.state = recordUnits(this.state, this.mailbox.id, units, this.deps.clock.now());
+  }
+}
+
+/** A foreground consent screen closed by you is not a failure: null. */
+async function cancelledAsNull<T>(call: Promise<T>): Promise<T | null> {
+  try {
+    return await call;
+  } catch (error) {
+    if (error instanceof MailConnectCancelledError) return null;
+    throw error;
   }
 }
 

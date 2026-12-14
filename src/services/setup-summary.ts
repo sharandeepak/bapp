@@ -9,7 +9,7 @@ import { UPI_APP_SHORT } from './upi-app-choice';
 
 export type SetupRow = {
   id: string;
-  kind: 'notifications' | 'app' | 'sms' | 'card';
+  kind: 'notifications' | 'app' | 'sms' | 'email' | 'card';
   /** Set on app rows, for the logo. */
   app?: UpiAppId;
   /** Set on app rows: the logo's letter mark ("Pe" for PhonePe). */
@@ -30,13 +30,15 @@ export type SetupInput = {
   sms: PermissionState;
   smsEnabled: boolean;
   overlay: PermissionState;
+  /** A Gmail mailbox is connected (.scratch/bank-email/spec.md, onboarding). */
+  gmail: boolean;
   now: string;
 };
 
 const ON: StatusPill = { text: 'On', tone: 'success' };
 const UNAVAILABLE: StatusPill = { text: ANDROID_ONLY, tone: 'muted' };
 
-function sourceRow(kind: 'notifications' | 'sms' | 'card', label: string, onDevice: boolean, on: boolean, offText: string, fix: OnboardingStep): SetupRow {
+function sourceRow(kind: 'notifications' | 'sms' | 'email' | 'card', label: string, onDevice: boolean, on: boolean, offText: string, fix: OnboardingStep): SetupRow {
   if (!onDevice) return { id: kind, kind, label, pill: UNAVAILABLE, fix: null };
   return on ? { id: kind, kind, label, pill: ON, fix: null } : { id: kind, kind, label, pill: { text: offText, tone: 'muted' }, fix };
 }
@@ -58,6 +60,7 @@ export function setupSummary(input: SetupInput): SetupRow[] {
     sourceRow('notifications', 'Notification access', onDevice, input.notificationAccess === 'granted', 'Off', 'notifications'),
     ...apps,
     sourceRow('sms', 'Bank SMS', onDevice, input.sms === 'granted' && input.smsEnabled, 'Not now', 'sms'),
+    sourceRow('email', 'Bank email', onDevice, input.gmail, 'Not now', 'gmail'),
     sourceRow('card', 'Wallet card', onDevice, input.overlay === 'granted', 'Not now', 'wallet-card'),
   ];
 }

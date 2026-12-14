@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.bapp'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.gmailauth"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Identity.getAuthorizationClient, AuthorizationRequest.Builder.setAccount, ClearTokenRequest.
+  // The version spike 06 proved on a phone (.scratch/bank-email/issues/06-spike-google-authorization.md).
+  implementation 'com.google.android.gms:play-services-auth:22.0.0'
+}

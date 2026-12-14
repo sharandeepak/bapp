@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import type { AppEvent } from '@/services/events';
 import type { MailStatusView } from '@/services/mail-status-view';
 
+import { useAction } from './use-action';
 import { toError, useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 
@@ -51,7 +53,36 @@ export function useMailFetchTriggers(): { error: Error | null; retry: () => void
   return { error, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** Settings > Payment detection, Bank email: each mailbox's last fetch and why fetching is paused. */
+const onMailboxesChange = (event: AppEvent) => event.type === 'mailboxes-changed';
+
+/**
+ * Settings > Payment detection and onboarding, Bank email: each mailbox's last fetch or
+ * "Gmail disconnected", why fetching is paused, whether Connect Gmail shows, and the supported banks.
+ */
 export function useMailStatus() {
-  return useServiceQuery<MailStatusView>('mail-status', (s) => s.mailSync.status(), { foreground: true, settingKeys: ['mailFetch'] });
+  return useServiceQuery<MailStatusView>('mail-status', (s) => s.mailSync.status(), { foreground: true, settingKeys: ['mailFetch'], events: onMailboxesChange });
+}
+
+/**
+ * Connect Gmail, Reconnect and Remove (SPEC.md section 5, connected mailboxes). Connect and
+ * Reconnect show Google's screens and resolve null when you close them. Each resolves undefined after
+ * a failure, kept in `state` for the screen; one runs at a time.
+ */
+export function useMailboxActions() {
+  const { mailSync } = useServices();
+  const action = useAction(async (kind: 'connect' | 'reconnect' | 'remove', mailboxId?: string) => {
+    if (kind === 'connect') return mailSync.connect();
+    if (mailboxId === undefined) return null;
+    if (kind === 'reconnect') return mailSync.reconnect(mailboxId);
+    await mailSync.remove(mailboxId);
+    return null;
+  });
+  return {
+    connect: () => action.run('connect'),
+    reconnect: (mailboxId: string) => action.run('reconnect', mailboxId),
+    remove: (mailboxId: string) => action.run('remove', mailboxId),
+    state: action.state,
+    reset: action.reset,
+    isRunning: action.isRunning,
+  };
 }

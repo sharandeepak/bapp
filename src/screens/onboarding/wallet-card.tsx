@@ -29,7 +29,7 @@ export function OnboardingWalletCard() {
     <OnboardingFrame
       step="wallet-card"
       title="Ask me which wallet"
-      subtitle="Step 4 of 4. Pay a new shop and a small card shows over your UPI app."
+      subtitle="Step 5 of 5. Pay a new shop and a small card shows over your UPI app."
       cta={nav.cta}
       onNext={next}
       footerNote={

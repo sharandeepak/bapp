@@ -11,6 +11,7 @@ const input = (over: Partial<SetupInput>): SetupInput => ({
   sms: 'granted',
   smsEnabled: true,
   overlay: 'granted',
+  gmail: true,
   now: NOW,
   ...over,
 });
@@ -29,17 +30,19 @@ describe('setupSummary', () => {
         ['GPay', 'On', null],
         ['PhonePe', 'Working', null],
         ['Bank SMS', 'On', null],
+        ['Bank email', 'On', null],
         ['Wallet card', 'On', null],
       ],
     },
     {
       case: 'every step skipped',
-      over: { notificationAccess: 'undetermined', sms: 'undetermined', smsEnabled: false, overlay: 'undetermined' },
+      over: { notificationAccess: 'undetermined', sms: 'undetermined', smsEnabled: false, overlay: 'undetermined', gmail: false },
       expected: [
         ['Notification access', 'Off', 'notifications'],
         ['GPay', 'Not checked', 'upi-notifications'],
         ['PhonePe', 'Not checked', 'upi-notifications'],
         ['Bank SMS', 'Not now', 'sms'],
+        ['Bank email', 'Not now', 'gmail'],
         ['Wallet card', 'Not now', 'wallet-card'],
       ],
     },
@@ -50,6 +53,7 @@ describe('setupSummary', () => {
         ['Notification access', 'On', null],
         ['GPay', 'Off', 'upi-notifications'],
         ['Bank SMS', 'On', null],
+        ['Bank email', 'On', null],
         ['Wallet card', 'On', null],
       ],
     },
@@ -59,6 +63,7 @@ describe('setupSummary', () => {
       expected: [
         ['Notification access', 'On', null],
         ['Bank SMS', 'Not now', 'sms'],
+        ['Bank email', 'On', null],
         ['Wallet card', 'On', null],
       ],
     },
@@ -68,6 +73,7 @@ describe('setupSummary', () => {
       expected: [
         ['Notification access', 'On', null],
         ['Bank SMS', 'Not now', 'sms'],
+        ['Bank email', 'On', null],
         ['Wallet card', 'On', null],
       ],
     },
@@ -77,6 +83,7 @@ describe('setupSummary', () => {
       expected: [
         ['Notification access', 'On', null],
         ['Bank SMS', 'On', null],
+        ['Bank email', 'On', null],
         ['Wallet card', 'On', null],
       ],
     },
@@ -87,7 +94,18 @@ describe('setupSummary', () => {
         ['Notification access', 'Android app only', null],
         ['GPay', 'Android app only', null],
         ['Bank SMS', 'Android app only', null],
+        ['Bank email', 'Android app only', null],
         ['Wallet card', 'Android app only', null],
+      ],
+    },
+    {
+      case: 'Connect Gmail skipped: Not now, Fix goes back to it (.scratch/bank-email/spec.md, onboarding)',
+      over: { apps: [], gmail: false },
+      expected: [
+        ['Notification access', 'On', null],
+        ['Bank SMS', 'On', null],
+        ['Bank email', 'Not now', 'gmail'],
+        ['Wallet card', 'On', null],
       ],
     },
   ])('$case', ({ over, expected }) => {
@@ -96,8 +114,8 @@ describe('setupSummary', () => {
 
   it('gives each row a unique id and marks app rows with their app', () => {
     const rows = setupSummary(input({}));
-    expect(rows.map((r) => r.id)).toEqual(['notifications', 'app:gpay', 'app:phonepe', 'sms', 'card']);
-    expect(rows.map((r) => r.app ?? null)).toEqual([null, 'gpay', 'phonepe', null, null]);
+    expect(rows.map((r) => r.id)).toEqual(['notifications', 'app:gpay', 'app:phonepe', 'sms', 'email', 'card']);
+    expect(rows.map((r) => r.app ?? null)).toEqual([null, 'gpay', 'phonepe', null, null, null]);
   });
 
   // design `onb-9`: app rows show the app's letter mark, as UPI apps does.

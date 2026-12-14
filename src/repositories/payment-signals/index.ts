@@ -43,18 +43,21 @@ export interface PaymentSignalsRepository {
    */
   insertMatched(sms: PaymentSignal, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean>;
   /**
-   * Duplicate rule: saves `sms`, the second signal of a payment, and links it with `sms.pairedId`
-   * both ways. The partner may already point at `sms` (a held debit placed again). Applies `partnerPatch` to the partner and, when `sms.entryId` and `entry` are set,
+   * Duplicate rule: saves `sms`, a later signal of a payment, linked to its partner by
+   * `sms.pairedId`. A partner with no link yet links back; a partner already paired keeps its link,
+   * so a payment's signals (up to one per source) stay linked through `paired_id` either way. The
+   * partner may already point at `sms` (a held debit placed again: its held row is replaced).
+   * Applies `partnerPatch` to the partner and, when `sms.entryId` and `entry` are set,
    * `entry.patch` to that entry. One transaction. Returns false, and writes nothing, when the id
-   * exists. Throws, and writes nothing, when the partner or entry is missing, the partner is
-   * already paired, `EntryStatusChangedError` when the entry's status is no longer
-   * `entry.expected`, or `DuplicateUpiRefError` when the patch's `upiRef` is used by another entry.
+   * exists. Throws, and writes nothing, when the partner or entry is missing, a signal linked to the
+   * partner is missing or has `sms`'s source, `EntryStatusChangedError` when the entry's status is no
+   * longer `entry.expected`, or `DuplicateUpiRefError` when the patch's `upiRef` is used by another entry.
    */
   pair(sms: PaymentSignal, partnerPatch: PaymentSignalPatch, entry: PairEntry | null, now: string): Promise<boolean>;
   /**
    * SPEC.md F3, assign to wallet: inserts `entry` and sets the SMS to `assigned` with that entry id,
-   * in one transaction. The signal paired with it (duplicate rule), when it has no entry yet, gets
-   * the same entry id, so both signals of one payment point at its one entry. Throws, and writes
+   * in one transaction. Every signal linked to it (duplicate rule), when it has no entry yet, gets
+   * the same entry id, so all signals of one payment point at its one entry. Throws, and writes
    * nothing, when the SMS is missing, `SignalNotUnassignedError` when it is not `unassigned`, or
    * when the insert fails.
    */
@@ -65,6 +68,11 @@ export interface PaymentSignalsRepository {
    * reference is in `upiRefs`, ordered by id. One lookup for a whole read.
    */
   listSeen(ids: string[], upiRefs: string[]): Promise<PaymentSignal[]>;
+  /**
+   * Duplicate rule with three sources: the signals in `ids` and every signal linked to them
+   * through `paired_id`, either way, ordered by id. One payment has at most one signal per source.
+   */
+  listLinked(ids: string[]): Promise<PaymentSignal[]>;
   /** Signals that arrived between `from` and `to` (inclusive), any status, oldest first, then id. */
   listReceivedBetween(from: string, to: string): Promise<PaymentSignal[]>;
   /** Newest `receivedAt` first, then `id`. */

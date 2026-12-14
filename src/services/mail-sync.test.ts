@@ -188,6 +188,56 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
       setup: { steps: [{ ms: MIN, sms: [hdfcSms('s1', 30_000, 'swiggy@icici')] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'swiggy@icici', name: 'SWIGGY' })] }] },
       expected: { entries: [e('food', 'sms', 'sms')], signals: { s1: 'assigned', [ID]: 'matched' } },
     },
+    // Ticket 11: up to three signals for one payment, each source pairing one to one with each other source.
+    {
+      case: 'GPay notification and SMS confirm the payment, then the bank email joins them: one entry, verification stays sms',
+      setup: { entries: [payment('pay')], steps: [{ ms: MIN, notifications: [gpay('n-gpay-1', 20_000)], sms: [hdfcSms('s1', 40_000)] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [e('food', 'qr', 'sms')], signals: { 'n-gpay-1': 'matched', s1: 'matched', [ID]: 'matched' } },
+    },
+    {
+      case: 'bank email confirms the payment, then the GPay notification and SMS join it: verification stays email',
+      setup: { entries: [payment('pay')], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 4 * MIN, notifications: [gpay('n-gpay-1', 70_000)], sms: [hdfcSms('s1', 80_000)] }] },
+      expected: { entries: [e('food', 'qr', 'email')], signals: { [ID]: 'matched', 'n-gpay-1': 'matched', s1: 'matched' } },
+    },
+    {
+      case: 'the bank email fetched 2 hours late joins the notification and SMS by signal time: still one entry',
+      setup: { entries: [payment('pay')], steps: [{ ms: MIN, notifications: [gpay('n-gpay-1', 20_000)], sms: [hdfcSms('s1', 40_000)] }, { ms: 120 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [e('food', 'qr', 'sms')], signals: { 'n-gpay-1': 'matched', s1: 'matched', [ID]: 'matched' } },
+    },
+    {
+      case: 'outside payment, unknown payee: notification, SMS and email make one To review row',
+      setup: { steps: [{ ms: MIN, notifications: [gpay('n-gpay-1', 20_000)], sms: [hdfcSms('s1', 40_000)] }, { ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }] },
+      expected: { entries: [], signals: { 'n-gpay-1': 'unassigned', s1: 'matched', [ID]: 'matched' } },
+    },
+    {
+      // Ticket 11 review: the notification is outside the email's 10-minute window and the email has no
+      // reference, so only its link to the SMS loads it.
+      case: 'notification and SMS 9 minutes apart in To review, then an email with no reference 9 minutes after the SMS: it joins them, one To review row',
+      setup: {
+        steps: [
+          { ms: 12 * MIN, notifications: [gpay('n-gpay-1', 0)], sms: [hdfcSms('s1', 9 * MIN)] },
+          { ms: 20 * MIN, emails: [hdfcEmail('m1', 18 * MIN, { sentence: 'Rs.200.00 has been debited from account 4321 to VPA sharmatea@ybl SHARMA TEA STALL on 14-12-26.' })] },
+        ],
+      },
+      expected: { entries: [], signals: { 'n-gpay-1': 'unassigned', s1: 'matched', [ID]: 'matched' } },
+    },
+    {
+      case: 'SBI-style email with no reference, 4 minutes after the SMS: pairs by amount and time, one entry',
+      setup: {
+        steps: [
+          { ms: MIN, sms: [hdfcSms('s1', 30_000, 'swiggy@icici')] },
+          { ms: 6 * MIN, emails: [hdfcEmail('m1', 4 * MIN + 30_000, { sentence: 'Rs.200.00 has been debited from account 4321 to VPA swiggy@icici SWIGGY on 14-12-26.' })] },
+        ],
+      },
+      expected: { entries: [e('food', 'sms', 'sms')], signals: { s1: 'assigned', [ID]: 'matched' } },
+    },
+    {
+      case: 'two ₹200 payments a minute apart, emails only: two entries',
+      setup: {
+        steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'swiggy@icici', name: 'SWIGGY' }), hdfcEmail('m2', 2 * MIN, { vpa: 'swiggy@icici', name: 'SWIGGY', ref: '634812345679' })] }],
+      },
+      expected: { entries: [e('food', 'email', 'email', { upiRef: '634812345679' }), e('food', 'email', 'email')], signals: { [ID]: 'assigned', 'e-mb1-m2': 'assigned' } },
+    },
     {
       case: 'an email from a sender that is not a supported bank is never read',
       setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { from: 'friend@example.com', vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] },

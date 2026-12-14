@@ -93,6 +93,30 @@ describe('SignalAssigner.assign', () => {
       entry: { verification: 'sms', source: 'sms', upiRef: REF, smsId: 's1' },
       learned: false, memory: [], names: [],
     },
+    // Ticket 11: three signals for one payment. The first bank signal to arrive sets verification;
+    // a missing reference or payee comes from any linked signal.
+    {
+      case: 'three signals: a notification takes sms from the earlier SMS and the reference and UPI ID from the email',
+      saved: [
+        notif('n-1', { payeeUpiId: null, upiRef: null, pairedId: 's1' }),
+        signal('s1', { status: 'matched', payeeUpiId: null, upiRef: null, pairedId: 'n-1' }),
+        email('e-mb1-m1', { status: 'matched', receivedAt: '2026-12-20T04:31:30.000Z', pairedId: 's1' }),
+      ],
+      assign: 'n-1', learn: false,
+      entry: { verification: 'sms', source: 'notification', merchantUpiId: 'tea@okaxis', upiRef: REF, smsId: 'n-1' },
+      learned: false, memory: [], names: [],
+    },
+    {
+      case: 'three signals: a notification takes email from the earlier email',
+      saved: [
+        notif('n-1', { payeeUpiId: null, upiRef: null, pairedId: 's1' }),
+        signal('s1', { status: 'matched', receivedAt: '2026-12-20T04:31:30.000Z', pairedId: 'n-1' }),
+        email('e-mb1-m1', { status: 'matched', pairedId: 'n-1' }),
+      ],
+      assign: 'n-1', learn: false,
+      entry: { verification: 'email', source: 'notification', merchantUpiId: 'tea@okaxis', upiRef: REF },
+      learned: false, memory: [], names: [],
+    },
   ])('$case', async ({ saved, assign, learn, memoryFails, entry, learned, memory, names }) => {
     const repos = memoryRepositories();
     const deps = { clock: fixedClock(NOW), ids: sequentialIds() };

@@ -164,6 +164,31 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
       expect(await repos.sms.get('n-1')).toEqual(expected);
     });
 
+    // Ticket 11: up to three signals per payment. Every signal linked to the assigned one, either
+    // way, gets the entry when it has none.
+    it.each<{ case: string; linked: PaymentSignal[] }>([
+      {
+        case: 'a third signal linked to the partner gets the entry id',
+        linked: [
+          sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1' }),
+          sms('e-1', { source: 'email', upiRef: null, status: 'matched', pairedId: 'n-1' }),
+        ],
+      },
+      {
+        case: 'a third signal linked to the assigned one gets the entry id',
+        linked: [
+          sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1' }),
+          sms('e-1', { source: 'email', upiRef: null, status: 'matched', pairedId: 's1' }),
+        ],
+      },
+    ])('$case', async ({ linked }) => {
+      const repos = await seeded();
+      await repos.sms.insert(sms('s1', { pairedId: 'n-1' }), NOW);
+      for (const row of linked) await repos.sms.insert(row, NOW);
+      await repos.sms.assign('s1', assigned, NOW);
+      for (const row of linked) expect(await repos.sms.get(row.id)).toEqual({ ...row, entryId: 'manual' });
+    });
+
     // Architecture review bug 4: the repository itself refuses a signal that is not in To review,
     // so a second assign cannot insert a second entry and orphan the first.
     it.each<{ case: string; saved: PaymentSignal }>([
@@ -259,6 +284,21 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
       expect(await repos.entries.get('added')).toEqual(expected.entry);
     });
 
+    // Ticket 11: a payment can have up to three signals. A third links to one of the pair, which keeps its own link.
+    it.each<{ case: string; second: PaymentSignal; partnerPatch: object }>([
+      { case: 'an email links to the notification of a notification and SMS pair', second: sms('e-1', { source: 'email', status: 'matched', entryId: 'added', pairedId: 'n-1' }), partnerPatch: {} },
+      { case: 'an email links to the SMS of the pair and fills its payee name', second: sms('e-1', { source: 'email', status: 'matched', entryId: 'added', pairedId: 's1' }), partnerPatch: { payeeName: 'SHARMA TEA STALL' } },
+    ])('$case', async ({ second, partnerPatch }) => {
+      const repos = await seeded();
+      await repos.entries.insert(ADDED, NOW);
+      const pair = [notif({ status: 'assigned', entryId: 'added', pairedId: 's1' }), sms('s1', { status: 'matched', entryId: 'added', pairedId: 'n-1', upiRef: null })];
+      for (const row of pair) await repos.sms.insert(row, NOW);
+      await expect(repos.sms.pair(second, partnerPatch, { patch: ATTACH, expected: 'confirmed' }, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('e-1')).toEqual(second);
+      for (const row of pair) expect(await repos.sms.get(row.id)).toEqual(row.id === second.pairedId ? { ...row, ...partnerPatch } : row);
+      expect(await repos.entries.get('added')).toEqual({ ...ADDED, ...ATTACH });
+    });
+
     it('the same signal read twice writes nothing', async () => {
       const repos = await seeded();
       await repos.sms.insert(notif(), NOW);
@@ -269,7 +309,21 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
 
     it.each<{ case: string; setup: PaymentSignal[]; second: PaymentSignal; entryPatch: PairEntry | null; error: unknown }>([
       { case: 'missing partner throws', setup: [], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
-      { case: 'partner already paired throws', setup: [notif({ pairedId: 's0' })], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
+      { case: 'partner linked to a missing signal throws', setup: [notif({ pairedId: 's0' })], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
+      {
+        case: 'partner already paired with a signal from the same source throws',
+        setup: [notif({ pairedId: 's0' }), sms('s0', { status: 'matched', pairedId: 'n-1', upiRef: null })],
+        second: sms('s1', { status: 'matched', pairedId: 'n-1' }),
+        entryPatch: null,
+        error: Error,
+      },
+      {
+        case: 'a signal from the same source linked to the partner the other way throws',
+        setup: [notif({ pairedId: 's0' }), sms('s0', { status: 'matched', pairedId: 'n-1', upiRef: null }), sms('e-0', { source: 'email', status: 'matched', pairedId: 'n-1', upiRef: null })],
+        second: sms('e-1', { source: 'email', status: 'matched', pairedId: 's0' }),
+        entryPatch: null,
+        error: Error,
+      },
       { case: 'missing entry throws', setup: [notif()], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: { patch: ATTACH, expected: 'confirmed' }, error: EntryNotFoundError },
       {
         case: 'UPI reference used by another entry throws',
@@ -291,7 +345,7 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
       await repos.entries.insert(entry('other', { upiRef: REF }), NOW);
       for (const row of setup) await repos.sms.insert(row, NOW);
       await expect(repos.sms.pair(second, { upiRef: REF }, entryPatch, NOW)).rejects.toThrow(error as typeof Error);
-      expect(await repos.sms.get('s1')).toBeNull();
+      expect(await repos.sms.get(second.id)).toBeNull();
       for (const row of setup) expect(await repos.sms.get(row.id)).toEqual(row);
       expect(await repos.entries.get('pay')).toEqual(PENDING);
     });
@@ -347,6 +401,34 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
     });
   });
 
+  // Ticket 11: the signals of one payment, linked through `paired_id` either way.
+  describe(`${name}: listLinked`, () => {
+    const rows = [
+      sms('a', { upiRef: null }),
+      sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1' }),
+      sms('s1', { upiRef: null, status: 'matched', pairedId: 'n-1' }),
+      sms('e-1', { source: 'email', upiRef: null, status: 'matched', pairedId: 's1' }),
+      sms('n-2', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's2' }),
+      sms('s2', { upiRef: null, status: 'matched', pairedId: 'n-2' }),
+      sms('n-9', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's9' }),
+    ];
+    it.each<{ case: string; ids: string[]; expected: string[] }>([
+      { case: 'no ids: nothing', ids: [], expected: [] },
+      { case: 'an unknown id: nothing', ids: ['nope'], expected: [] },
+      { case: 'a lone signal: itself', ids: ['a'], expected: ['a'] },
+      { case: 'a pair from either side', ids: ['s2'], expected: ['n-2', 's2'] },
+      { case: 'three signals from the one linked the other way', ids: ['n-1'], expected: ['e-1', 'n-1', 's1'] },
+      { case: 'three signals from the third', ids: ['e-1'], expected: ['e-1', 'n-1', 's1'] },
+      { case: 'two payments at once, ordered by id', ids: ['a', 'n-2', 's1'], expected: ['a', 'e-1', 'n-1', 'n-2', 's1', 's2'] },
+      { case: 'a signal linked to one not saved: the signals that exist', ids: ['n-9'], expected: ['n-9'] },
+      { case: 'the same payment asked by every member: each signal once', ids: ['s1', 'e-1', 'n-1', 's1'], expected: ['e-1', 'n-1', 's1'] },
+    ])('$case', async ({ ids, expected }) => {
+      const repos = await seeded();
+      for (const row of rows) await repos.sms.insert(row, NOW);
+      expect((await repos.sms.listLinked(ids)).map((s) => s.id)).toEqual(expected);
+    });
+  });
+
   // SPEC.md section 5, new account found: Track places a held debit. The scan plans it again, and
   // the first write for it replaces the held row. A row in any other status is never replaced.
   describe(`${name}: a held row is replaced`, () => {
@@ -388,9 +470,23 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
       expect(await repos.entries.get('added')).toEqual({ ...ADDED, ...ATTACH });
     });
 
-    it('pair still refuses a partner paired with another signal', async () => {
+    // Ticket 11: one signal per source in a payment, a placed-again held row included.
+    it('pair over a held row joins a payment that has a notification and an email', async () => {
+      const repos = await seeded();
+      await repos.entries.insert(ADDED, NOW);
+      await repos.sms.insert(notif({ status: 'assigned', entryId: 'added', pairedId: 'e-1' }), NOW);
+      await repos.sms.insert(sms('e-1', { source: 'email', status: 'matched', entryId: 'added', pairedId: 'n-1' }), NOW);
+      await repos.sms.insert(held({ pairedId: 'n-1' }), NOW);
+      const second = sms('s1', { ...ACCOUNT, status: 'matched', entryId: 'added', pairedId: 'n-1' });
+      await expect(repos.sms.pair(second, {}, null, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('s1')).toEqual(second);
+      expect(await repos.sms.get('n-1')).toEqual(notif({ status: 'assigned', entryId: 'added', pairedId: 'e-1' }));
+    });
+
+    it('pair over a held row still refuses a payment that already has an SMS', async () => {
       const repos = await seeded();
       await repos.sms.insert(notif({ pairedId: 's0' }), NOW);
+      await repos.sms.insert(sms('s0', { status: 'matched', pairedId: 'n-1', upiRef: null }), NOW);
       await repos.sms.insert(held(), NOW);
       await expect(repos.sms.pair(sms('s1', { ...ACCOUNT, status: 'matched', pairedId: 'n-1' }), {}, null, NOW)).rejects.toThrow();
       expect(await repos.sms.get('s1')).toEqual(held());

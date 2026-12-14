@@ -116,9 +116,12 @@ export class SmsService {
       const [nearby, confirmed] = windows
         ? await Promise.all([paymentSignals.listReceivedBetween(windows.saved.from, windows.saved.to), debitsBetween(entries, windows.confirmed)])
         : [[], []];
-      const saved = [...new Map([...seen, ...nearby].map((s) => [s.id, s])).values()];
-      // The planner reads an entry only through an unpaired partner (duplicate rule); a paired signal pairs no more.
-      const entryIds = windows ? [...new Set(saved.flatMap((s) => (s.pairedId === null ? (s.entryId ?? []) : [])))] : [];
+      // Ticket 11: with each payment's linked signals, so the planner sees which sources a payment already has.
+      const near = [...seen, ...nearby];
+      const linkedSignals = windows && near.length > 0 ? await paymentSignals.listLinked(near.map((s) => s.id)) : [];
+      const saved = [...new Map([...near, ...linkedSignals].map((s) => [s.id, s])).values()];
+      // The planner reads an entry through the partner a read signal pairs with (duplicate rule).
+      const entryIds = windows ? [...new Set(saved.flatMap((s) => s.entryId ?? []))] : [];
       const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
       input = { now, signals: read, saved, entries: linked, pending, confirmed, choices, waiting, wallets: active, memory, names, accounts, picked };
     }

@@ -2,7 +2,7 @@ import { DuplicateUpiRefError, type EntriesRepository } from '@/repositories/ent
 import { SignalNotUnassignedError } from '@/repositories/payment-signals';
 import type { AccountKey } from '@/types/accounts';
 import { ENTRY_PAGE_SIZE, type Entry } from '@/types/ledger';
-import type { PaymentSignal } from '@/types/payments';
+import type { CardState, PaymentSignal } from '@/types/payments';
 import type { ReadSignal, SignalSource } from '@/types/signals';
 
 import type { Repositories, ServiceDeps } from './index';
@@ -278,7 +278,15 @@ export class SmsService {
   }
 
   private async publish(): Promise<void> {
-    const [smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals] = await Promise.all([
+    await this.repos.walletCard.publishState(await this.cardState());
+  }
+
+  /**
+   * The state the card reads, built from the current settings, wallets, memory, pending payments
+   * and tracked accounts. Mail sync decides a bank email's card by it (card rules 1 to 6).
+   */
+  async cardState(): Promise<CardState> {
+    const [smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, accounts, picked] = await Promise.all([
       this.deps.settings.get('smsEnabled'),
       this.deps.settings.get('notificationsEnabled'),
       this.deps.settings.get('askNewMerchants'),
@@ -289,11 +297,11 @@ export class SmsService {
       this.repos.merchants.listNames(),
       this.repos.entries.listPending(),
       this.repos.entries.totals(),
+      this.repos.trackedAccounts.list(),
+      this.deps.settings.get('trackedAccountsPicked'),
     ]);
     const now = this.deps.clock.now();
-    await this.repos.walletCard.publishState(
-      buildCardState({ smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, now }),
-    );
+    return buildCardState({ smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, accounts, picked, now });
   }
 
   private emit(result: ScanResult): void {

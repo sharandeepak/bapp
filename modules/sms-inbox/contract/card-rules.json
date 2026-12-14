@@ -1,5 +1,5 @@
 {
-  "about": "The wallet card contract (.scratch/bank-email/issues/04). The TypeScript rules (src/services) and their Kotlin copies (modules/sms-inbox/android) run these same rows: src/services/card-contract.test.ts in Jest, CardContractTest.kt on the JVM. Times are ISO 8601 UTC, amounts in paise. Add a row here before changing a rule on either side.",
+  "about": "The wallet card contract (.scratch/bank-email/issues/04 and 16). The TypeScript rules (src/services) and their Kotlin copies (modules/sms-inbox/android) run these same rows: src/services/card-contract.test.ts in Jest, CardContractTest.kt on the JVM. Times are ISO 8601 UTC, amounts in paise. A cardDecision row's state is the sample state with the row's keys replaced. Add a row here before changing a rule on either side.",
   "state": {
     "enabled": true,
     "notificationsEnabled": true,
@@ -64,7 +64,57 @@
         "paytm": "Paytm",
         "cred": "CRED",
         "bhim": "BHIM"
-      }
+      },
+      "freshMs": 600000
+    },
+    "accounts": {
+      "picked": true,
+      "list": [
+        {
+          "bankId": "hdfc",
+          "last4": "4321",
+          "state": "tracked"
+        },
+        {
+          "bankId": "hdfc",
+          "last4": "9876",
+          "state": "ignored"
+        },
+        {
+          "bankId": "sbi",
+          "last4": "1111",
+          "state": "undecided"
+        }
+      ]
+    },
+    "smsBanks": {
+      "SBIUPI": "sbi",
+      "SBIINB": "sbi",
+      "SBIPSG": "sbi",
+      "CBSSBI": "sbi",
+      "ATMSBI": "sbi",
+      "BOBTXN": "bob",
+      "BOBSMS": "bob",
+      "BOBCRD": "bob",
+      "HDFCBK": "hdfc",
+      "HDFCBN": "hdfc",
+      "UNIONB": "union",
+      "UBOI": "union",
+      "PNBSMS": "pnb",
+      "PUNBNK": "pnb",
+      "CANBNK": "canara",
+      "KOTAKB": "kotak",
+      "KOTAK": "kotak",
+      "AXISBK": "axis",
+      "AXISB": "axis",
+      "INDBNK": "indian",
+      "ICICIB": "icici",
+      "ICICIT": "icici",
+      "BOIIND": "boi",
+      "IDFCFB": "idfc",
+      "INDUSB": "indusind",
+      "YESBNK": "yes",
+      "FEDBNK": "federal"
     }
   },
   "smsParse": [
@@ -1289,6 +1339,968 @@
       "payeeName": "Swiggy",
       "payeeUpiId": null,
       "expected": null
+    }
+  ],
+  "cardDecision": [
+    {
+      "case": "SMS, fresh, tracked account: opens",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "SMS with Read bank SMS off: no card",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "enabled": false
+      },
+      "recent": [],
+      "expected": "source-off"
+    },
+    {
+      "case": "SMS from an ignored account: no card (rule 6)",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "9876"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "SMS from an undecided account: no card, held for the question",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "sbi",
+        "accountLast4": "1111"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "SMS from an account never seen: no card, held",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "5555"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "SMS naming a tracked account number at another bank: no card, held",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "sbi",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "SMS from an unknown bank header: opens (no bank, counts)",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": "5555"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "SMS naming no account, exactly one tracked account at that bank: opens",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "SMS naming no account, no tracked account at that bank: no card, To review",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "icici",
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "SMS naming no account, two tracked accounts at that bank: no card, To review",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "accounts": {
+          "picked": true,
+          "list": [
+            {
+              "bankId": "hdfc",
+              "last4": "4321",
+              "state": "tracked"
+            },
+            {
+              "bankId": "hdfc",
+              "last4": "5555",
+              "state": "tracked"
+            }
+          ]
+        }
+      },
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "before the first pick every account counts, an ignored one too: opens",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "9876"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "accounts": {
+          "picked": false,
+          "list": [
+            {
+              "bankId": "hdfc",
+              "last4": "9876",
+              "state": "ignored"
+            }
+          ]
+        }
+      },
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "SMS 5 minutes after a pending bapp payment started: no card (rule 4)",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "pending"
+    },
+    {
+      "case": "notification, fresh: opens",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "notification with Read payment notifications off: no card",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "notificationsEnabled": false
+      },
+      "recent": [],
+      "expected": "source-off"
+    },
+    {
+      "case": "notification with only Read bank SMS off: opens (each source its own setting)",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "enabled": false
+      },
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "notification for a payment its SMS carded a minute ago: no second card",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:09:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "notification near a pending bapp payment: no card",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "pending"
+    },
+    {
+      "case": "email 3 minutes old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email exactly 10 minutes old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:00:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email 10 minutes and 1 ms old: stale, no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T05:59:59.999Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
+      "case": "email 2 hours old: stale, no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T04:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
+      "case": "email 1 minute ahead of the phone clock: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:11:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email exactly 10 minutes ahead of the phone clock: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:20:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email 11 minutes ahead of the phone clock: stale, no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:21:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
+      "case": "email with both SMS and notification settings off: opens (a connected mailbox is its gate)",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "enabled": false,
+        "notificationsEnabled": false
+      },
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email near a pending bapp payment: no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "pending"
+    },
+    {
+      "case": "email from an ignored account: no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "9876"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "email from an account never seen: no card, held",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "5555"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "account"
+    },
+    {
+      "case": "stale and from an ignored account: stale is named first",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T04:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "9876"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
+      "case": "email for a payment its SMS carded: no second card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:02:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:02:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "email fetched 7 minutes after the SMS carded the payment, same signal time: no second card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:03:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:03:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "email for a payment its SMS carded and its notification already joined: no third card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:02:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:02:00.000Z",
+          "pairedWith": [
+            "notification"
+          ]
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "SMS for a payment its notification carded and its email already joined: no second card",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-notification",
+          "source": "notification",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:09:00.000Z",
+          "pairedWith": [
+            "email"
+          ]
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "email, no reference, for an SMS already joined by another email: opens (a second payment)",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": null,
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": null,
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:06:00.000Z",
+          "pairedWith": [
+            "email"
+          ]
+        }
+      ],
+      "expected": "open"
+    },
+    {
+      "case": "email with another reference than the carded SMS: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000002",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:06:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "open"
+    },
+    {
+      "case": "the same email asked twice: no second card",
+      "signal": {
+        "id": "e-mb1-m1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "e-mb1-m1",
+          "source": "email",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T06:07:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "a card from 11 minutes ago is forgotten: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": null,
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:07:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": null,
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T05:59:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "open"
+    }
+  ],
+  "smsAccount": [
+    {
+      "case": "HDFC \"Sent\" format, A/C *1234",
+      "sender": "AX-HDFCBK",
+      "body": "Sent Rs.200.00\nFrom HDFC Bank A/C *1234\nTo SHARMA TEA STALL\nOn 20/12/26\nRef 612345678901",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "HDFC older format, a/c **5678",
+      "sender": "VM-HDFCBK",
+      "body": "Rs.200.00 debited from a/c **5678 on 20-12-26 to VPA tea@okaxis(UPI Ref No 612345678901).",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": "5678"
+      }
+    },
+    {
+      "case": "SBI, A/C X1234",
+      "sender": "BZ-SBIUPI",
+      "body": "Dear UPI user A/C X1234 debited by 200.0 on date 20Dec26 trf to SHARMA TEA Refno 612345678903.",
+      "expected": {
+        "bankId": "sbi",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "Axis, A/c no. XX1234",
+      "sender": "AX-AXISBK",
+      "body": "INR 499.00 debited\nA/c no. XX1234\n20-12-26, 10:00:01\nUPI/P2M/612345678904/SHARMA TEA STALL",
+      "expected": {
+        "bankId": "axis",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "Kotak, AC X1234",
+      "sender": "AD-KOTAKB",
+      "body": "Sent Rs.2,000.00 from Kotak Bank AC X1234 to tea@okaxis on 20-12-26.UPI Ref 612345678905.",
+      "expected": {
+        "bankId": "kotak",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "Federal, A/c XX9876",
+      "sender": "AX-FEDBNK",
+      "body": "Rs 99.5 Dr from A/c XX9876 for UPI/P2A/612345678907/RAVI KUMAR",
+      "expected": {
+        "bankId": "federal",
+        "accountLast4": "9876"
+      }
+    },
+    {
+      "case": "ICICI with the -S suffix shows three digits: no account",
+      "sender": "JD-ICICIT-S",
+      "body": "ICICI Bank Acct XX123 debited for Rs 1,250.50 on 20-Dec-26; SHARMA TEA credited. UPI:612345678902.",
+      "expected": {
+        "bankId": "icici",
+        "accountLast4": null
+      }
+    },
+    {
+      "case": "ICICI with four digits",
+      "sender": "JD-ICICIB",
+      "body": "ICICI Bank Acct XX4321 debited for Rs 120.00 on 20-Dec-26; TEA credited. UPI:612345678902.",
+      "expected": {
+        "bankId": "icici",
+        "accountLast4": "4321"
+      }
+    },
+    {
+      "case": "a long masked number keeps its last four",
+      "sender": "AX-HDFCBK",
+      "body": "Rs.200.00 debited from A/c XXXXXXXX004321 via UPI. Ref 612345678901",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      }
+    },
+    {
+      "case": "\"account ending 1234\"",
+      "sender": "AX-HDFCBK",
+      "body": "Rs.200.00 debited from your account ending 1234 via UPI. Ref 612345678901",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "no account in the text",
+      "sender": "AX-HDFCBK",
+      "body": "You paid ₹75 to Sharma Tea via UPI. Ref 612345678906",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": null
+      }
+    },
+    {
+      "case": "a 12-digit reference is not an account",
+      "sender": "AX-HDFCBK",
+      "body": "Rs.75 debited via UPI Ref 612345678906 to tea@okaxis",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": null
+      }
+    },
+    {
+      "case": "lower-case header with surrounding spaces",
+      "sender": " vm-hdfcbk ",
+      "body": "Rs.200.00 debited from a/c **1234 via UPI.",
+      "expected": {
+        "bankId": "hdfc",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "an unknown bank header: account kept, no bank",
+      "sender": "AX-ZZBANK",
+      "body": "Rs.200.00 debited from a/c **1234 via UPI.",
+      "expected": {
+        "bankId": null,
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "a personal number: no bank",
+      "sender": "+919876543210",
+      "body": "Rs.200.00 debited from a/c **1234 via UPI.",
+      "expected": {
+        "bankId": null,
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "a header with a suffix and an unknown middle part",
+      "sender": "JD-AXISBK-T",
+      "body": "INR 499.00 debited A/c no. XX1234 UPI/P2M/612345678904",
+      "expected": {
+        "bankId": "axis",
+        "accountLast4": "1234"
+      }
+    },
+    {
+      "case": "a header with no dash: no bank",
+      "sender": "HDFCBK",
+      "body": "Rs.200.00 debited from a/c **1234 via UPI.",
+      "expected": {
+        "bankId": null,
+        "accountLast4": "1234"
+      }
+    }
+  ],
+  "cardHeader": [
+    {
+      "case": "seen this moment, no label (Bank SMS): Bank SMS · just now",
+      "sourceLabel": null,
+      "signalAt": "2026-12-20T06:10:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank SMS · just now"
+    },
+    {
+      "case": "an empty label reads as none (Bank SMS): Bank SMS · just now",
+      "sourceLabel": "",
+      "signalAt": "2026-12-20T06:10:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank SMS · just now"
+    },
+    {
+      "case": "59 seconds, GPay: GPay · just now",
+      "sourceLabel": "GPay",
+      "signalAt": "2026-12-20T06:09:01.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "GPay · just now"
+    },
+    {
+      "case": "exactly 1 minute, Bank email: Bank email · 1 min ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T06:09:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 1 min ago"
+    },
+    {
+      "case": "3 minutes 20 seconds, Bank email: Bank email · 3 min ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T06:06:40.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 3 min ago"
+    },
+    {
+      "case": "exactly 10 minutes, Bank email: Bank email · 10 min ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T06:00:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 10 min ago"
+    },
+    {
+      "case": "signal time 30 seconds ahead of the phone clock, Bank email: Bank email · just now",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T06:10:30.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · just now"
     }
   ]
 }

@@ -71,6 +71,10 @@ describe('shouldOpenCard', () => {
     { case: 'same signal id delivered twice', signals: [sig('n', 'notification', 0), sig('n', 'notification', 5_000)], expected: [true, false] },
     { case: 'same source, same amount, 1 min apart, no ref', signals: [sig('n1', 'notification', 0), sig('n2', 'notification', MIN)], expected: [true, true] },
     { case: 'a third signal after a pair is a new payment', signals: [sig('n', 'notification', 0), sig('s1', 'sms', MIN), sig('s2', 'sms', 2 * MIN)], expected: [true, false, true] },
+    // Ticket 16: a payment has up to three signals, one per source (ticket 11).
+    { case: 'SMS, then notification, then bank email for one payment: one card', signals: [sig('s', 'sms', 0, { upiRef: REF_A }), sig('n', 'notification', 30_000), sig('e', 'email', 3 * MIN, { upiRef: REF_A })], expected: [true, false, false] },
+    { case: 'bank email, then SMS, then notification, all with the reference: one card', signals: [sig('e', 'email', 0, { upiRef: REF_A }), sig('s', 'sms', MIN, { upiRef: REF_A }), sig('n', 'notification', 2 * MIN, { upiRef: REF_A })], expected: [true, false, false] },
+    { case: 'SMS and its email, then a second email of the same amount 1 min later: a new payment', signals: [sig('s', 'sms', 0), sig('e1', 'email', MIN), sig('e2', 'email', 2 * MIN)], expected: [true, false, true] },
   ])('$case', ({ signals, expected }) => {
     let recent: CardedSignal[] = [];
     const opened = signals.map((s) => {
@@ -82,19 +86,35 @@ describe('shouldOpenCard', () => {
   });
 });
 
-// The list the native side keeps: signals carded in the last 10 minutes, with a paired flag.
+// The list the native side keeps: signals carded in the last 10 minutes, with the sources that joined each.
 describe('recordCardDecision', () => {
-  const carded = (s: CardSignal, paired = false): CardedSignal => ({ ...s, paired });
+  const carded = (s: CardSignal, pairedWith: CardSignal['source'][] = []): CardedSignal => ({ ...s, pairedWith });
   it.each<{ case: string; signal: CardSignal; recent: CardedSignal[]; now: number; opened: boolean; expected: CardedSignal[] }>([
-    { case: 'an opened card is added unpaired', signal: sig('n', 'notification', 0), recent: [], now: 0, opened: true, expected: [carded(sig('n', 'notification', 0))] },
+    { case: 'an opened card is added with no source joined', signal: sig('n', 'notification', 0), recent: [], now: 0, opened: true, expected: [carded(sig('n', 'notification', 0))] },
     { case: 'no card, no partner: nothing added', signal: sig('n', 'notification', 0), recent: [], now: 0, opened: false, expected: [] },
     {
-      case: 'a partner is marked paired',
+      case: 'a partner records the source that joined it',
       signal: sig('s', 'sms', MIN),
       recent: [carded(sig('n', 'notification', 0))],
       now: MIN,
       opened: false,
-      expected: [carded(sig('n', 'notification', 0), true)],
+      expected: [carded(sig('n', 'notification', 0), ['sms'])],
+    },
+    {
+      case: 'a third source joins the same partner',
+      signal: sig('e', 'email', 2 * MIN),
+      recent: [carded(sig('n', 'notification', 0), ['sms'])],
+      now: 2 * MIN,
+      opened: false,
+      expected: [carded(sig('n', 'notification', 0), ['sms', 'email'])],
+    },
+    {
+      case: 'a source that already joined skips that partner: a new payment',
+      signal: sig('s2', 'sms', 2 * MIN),
+      recent: [carded(sig('n', 'notification', 0), ['sms'])],
+      now: 2 * MIN,
+      opened: true,
+      expected: [carded(sig('n', 'notification', 0), ['sms']), carded(sig('s2', 'sms', 2 * MIN))],
     },
     {
       case: 'entries older than 10 min are dropped, exactly 10 min is kept',

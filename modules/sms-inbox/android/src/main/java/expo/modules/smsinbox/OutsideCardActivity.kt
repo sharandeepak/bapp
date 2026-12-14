@@ -79,9 +79,10 @@ class OutsideCardActivity : Activity() {
     /** Optional: the payee name alone, for name memory when there is no payee UPI ID. */
     const val EXTRA_PAYEE_NAME = "payeeName"
     const val EXTRA_PAYEE_LABEL = "payeeLabel"
+    /** The signal time in epoch ms: the header's age ("3 min ago") and the time of the choice. */
     const val EXTRA_RECEIVED_AT = "receivedAtMs"
     const val EXTRA_KNOWN_WALLET = "knownWalletId"
-    /** Optional: where the payment was seen, such as "HDFC SMS" or "GPay". Defaults to "Bank SMS". */
+    /** Optional: where the payment was seen, such as "GPay" or "Bank email". Defaults to "Bank SMS". */
     const val EXTRA_SOURCE_LABEL = "sourceLabel"
 
     private const val ENTER_MS = 360L
@@ -397,8 +398,9 @@ class OutsideCardActivity : Activity() {
       minimumHeight = dp(44)
     }
     names.addView(text(p.text, 15f, medium = true).apply { text = payeeLabel() ?: "UPI payment"; oneLine() })
-    val source = intent.getStringExtra(EXTRA_SOURCE_LABEL)?.takeIf { it.isNotBlank() } ?: "Bank SMS"
-    names.addView(text(p.muted, 13f).apply { text = "$source · just now"; oneLine() })
+    val seenAt = intent.getLongExtra(EXTRA_RECEIVED_AT, System.currentTimeMillis())
+    val header = OutsideCard.header(intent.getStringExtra(EXTRA_SOURCE_LABEL), seenAt, System.currentTimeMillis())
+    names.addView(text(p.muted, 13f).apply { text = header; oneLine() })
     row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
 
     topBlock = LinearLayout(this).apply {

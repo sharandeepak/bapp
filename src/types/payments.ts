@@ -1,4 +1,5 @@
 // Payment and SMS types from SPEC.md sections 3, 5 and 6.
+import type { AccountKey, TrackedAccountState } from './accounts';
 import type { Paise, WalletColorKey } from './ledger';
 import type { ThemePreference, UpiAppId } from './settings';
 import type { SignalSource } from './signals';
@@ -142,6 +143,13 @@ export type CardState = {
   brands: { word: string; walletId: string | null }[];
   /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
   holds: { amount: Paise; startedAt: string }[];
+  /**
+   * Rule 6, tracked accounts: a debit opens a card only when its account counts. `picked` false
+   * (before the first pick) counts every account.
+   */
+  accounts: { picked: boolean; list: (AccountKey & { state: TrackedAccountState })[] };
+  /** Bank SMS header ("HDFCBK") to bank id, so the card finds the bank of an SMS as the app does. */
+  smsBanks: Record<string, string>;
   /** The rule numbers the card applies, so Kotlin keeps no copy of them. */
   rules: CardRules;
 };
@@ -161,6 +169,8 @@ export type CardRules = {
   brandPrefixMin: number;
   /** UPI app id to the name the card shows ("GPay"). */
   appNames: Record<UpiAppId, string>;
+  /** Rule 5: a signal opens the card only when its signal time is within this of now (inclusive). */
+  freshMs: number;
 };
 
 /**
@@ -176,8 +186,11 @@ export type CardRequest = {
   payeeName: string | null;
   /** The signal time (glossary). */
   signalAt: string;
-  /** Where the card says the payment was seen ("GPay"). Null keeps the card's "Bank SMS". */
+  /** Where the card says the payment was seen ("Bank email"). Null keeps the card's "Bank SMS". */
   sourceLabel: string | null;
+  /** The bank and account the signal names, for rule 6 (tracked accounts). Null when it names none. */
+  bankId: string | null;
+  accountLast4: string | null;
 };
 
 /** Whether the card can show: SMS receive permission, then "Display over other apps". */

@@ -48,7 +48,18 @@ class CardContractTest {
     assertEquals(mapOf("sharma tea stall" to "food"), state.nameMemory)
     assertEquals(listOf("instamart" to null, "swiggy" to "food"), state.brands)
     assertEquals(listOf(20000L to isoToMs("2026-12-20T04:00:00.000Z")), state.holds)
-    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM")), state.rules)
+    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L), state.rules)
+    assertEquals(
+      CardAccounts(true, listOf(CardAccount("hdfc", "4321", "tracked"), CardAccount("hdfc", "9876", "ignored"), CardAccount("sbi", "1111", "undecided"))),
+      state.accounts,
+    )
+    assertEquals("hdfc", state.smsBanks["HDFCBK"])
+  }
+
+  @Test
+  fun stateWithoutFreshnessOpensNoCard() {
+    val old = JSONObject(contract.getJSONObject("state").toString()).apply { getJSONObject("rules").remove("freshMs") }
+    assertEquals(null, CardStateJson.parse(old.toString()))
   }
 
   @Test
@@ -108,6 +119,45 @@ class CardContractTest {
       }
       val found = OutsideCard.brandWallet(brands, state.rules.brandPrefixMin, text(row, "payeeName"), text(row, "payeeUpiId"))
       assertEquals(row.getString("case"), text(row, "expected"), found)
+    }
+  }
+
+  @Test
+  fun cardDecision() {
+    for (row in rows("cardDecision")) {
+      val merged = JSONObject(contract.getJSONObject("state").toString())
+      row.optJSONObject("state")?.let { over -> over.keys().forEach { key -> merged.put(key, over.get(key)) } }
+      val rowState = CardStateJson.parse(merged.toString())!!
+      val s = row.getJSONObject("signal")
+      val signal = CardSignal(s.getString("id"), s.getString("source"), s.getLong("amount"), text(s, "upiRef"), text(s, "payeeUpiId"), isoToMs(s.getString("at")))
+      val account = SignalAccount(text(s, "bankId"), text(s, "accountLast4"))
+      val recent = row.getJSONArray("recent").let { array ->
+        (0 until array.length()).map { i ->
+          val c = array.getJSONObject(i)
+          val joined = c.getJSONArray("pairedWith")
+          CardedSignal(
+            CardSignal(c.getString("id"), c.getString("source"), c.getLong("amount"), text(c, "upiRef"), text(c, "payeeUpiId"), isoToMs(c.getString("at"))),
+            (0 until joined.length()).map { joined.getString(it) }.toSet(),
+          )
+        }
+      }
+      assertEquals(row.getString("case"), row.getString("expected"), CardDecision.decide(signal, account, rowState, recent, isoToMs(row.getString("now"))))
+    }
+  }
+
+  @Test
+  fun smsAccount() {
+    for (row in rows("smsAccount")) {
+      val expected = row.getJSONObject("expected").let { SignalAccount(text(it, "bankId"), text(it, "accountLast4")) }
+      assertEquals(row.getString("case"), expected, SmsAccountParser.parse(row.getString("sender"), row.getString("body"), state.smsBanks))
+    }
+  }
+
+  @Test
+  fun cardHeader() {
+    for (row in rows("cardHeader")) {
+      val found = OutsideCard.header(text(row, "sourceLabel"), isoToMs(row.getString("signalAt")), isoToMs(row.getString("now")))
+      assertEquals(row.getString("case"), row.getString("expected"), found)
     }
   }
 }

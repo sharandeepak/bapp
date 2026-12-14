@@ -362,6 +362,7 @@ A signal that is the same payment as one already handled joins that entry: it fi
 | SMS, then notification 30 seconds later | One entry from the SMS. The notification changes nothing else. |
 | Both arrive while bapp is closed, 20 seconds apart | Card shows once. The second signal joins the entry at the next scan. |
 | Card shown for the notification, you pick Food, SMS 6 minutes later | No second card. One Food entry, verification `sms`. |
+| Card shown for the SMS, its notification joined, then its bank email | No second card: the card remembers which sources joined each payment it opened for, for 10 minutes. |
 | Two ₹20 notifications 1 minute apart, then two ₹20 SMS | Two entries. Each SMS pairs with one notification. |
 | Two ₹20 payments, notification for the first only, SMS for both | Two entries. |
 | References differ | Two payments. |
@@ -476,10 +477,12 @@ The card shows when all of these hold:
 2. bapp is not on screen. When it is, the normal scan handles the SMS.
 3. The SMS passes the parsing rules above (bank sender, UPI debit, amount).
 4. No bapp payment is pending that started between 30 minutes before and 1 minute after the SMS. That SMS goes to the normal matcher, so a payment is never counted twice.
-5. The signal time is within 10 minutes of now (D18). A stale debit never opens a card: it goes to merchant memory, then brand, then To review. A fetch that finds several stale debits opens no cards.
-6. The account is tracked, or every account still counts because you have not picked yet.
+5. The signal time is within 10 minutes of now (D18), either way: a time up to 10 minutes ahead of the phone clock still counts. A stale debit never opens a card: it goes to merchant memory, then brand, then To review. A fetch that finds several stale debits opens no cards. A bank SMS and a UPI notification take the time they reach the phone, so a live one is always fresh.
+6. The account is tracked, or every account still counts because you have not picked yet. A debit that names no account counts when exactly one account at its bank is tracked. The card reads the bank of an SMS from its sender header and the account from its text, as the scan does, with the tracked accounts the app last published (after every scan and after the pick).
 
-A bank email opens the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6. The header reads "Bank email · 3 min ago".
+A bank email opens the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6, in the foreground or background. Each fresh debit asks once, oldest first; the same alert in both mailboxes asks once. While bapp is on screen the card stays shut but remembers the payment, so its SMS opens no card later. The header reads "Bank email · 3 min ago".
+
+Rules 1 and 4 to 6 and the duplicate rule are one rule in TypeScript (`cardDecision`, `src/services/outside-card.ts`) and Kotlin (`CardDecision.kt`); `modules/sms-inbox/contract/card-rules.json` runs the same rows on both. The numbers and the tracked accounts reach the card in its published state, so Kotlin keeps no copy of them. A card state published before this rule existed opens no card until bapp runs again.
 
 The wallet comes from, in order: merchant memory (by payee UPI ID, or by normalised payee name when the signal has no UPI ID, as in the scan), then the payee's brand (below) to the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
 
@@ -492,7 +495,7 @@ The wallet comes from, in order: merchant memory (by payee UPI ID, or by normali
 
 The card (design "Wallet card", `OutsideCardActivity`):
 
-- Header: the payee's initials, name and "Bank SMS · just now". Top right, while picking: the picked wallet's dot, "<wallet> left" and the amount left, in the danger colour when this payment would overspend it.
+- Header: the payee's initials, name, where the payment was seen and how long ago: "Bank SMS · just now", "GPay · just now", "Bank email · 3 min ago" ("just now" under a minute). Top right, while picking: the picked wallet's dot, "<wallet> left" and the amount left, in the danger colour when this payment would overspend it.
 - The amount and a "Paid outside bapp" chip.
 - The pick: at most 4 tiles in a 2x2 grid. The suggested wallet, the 2 most used other wallets (most debits this period, then sort order), and Other last. With 4 wallets or fewer, every wallet has a tile. Each tile shows emoji, name, amount left and a 6 dp bar of the share left. A wallet this payment would take below zero shows its amount in the danger colour. "Other" has no limit, so its tile shows the amount spent and is never over. The picked tile has a 2 dp ink ring and a check.
 - "All wallets (N)" (only with more than 4 wallets) opens a scrolling list inside the card, at the grid's height, so the buttons do not move. A search field shows with more than 8 wallets. Picking a row returns to the grid, and that wallet takes the third tile.

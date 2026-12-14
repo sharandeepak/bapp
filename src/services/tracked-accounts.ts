@@ -16,7 +16,7 @@ import { parseBankSms, parseSmsAccount } from './sms-parse';
  * tracked, is dropped when ignored, and is held when undecided or never seen. A signal with no
  * account counts when exactly one account at its bank is tracked, else it goes to To review.
  */
-export function accountVerdict(signal: Pick<SignalOrigin, 'bankId' | 'accountLast4'>, accounts: readonly TrackedAccount[], picked: boolean): AccountVerdict {
+export function accountVerdict(signal: Pick<SignalOrigin, 'bankId' | 'accountLast4'>, accounts: readonly (AccountKey & Pick<TrackedAccount, 'state'>)[], picked: boolean): AccountVerdict {
   const { bankId, accountLast4 } = signal;
   if (bankId === null || !picked) return 'count';
   if (accountLast4 === null) {
@@ -128,7 +128,7 @@ export class TrackedAccountsService {
   constructor(
     private readonly repos: Pick<Repositories, 'trackedAccounts' | 'smsInbox' | 'phoneNotifications'>,
     private readonly deps: ServiceDeps,
-    private readonly scan: Pick<SmsService, 'settleHeld'>,
+    private readonly scan: Pick<SmsService, 'settleHeld' | 'publishCardState'>,
   ) {}
 
   /** Every account, with whether you have picked yet. */
@@ -172,6 +172,8 @@ export class TrackedAccountsService {
       now,
     );
     await this.deps.settings.set('trackedAccountsPicked', true);
+    // Card rule 6: the card stops opening for the accounts you did not tick.
+    await this.scan.publishCardState();
     this.deps.events.emit({ type: 'accounts-changed' });
   }
 

@@ -3,7 +3,7 @@ import type { CardAccess, CardRequest } from '@/types/payments';
 import { MemoryWalletCardRepository } from './memory';
 
 const REQUEST: CardRequest = {
-  signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAt: '2026-12-20T04:00:00.000Z', sourceLabel: null,
+  signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAt: '2026-12-20T04:00:00.000Z', sourceLabel: null, bankId: 'hdfc', accountLast4: '4321',
 };
 
 // The fake follows the WalletCardRepository contract that NativeWalletCardRepository keeps.

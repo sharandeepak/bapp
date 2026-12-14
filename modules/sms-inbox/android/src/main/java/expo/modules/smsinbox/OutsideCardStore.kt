@@ -18,7 +18,15 @@ data class CardState(
   val brands: List<Pair<String, String?>>, // word to wallet id; null when its tag has no wallet, so the word still wins
   val holds: List<Pair<Long, Long>>, // amount in paise, start time in epoch ms
   val rules: CardRules,
+  val accounts: CardAccounts = CardAccounts(picked = false, list = emptyList()), // rule 6, tracked accounts
+  val smsBanks: Map<String, String> = emptyMap(), // bank SMS header ("HDFCBK") to bank id
 )
+
+/** Rule 6: the tracked accounts and whether the first pick is done. Before it, every account counts. */
+data class CardAccounts(val picked: Boolean, val list: List<CardAccount>)
+
+/** A bank account bapp has seen. `state` is "tracked", "ignored" or "undecided". */
+data class CardAccount(val bankId: String, val last4: String, val state: String)
 
 /**
  * The rule numbers the card applies (`CardRules` in src/types/payments.ts). The app publishes them
@@ -30,6 +38,7 @@ data class CardRules(
   val holdAfterMs: Long, // or up to this long after it
   val brandPrefixMin: Int, // brand words this long or longer also match the start of a longer word
   val appNames: Map<String, String>, // UPI app id to the name the card shows ("GPay")
+  val freshMs: Long, // rule 5: the signal time is within this of now, either way (inclusive)
 )
 
 /**
@@ -193,6 +202,9 @@ object CardStateJson {
     val nameMemory = o.optJSONObject("nameMemory") ?: JSONObject()
     val brands = o.optJSONArray("brands") ?: JSONArray()
     val holds = o.optJSONArray("holds") ?: JSONArray()
+    val accounts = o.optJSONObject("accounts") ?: JSONObject()
+    val accountList = accounts.optJSONArray("list") ?: JSONArray()
+    val smsBanks = o.optJSONObject("smsBanks") ?: JSONObject()
     return CardState(
       enabled = o.optBoolean("enabled", false),
       // A copy from an app that predates notification reading has no key: no notification cards.
@@ -230,6 +242,16 @@ object CardStateJson {
         isoToMs(h.optString("startedAt"))?.let { h.optLong("amount", 0L) to it }
       },
       rules = rules,
+      accounts = CardAccounts(
+        picked = accounts.optBoolean("picked", false),
+        list = (0 until accountList.length()).mapNotNull { i ->
+          val a = accountList.optJSONObject(i) ?: return@mapNotNull null
+          val bankId = textOrNull(a, "bankId") ?: return@mapNotNull null
+          val last4 = textOrNull(a, "last4") ?: return@mapNotNull null
+          CardAccount(bankId, last4, a.optString("state", "undecided"))
+        },
+      ),
+      smsBanks = smsBanks.keys().asSequence().mapNotNull { key -> textOrNull(smsBanks, key)?.let { key to it } }.toMap(),
     )
   }
 
@@ -239,7 +261,9 @@ object CardStateJson {
     val holdBeforeMs = o.optLong("holdBeforeMs", 0L)
     val holdAfterMs = o.optLong("holdAfterMs", 0L)
     val brandPrefixMin = o.optInt("brandPrefixMin", 0)
-    if (samePaymentMs <= 0L || holdBeforeMs <= 0L || holdAfterMs <= 0L || brandPrefixMin <= 0) return null
+    // A copy written before ticket 16 has no freshness window: no card until the app publishes again.
+    val freshMs = o.optLong("freshMs", 0L)
+    if (samePaymentMs <= 0L || holdBeforeMs <= 0L || holdAfterMs <= 0L || brandPrefixMin <= 0 || freshMs <= 0L) return null
     val names = o.optJSONObject("appNames") ?: JSONObject()
     return CardRules(
       samePaymentMs = samePaymentMs,
@@ -247,6 +271,7 @@ object CardStateJson {
       holdAfterMs = holdAfterMs,
       brandPrefixMin = brandPrefixMin,
       appNames = names.keys().asSequence().mapNotNull { key -> textOrNull(names, key)?.let { key to it } }.toMap(),
+      freshMs = freshMs,
     )
   }
 

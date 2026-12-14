@@ -3,6 +3,7 @@
 // question stays in Settings. Track places the held debits as stale debits, Ignore drops them.
 // Seam 1: services on memory repositories.
 import { entry } from '@/repositories/entries/contract';
+import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemoryPhoneNotificationsRepository } from '@/repositories/phone-notifications/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
@@ -41,7 +42,8 @@ async function pickedInstall(permission: PermissionState = 'granted', onRequest:
   const smsInbox = new MemorySmsInboxRepository('granted');
   const notifications = new MemoryPaymentNotificationsRepository('granted');
   const phone = new MemoryPhoneNotificationsRepository(permission, onRequest);
-  const repos = { ...memoryRepositories(), smsInbox, paymentNotifications: notifications, phoneNotifications: phone };
+  const mail = new MemoryMailRepository([{ id: 'mb1', address: 'me@example.com', state: 'connected', connectedAt: '2026-12-01T00:00:00.000Z' }]);
+  const repos = { ...memoryRepositories(), smsInbox, paymentNotifications: notifications, phoneNotifications: phone, mail };
   const services = createServices(repos, { clock, ids: sequentialIds() });
   await repos.settings.set('onboardedAt', '2026-11-01T00:00:00.000Z', at(0));
   await repos.settings.set('smsEnabled', true, at(0));
@@ -59,7 +61,7 @@ async function pickedInstall(permission: PermissionState = 'granted', onRequest:
     clock.set(at(ms));
     return services.sms.scanAndMatch();
   };
-  return { clock, smsInbox, notifications, phone, repos, services, scanAt };
+  return { clock, smsInbox, notifications, phone, mail, repos, services, scanAt };
 }
 
 type Install = Awaited<ReturnType<typeof pickedInstall>>;
@@ -122,6 +124,30 @@ describe('TrackedAccountsService.setState: Track places held debits', () => {
     expect(await reviewIds(app)).toEqual(expected.review);
     expect(await statuses(app, ['s1'])).toEqual([expected.s1]);
     expect(await app.services.trackedAccounts.undecided()).toEqual([]);
+  });
+
+  // Duplicate rule, one signal per source: a notification held with s1 is s1's payment. A debit of
+  // the same account and amount read later (s2, an SMS that came late) is its own payment, even
+  // though it arrived before s1, so Track places it first.
+  it.each<{ case: string; state: 'tracked' | 'ignored'; expected: { debits: string[]; signals: string[] } }>([
+    {
+      case: 'Track: s1 joins the notification, s2 makes its own entry',
+      state: 'tracked',
+      expected: { debits: ['food 20000 confirmed sms notification', 'food 20000 confirmed sms sms'], signals: ['n-1 assigned', 's1 matched', 's2 assigned'] },
+    },
+    { case: 'Ignore: all three are dropped', state: 'ignored', expected: { debits: [], signals: ['n-1 ignored', 's1 ignored', 's2 ignored'] } },
+  ])('a late debit of the same amount: $case', async ({ state, expected }) => {
+    const app = await pickedInstall();
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null }, null);
+    await app.scanAt(MIN / 2);
+    await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
+    await app.scanAt(3 * MIN, hdfcSms('s2', 50_000, NEW.last4, '600000000002'));
+    expect(await statuses(app, ['n-1', 's1', 's2'])).toEqual(['n-1 held', 's1 held', 's2 held']);
+
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect(await debits(app)).toEqual(expected.debits);
+    expect(await statuses(app, ['n-1', 's1', 's2'])).toEqual(expected.signals);
+    expect(await app.repos.paymentSignals.listByStatus('held')).toEqual([]);
   });
 
   it('only the answered account is placed; another new account stays held', async () => {
@@ -247,6 +273,155 @@ describe('Track: a held debit paired with a UPI notification makes one entry', (
     await app.services.trackedAccounts.setState(NEW, 'tracked');
     expect(await debits(app)).toEqual(['food 20000 confirmed sms notification']);
     expect(await statuses(app, ['n-1', 's1'])).toEqual(['n-1 assigned', 's1 matched']);
+  });
+});
+
+// Ticket 11: a payment has up to three signals. A third that joined a held payment (here a bank
+// email naming no account, which counts because HDFC has one tracked account) is saved matched with
+// no entry. The answer settles the whole linked payment: Track places all three on one entry,
+// Ignore drops all three.
+describe('setState: a third signal that joined a held payment goes with it', () => {
+  it.each<{ case: string; state: 'tracked' | 'ignored'; expected: { debits: string[]; signals: string[] } }>([
+    {
+      case: 'Track: all three signals carry the one entry',
+      state: 'tracked',
+      expected: { debits: ['food 20000 confirmed sms notification'], signals: ['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 matched entry'] },
+    },
+    {
+      case: 'Ignore: all three are dropped',
+      state: 'ignored',
+      expected: { debits: [], signals: ['e-mb1-m1 ignored none', 'n-1 ignored none', 's1 ignored none'] },
+    },
+  ])('$case', async ({ state, expected }) => {
+    const app = await pickedInstall();
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null }, null);
+    await app.scanAt(MIN / 2);
+    await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
+    app.mail.deliver('mb1', {
+      id: 'm1', from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', subject: 'You have done a UPI txn. Check details!',
+      body: 'Dear Customer,\n\nRs.200.00 has been debited to VPA tea@okaxis TEA on 14-12-26. Your UPI transaction reference number is 600000000001.\n\nWarm Regards,\nHDFC Bank',
+      sentAt: at(90_000), receivedAt: at(90_000),
+    });
+    app.clock.set(at(3 * MIN));
+    await app.services.mailSync.refresh();
+    const signal = async (id: string) => {
+      const s = await app.repos.paymentSignals.get(id);
+      const live = s?.entryId != null && (await app.repos.entries.get(s.entryId)) !== null;
+      return `${id} ${s?.status ?? 'none'} ${live ? 'entry' : 'none'}`;
+    };
+    expect([await signal('e-mb1-m1'), await signal('n-1'), await signal('s1')]).toEqual(['e-mb1-m1 matched none', 'n-1 held none', 's1 held none']);
+
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect(await debits(app)).toEqual(expected.debits);
+    expect(await reviewIds(app)).toEqual([]);
+    expect([await signal('e-mb1-m1'), await signal('n-1'), await signal('s1')]).toEqual(expected.signals);
+    expect(await app.repos.paymentSignals.listByStatus('held')).toEqual([]);
+  });
+
+  /** The HDFC alert email for the ₹200 payment with reference `ref`, `ms` after T0, read by a fetch at `ms + 10 s`. */
+  const email = async (app: Install, id: string, ms: number, ref: string, payee = 'tea@okaxis') => {
+    app.mail.deliver('mb1', {
+      id, from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', subject: 'You have done a UPI txn. Check details!',
+      body: `Dear Customer,\n\nRs.200.00 has been debited to VPA ${payee} TEA on 14-12-26. Your UPI transaction reference number is ${ref}.\n\nWarm Regards,\nHDFC Bank`,
+      sentAt: at(ms), receivedAt: at(ms),
+    });
+    app.clock.set(at(ms + 10_000));
+    await app.services.mailSync.refresh();
+  };
+  const signal = async (app: Install, id: string) => {
+    const s = await app.repos.paymentSignals.get(id);
+    const live = s?.entryId != null && (await app.repos.entries.get(s.entryId)) !== null;
+    return `${id} ${s?.status ?? 'none'} ${live ? 'entry' : 'none'}`;
+  };
+
+  // SPEC.md section 5: a signal placed before the debit was held keeps its entry, here two of them.
+  it.each<{ case: string; state: 'tracked' | 'ignored'; expected: { debits: string[]; signals: string[] } }>([
+    {
+      case: 'Track: the held SMS joins the entry the notification and email share',
+      state: 'tracked',
+      expected: { debits: ['food 20000 confirmed email notification'], signals: ['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 matched entry'] },
+    },
+    {
+      case: 'Ignore: only the held SMS is dropped; the placed two keep their entry',
+      state: 'ignored',
+      expected: { debits: ['food 20000 confirmed email notification'], signals: ['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 ignored none'] },
+    },
+  ])('two placed signals: $case', async ({ state, expected }) => {
+    const app = await pickedInstall();
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: 'Tea', upiRef: null }, null);
+    await app.scanAt(MIN / 4);
+    await email(app, 'm1', MIN / 2, '600000000001');
+    await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
+    expect([await signal(app, 'e-mb1-m1'), await signal(app, 'n-1'), await signal(app, 's1')]).toEqual(['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 held none']);
+
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect(await debits(app)).toEqual(expected.debits);
+    expect([await signal(app, 'e-mb1-m1'), await signal(app, 'n-1'), await signal(app, 's1')]).toEqual(expected.signals);
+    expect(await app.repos.paymentSignals.listByStatus('held')).toEqual([]);
+  });
+
+  // Only the answered account's payments settle: another new account's held payment, with a third
+  // signal joined to it, stays as it was.
+  it.each<{ case: string; state: 'tracked' | 'ignored'; expected: string[] }>([
+    { case: 'Track', state: 'tracked', expected: ['e-mb1-m2 matched none', 's1 assigned entry', 's2 held none'] },
+    { case: 'Ignore', state: 'ignored', expected: ['e-mb1-m2 matched none', 's1 ignored none', 's2 held none'] },
+  ])('another account held payment stays held: $case', async ({ state, expected }) => {
+    const app = await pickedInstall();
+    await app.scanAt(2 * MIN, hdfcSms('s1', 0, NEW.last4, '600000000001'), hdfcSms('s2', MIN, '9999', '600000000002', 'ravi@okicici'));
+    await email(app, 'm2', MIN + 20_000, '600000000002', 'ravi@okicici');
+    expect([await signal(app, 'e-mb1-m2'), await signal(app, 's1'), await signal(app, 's2')]).toEqual(['e-mb1-m2 matched none', 's1 held none', 's2 held none']);
+
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect([await signal(app, 'e-mb1-m2'), await signal(app, 's1'), await signal(app, 's2')]).toEqual(expected);
+  });
+
+  // Duplicate rule: a notification you marked Not a spend is the same payment as the held SMS, so
+  // Track adds nothing for it, and Ignore leaves the ignored notification as it is.
+  it.each<{ case: string; state: 'tracked' | 'ignored'; expected: { debits: string[]; signals: string[] } }>([
+    { case: 'Track', state: 'tracked', expected: { debits: [], signals: ['n-1 ignored none', 's1 matched none'] } },
+    { case: 'Ignore', state: 'ignored', expected: { debits: [], signals: ['n-1 ignored none', 's1 ignored none'] } },
+  ])('a member you marked Not a spend: $case', async ({ state, expected }) => {
+    const app = await pickedInstall();
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null }, null);
+    await app.scanAt(MIN / 2);
+    await app.services.review.ignore('n-1');
+    await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
+    expect([await signal(app, 'n-1'), await signal(app, 's1')]).toEqual(['n-1 ignored none', 's1 held none']);
+
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect(await debits(app)).toEqual(expected.debits);
+    expect(await reviewIds(app)).toEqual([]);
+    expect([await signal(app, 'n-1'), await signal(app, 's1')]).toEqual(expected.signals);
+    expect(await app.repos.paymentSignals.listByStatus('held')).toEqual([]);
+  });
+
+  // SPEC.md section 12: a write that fails part way loses no signal; answering again settles the rest.
+  it.each<{ case: string; state: 'tracked' | 'ignored'; failOn: 'pair' | 'update'; failAt: number; expected: string[] }>([
+    { case: 'Track, the SMS write fails', state: 'tracked', failOn: 'pair', failAt: 1, expected: ['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 matched entry'] },
+    { case: 'Track, the email write fails', state: 'tracked', failOn: 'pair', failAt: 2, expected: ['e-mb1-m1 matched entry', 'n-1 assigned entry', 's1 matched entry'] },
+    { case: 'Ignore, the second write fails', state: 'ignored', failOn: 'update', failAt: 2, expected: ['e-mb1-m1 ignored none', 'n-1 ignored none', 's1 ignored none'] },
+    { case: 'Ignore, the last write fails', state: 'ignored', failOn: 'update', failAt: 3, expected: ['e-mb1-m1 ignored none', 'n-1 ignored none', 's1 ignored none'] },
+  ])('three signals, $case; answering again settles the rest', async ({ state, failOn, failAt, expected }) => {
+    const app = await pickedInstall();
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null }, null);
+    await app.scanAt(MIN / 2);
+    await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
+    await email(app, 'm1', 90_000, '600000000001');
+    const signals = app.repos.paymentSignals;
+    const real = signals[failOn].bind(signals) as (...args: unknown[]) => Promise<unknown>;
+    let calls = 0;
+    const write = jest.spyOn(signals, failOn).mockImplementation((async (...args: unknown[]) => {
+      calls += 1;
+      if (calls === failAt) throw new Error('disk full');
+      return real(...args);
+    }) as never);
+    await expect(app.services.trackedAccounts.setState(NEW, state)).rejects.toThrow('disk full');
+    write.mockRestore();
+    if (state === 'ignored') expect(await signal(app, 's1')).toBe('s1 held none');
+    await app.services.trackedAccounts.setState(NEW, state);
+    expect([await signal(app, 'e-mb1-m1'), await signal(app, 'n-1'), await signal(app, 's1')]).toEqual(expected);
+    expect(await debits(app)).toEqual(state === 'tracked' ? ['food 20000 confirmed sms notification'] : []);
+    expect(await app.repos.paymentSignals.listByStatus('held')).toEqual([]);
   });
 });
 

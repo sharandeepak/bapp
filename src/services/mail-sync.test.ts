@@ -65,7 +65,7 @@ type Setup = { entries?: Entry[]; memory?: MerchantMemory[]; settings?: Partial<
 async function run(s: Setup) {
   const clock = movableClock(at(0));
   const mail = new MemoryMailRepository([MAILBOX]);
-  const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+  const smsInbox = new MemorySmsInboxRepository('granted');
   const paymentNotifications = new MemoryPaymentNotificationsRepository('granted');
   const repos = { ...memoryRepositories(), mail, smsInbox, paymentNotifications };
   const build = () => createServices(repos, { clock, ids: sequentialIds() });
@@ -261,7 +261,7 @@ describe('MailSyncService: a scan during a slow fetch', () => {
   ])('$case: the email still reaches To review', async ({ readMs }) => {
     const clock = movableClock(at(3 * MIN));
     const mail = new MemoryMailRepository([MAILBOX]);
-    const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+    const smsInbox = new MemorySmsInboxRepository('granted');
     const repos = { ...memoryRepositories(), mail, smsInbox };
     await repos.settings.set('onboardedAt', CONNECTED, at(0));
     await repos.settings.set('smsEnabled', true, at(0));

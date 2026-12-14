@@ -22,11 +22,12 @@ const WALLETS = [
   wallet('other', { isSystem: true, monthlyAmount: 0, sortOrder: 9 }),
 ];
 
-/** A signal `ms` after T0: ₹200 to "Tea" with no UPI ID or reference. Ids starting `n-` are notifications. */
+/** A signal `ms` after T0: ₹200 to "Tea" with no UPI ID or reference. Ids starting `n-` are notifications, `e-` bank emails. */
 function signal(id: string, ms: number, over: Partial<ReadSignal> = {}): ReadSignal {
   const notification = id.startsWith('n-');
+  const email = id.startsWith('e-');
   return {
-    id, source: notification ? 'notification' : 'sms', app: notification ? 'gpay' : null, sender: notification ? 'GPay' : 'AX-HDFCBK',
+    id, source: notification ? 'notification' : email ? 'email' : 'sms', app: notification ? 'gpay' : null, sender: notification ? 'GPay' : email ? 'HDFC Bank' : 'AX-HDFCBK',
     receivedAt: at(ms), amount: 20000, payeeUpiId: null, payeeName: 'Tea', upiRef: null, ...NO_ORIGIN, ...over,
   };
 }
@@ -78,7 +79,7 @@ function label(w: ScanWrite): string {
 const assignedEntry = (w: Extract<ScanWrite, { kind: 'assign' }>): Entry =>
   debit(`e-${w.signal.id}`, {
     walletId: w.wallet.id, status: 'confirmed', amount: w.signal.amount, occurredAt: w.signal.receivedAt, resolvedAt: NOW, source: w.signal.source,
-    verification: w.signal.source === 'sms' ? 'sms' : 'notification', merchantUpiId: w.signal.payeeUpiId, merchantName: w.signal.payeeName, upiRef: w.signal.upiRef, smsId: w.signal.id,
+    verification: w.signal.source, merchantUpiId: w.signal.payeeUpiId, merchantName: w.signal.payeeName, upiRef: w.signal.upiRef, smsId: w.signal.id,
   });
 
 /**
@@ -426,6 +427,251 @@ describe('planScan: duplicate rule', () => {
     expect(got).toEqual(writes);
     expect(ids(summary.attached)).toEqual(attached);
     expect(summary.duplicates).toBe(duplicates);
+  });
+});
+
+// Ticket 11, .scratch/bank-email/spec.md "Signal pipeline changes": a payment can have up to three
+// signals, each source pairing one to one with each other source, by signal time. SPEC.md section 5,
+// duplicate table, the bank email rows.
+describe('planScan: duplicate rule with bank email', () => {
+  const swiggy = { amount: 12000, payeeName: 'Swiggy' };
+  const ADDED = confirmed('added', { amount: 12000, source: 'sms', verification: 'sms', merchantUpiId: null, smsId: 's1' });
+  /** A notification and its SMS (reference R1), paired and added to `added` by an earlier scan. */
+  const PAIR = [
+    saved('n-1', 0, { ...swiggy, status: 'assigned', entryId: 'added', pairedId: 's1', upiRef: R1 }),
+    saved('s1', MIN, { ...swiggy, status: 'matched', entryId: 'added', pairedId: 'n-1', upiRef: R1 }),
+  ];
+  const PAIRED_ENTRY = confirmed('added', { amount: 12000, source: 'notification', verification: 'sms', upiRef: R1, merchantUpiId: null, smsId: 'n-1' });
+  it.each<{
+    case: string; scan: Partial<ScanInput>; writes: string[]; attached?: string[]; confirmed?: string[]; upgraded?: string[];
+    /** The last entry the scan joined, as it is after the scan. */
+    filled?: Partial<Entry>;
+  }>([
+    {
+      case: 'email, then SMS in one scan: one entry from the email, the SMS joins it, verification stays email',
+      scan: { signals: [signal('e-1', 0, { ...swiggy, upiRef: R1 }), signal('s1', 2 * MIN, { ...swiggy, upiRef: R1 })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food', 'pair s1 ~ e-1 -> e-e-1 email'], attached: ['e-e-1'],
+    },
+    {
+      case: 'SMS, then its email 3 minutes later: the email joins, verification stays sms, the reference and UPI ID are filled',
+      scan: { saved: [saved('s1', 0, { ...swiggy, status: 'assigned', entryId: 'added' })], entries: [ADDED], signals: [signal('e-1', 3 * MIN, { ...swiggy, upiRef: R1, payeeUpiId: 'swiggy@icici' })] },
+      writes: ['pair e-1 ~ s1 -> added sms'], attached: ['added'], filled: { verification: 'sms', upiRef: R1, merchantUpiId: 'swiggy@icici' },
+    },
+    {
+      case: 'notification, then its email: the email joins and raises verification to email',
+      scan: {
+        saved: [saved('n-1', 0, { ...swiggy, status: 'assigned', entryId: 'added' })],
+        entries: [confirmed('added', { amount: 12000, source: 'notification', verification: 'notification', merchantUpiId: null, smsId: 'n-1' })],
+        signals: [signal('e-1', 4 * MIN, { ...swiggy, upiRef: R1 })],
+      },
+      writes: ['pair e-1 ~ n-1 -> added email'], attached: ['added'], filled: { verification: 'email', upiRef: R1 },
+    },
+    {
+      case: 'all three: notification and SMS paired, then the email joins the pair, no second entry',
+      scan: { saved: PAIR, entries: [PAIRED_ENTRY], signals: [signal('e-1', 2 * MIN, { ...swiggy, upiRef: R1 })] },
+      writes: ['pair e-1 ~ n-1 -> added sms'], attached: ['added'], filled: { verification: 'sms', upiRef: R1 },
+    },
+    {
+      case: 'all three: email and notification paired, then the SMS joins, verification stays email',
+      scan: {
+        saved: [
+          saved('e-1', 0, { ...swiggy, status: 'assigned', entryId: 'added', pairedId: 'n-1', upiRef: R1 }),
+          saved('n-1', 30_000, { ...swiggy, status: 'matched', entryId: 'added', pairedId: 'e-1' }),
+        ],
+        entries: [confirmed('added', { amount: 12000, source: 'email', verification: 'email', upiRef: R1, merchantUpiId: null, smsId: 'e-1' })],
+        signals: [signal('s1', 2 * MIN, { ...swiggy, upiRef: R1 })],
+      },
+      writes: ['pair s1 ~ e-1 -> added email'], attached: ['added'], filled: { verification: 'email' },
+    },
+    {
+      case: 'all three in one scan, notification first: one entry, verification sms',
+      scan: { signals: [signal('n-1', 0, swiggy), signal('s1', MIN, { ...swiggy, upiRef: R1 }), signal('e-1', 2 * MIN, { ...swiggy, upiRef: R1 })] },
+      writes: ['save n-1 unassigned', 'assign n-1 -> food', 'pair s1 ~ n-1 -> e-n-1 sms', 'pair e-1 ~ n-1 -> e-n-1 sms'], attached: ['e-n-1', 'e-n-1'],
+    },
+    {
+      case: 'all three in one scan, email first: one entry, verification stays email',
+      scan: { signals: [signal('s1', MIN, { ...swiggy, upiRef: R1 }), signal('n-1', 30_000, swiggy), signal('e-1', 0, { ...swiggy, upiRef: R1 })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food', 'pair n-1 ~ e-1 -> e-e-1 email', 'pair s1 ~ e-1 -> e-e-1 email'], attached: ['e-e-1', 'e-e-1'],
+    },
+    {
+      case: 'all three for a payment started in bapp: the notification confirms it, the SMS raises it, the email joins',
+      scan: { pending: [debit('pay')], signals: [signal('n-1', MIN), signal('s1', 2 * MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 }), signal('e-1', 3 * MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })] },
+      writes: ['match n-1 -> pay confirmed notification', 'pair s1 ~ n-1 -> pay sms', 'pair e-1 ~ n-1 -> pay sms'], confirmed: ['pay'], attached: ['pay', 'pay'],
+    },
+    {
+      case: 'a bank email for a payment started in bapp confirms it with verification email',
+      scan: { pending: [debit('pay')], signals: [signal('e-1', MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })] },
+      writes: ['match e-1 -> pay confirmed email'], confirmed: ['pay'],
+    },
+    {
+      case: 'a payment its email confirmed: the SMS joins and keeps verification email',
+      scan: { saved: [saved('e-1', MIN, { status: 'matched', entryId: 'pay', upiRef: R1 })], entries: [confirmed('pay', { verification: 'email', upiRef: R1, smsId: 'e-1' })], signals: [signal('s1', 90_000, { upiRef: R1 })] },
+      writes: ['pair s1 ~ e-1 -> pay email'], attached: ['pay'],
+    },
+    {
+      case: 'SPEC.md section 12: email fetched 2 hours late, signal time 1 minute after the payment, raises the auto-confirmed payment to email',
+      scan: { now: at(120 * MIN), confirmed: [confirmed('pay', { verification: 'auto', resolvedAt: at(30 * MIN) })], signals: [signal('e-1', MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })] },
+      writes: ['match e-1 -> pay email'], upgraded: ['pay'],
+    },
+    {
+      case: 'email fetched 2 hours late with a signal time 30 minutes and 1 ms after the payment: To review',
+      scan: { now: at(120 * MIN), confirmed: [confirmed('pay', { verification: 'auto', resolvedAt: at(30 * MIN) })], signals: [signal('e-1', 30 * MIN + 1, { upiRef: R1 })] },
+      writes: ['save e-1 unassigned'],
+    },
+    {
+      case: 'two ₹20 payments 1 minute apart, emails only: two entries',
+      scan: { signals: [signal('e-1', 0, { ...swiggy, amount: 2000, upiRef: R1 }), signal('e-2', MIN, { ...swiggy, amount: 2000, upiRef: R2 })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food', 'save e-2 unassigned', 'assign e-2 -> food'],
+    },
+    {
+      case: 'SBI-style: two ₹20 emails 1 minute apart with no reference: two entries',
+      scan: { signals: [signal('e-1', 0, { ...swiggy, amount: 2000 }), signal('e-2', MIN, { ...swiggy, amount: 2000 })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food', 'save e-2 unassigned', 'assign e-2 -> food'],
+    },
+    {
+      case: 'two ₹20 payments, SMS and email for both: each email pairs with its own SMS by reference',
+      scan: {
+        signals: [
+          signal('s1', 0, { ...swiggy, amount: 2000, upiRef: R1 }), signal('s2', MIN, { ...swiggy, amount: 2000, upiRef: R2 }),
+          signal('e-2', 2 * MIN, { ...swiggy, amount: 2000, upiRef: R2 }), signal('e-1', 3 * MIN, { ...swiggy, amount: 2000, upiRef: R1 }),
+        ],
+      },
+      writes: ['save s1 unassigned', 'assign s1 -> food', 'save s2 unassigned', 'assign s2 -> food', 'pair e-2 ~ s2 -> e-s2 sms', 'pair e-1 ~ s1 -> e-s1 sms'],
+      attached: ['e-s2', 'e-s1'],
+    },
+    {
+      case: 'SBI-style: two ₹20 payments, SMS and email for both, no references: each email pairs with one SMS, oldest first',
+      scan: { signals: [signal('s1', 0, { ...swiggy, amount: 2000 }), signal('s2', MIN, { ...swiggy, amount: 2000 }), signal('e-1', 2 * MIN, { ...swiggy, amount: 2000 }), signal('e-2', 3 * MIN, { ...swiggy, amount: 2000 })] },
+      writes: ['save s1 unassigned', 'assign s1 -> food', 'save s2 unassigned', 'assign s2 -> food', 'pair e-1 ~ s1 -> e-s1 sms', 'pair e-2 ~ s2 -> e-s2 sms'],
+      attached: ['e-s1', 'e-s2'],
+    },
+    {
+      case: 'references differ: SMS and email are two payments',
+      scan: { signals: [signal('s1', 0, { ...swiggy, upiRef: R1 }), signal('e-1', MIN, { ...swiggy, upiRef: R2 })] },
+      writes: ['save s1 unassigned', 'assign s1 -> food', 'save e-1 unassigned', 'assign e-1 -> food'],
+    },
+    {
+      case: 'references differ: an email whose reference differs from the SMS paired with a notification is another payment',
+      scan: { signals: [signal('n-1', 0, swiggy), signal('s1', MIN, { ...swiggy, upiRef: R1 }), signal('e-1', 2 * MIN, { ...swiggy, upiRef: R2 })] },
+      writes: ['save n-1 unassigned', 'assign n-1 -> food', 'pair s1 ~ n-1 -> e-n-1 sms', 'save e-1 unassigned', 'assign e-1 -> food'], attached: ['e-n-1'],
+    },
+    {
+      case: 'SBI-style email with no reference pairs with the SMS by amount, 10 minutes after',
+      scan: { signals: [signal('s1', 0, { ...swiggy, upiRef: R1 }), signal('e-1', 10 * MIN, swiggy)] },
+      writes: ['save s1 unassigned', 'assign s1 -> food', 'pair e-1 ~ s1 -> e-s1 sms'], attached: ['e-s1'],
+    },
+    {
+      case: 'SBI-style email with no reference 10 minutes and 1 ms after the SMS: two payments',
+      scan: { now: at(20 * MIN), signals: [signal('s1', 0, { ...swiggy, upiRef: R1 }), signal('e-1', 10 * MIN + 1, swiggy)] },
+      writes: ['save s1 unassigned', 'assign s1 -> food', 'save e-1 unassigned', 'assign e-1 -> food'],
+    },
+    {
+      case: 'SBI-style email with no reference joins a notification and SMS pair within 10 minutes of the notification',
+      scan: { saved: PAIR, entries: [PAIRED_ENTRY], signals: [signal('e-1', 8 * MIN, swiggy)] },
+      writes: ['pair e-1 ~ n-1 -> added sms'], attached: ['added'],
+    },
+    {
+      case: 'one to one per source: a second SMS with no reference does not join a notification and SMS pair',
+      scan: { saved: PAIR, entries: [PAIRED_ENTRY], signals: [signal('s2', 2 * MIN, swiggy)] },
+      writes: ['save s2 unassigned', 'assign s2 -> food'],
+    },
+    {
+      case: 'one to one per source: a second email does not join a group that has one',
+      scan: { saved: [...PAIR, saved('e-1', 2 * MIN, { ...swiggy, status: 'matched', entryId: 'added', pairedId: 'n-1' })], entries: [PAIRED_ENTRY], signals: [signal('e-2', 3 * MIN, swiggy)] },
+      writes: ['save e-2 unassigned', 'assign e-2 -> food'],
+    },
+    {
+      case: 'a group whose linked signal was not loaded takes no third signal',
+      scan: { saved: [saved('n-1', 0, { ...swiggy, status: 'assigned', entryId: 'added', pairedId: 's0' })], entries: [PAIRED_ENTRY], signals: [signal('e-1', MIN, swiggy)] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food'],
+    },
+    {
+      case: 'the email names another account than the SMS paired with a notification: another payment',
+      scan: { signals: [signal('n-1', 0, swiggy), signal('s1', MIN, { ...swiggy, upiRef: R1, bankId: 'hdfc', accountLast4: '1234' }), signal('e-1', 2 * MIN, { ...swiggy, bankId: 'hdfc', accountLast4: '5678' })] },
+      writes: ['note hdfc:1234', 'note hdfc:5678', 'save n-1 unassigned', 'assign n-1 -> food', 'pair s1 ~ n-1 -> e-n-1 sms', 'save e-1 unassigned', 'assign e-1 -> food'], attached: ['e-n-1'],
+    },
+    {
+      case: 'a pair in To review, then an email with a remembered UPI ID: the email joins and the pair is added there',
+      scan: {
+        saved: [saved('n-1', 0, { pairedId: 's1' }), saved('s1', MIN, { status: 'matched', pairedId: 'n-1', upiRef: R1 })],
+        memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }],
+        signals: [signal('e-1', 2 * MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })],
+      },
+      writes: ['pair e-1 ~ n-1', 'assign n-1 -> travel'],
+    },
+    {
+      case: 'a pair in To review, the SMS older than its notification: the email links to the To review row',
+      scan: {
+        saved: [saved('s1', 0, { status: 'matched', pairedId: 'n-1', upiRef: R1 }), saved('n-1', MIN, { pairedId: 's1' })],
+        signals: [signal('e-1', 2 * MIN, { upiRef: R1 })],
+      },
+      writes: ['pair e-1 ~ n-1'],
+    },
+    {
+      case: 'a payment its email confirmed: the notification joins and keeps verification email',
+      scan: { saved: [saved('e-1', MIN, { status: 'matched', entryId: 'pay', upiRef: R1 })], entries: [confirmed('pay', { verification: 'email', upiRef: R1, smsId: 'e-1' })], signals: [signal('n-1', 90_000)] },
+      writes: ['pair n-1 ~ e-1 -> pay email'], attached: ['pay'], filled: { verification: 'email' },
+    },
+    {
+      case: 'one to one across scans: two pairs in To review, no references, then two emails: each pair takes one, oldest first',
+      scan: {
+        saved: [
+          saved('n-1', 0, { pairedId: 's1' }), saved('s1', 30_000, { status: 'matched', pairedId: 'n-1' }),
+          saved('n-2', MIN, { pairedId: 's2' }), saved('s2', 90_000, { status: 'matched', pairedId: 'n-2' }),
+        ],
+        signals: [signal('e-1', 2 * MIN), signal('e-2', 3 * MIN)],
+      },
+      writes: ['pair e-1 ~ n-1', 'pair e-2 ~ n-2'],
+    },
+    {
+      case: 'the email names another payee UPI ID than the notification paired with an SMS: another payment',
+      scan: {
+        saved: [saved('n-1', 0, { ...swiggy, status: 'assigned', entryId: 'added', pairedId: 's1', payeeUpiId: 'swiggy@icici' }), saved('s1', MIN, { ...swiggy, status: 'matched', entryId: 'added', pairedId: 'n-1' })],
+        entries: [PAIRED_ENTRY],
+        signals: [signal('e-1', 2 * MIN, { ...swiggy, payeeUpiId: 'zomato@hdfc' })],
+      },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food'],
+    },
+    {
+      case: 'a held pair takes its email: the email joins, nothing is placed or put in To review',
+      scan: { saved: [saved('n-1', 0, { status: 'held', pairedId: 's1' }), saved('s1', MIN, { status: 'held', pairedId: 'n-1', bankId: 'hdfc', accountLast4: '9999' })], signals: [signal('e-1', 2 * MIN)] },
+      writes: ['pair e-1 ~ n-1'],
+    },
+    {
+      case: 'an email from an undecided account joins a pair in To review: the To review row is held',
+      scan: {
+        picked: true, accounts: [{ bankId: 'hdfc', last4: '9999', state: 'undecided', firstSeenAt: at(-60 * MIN) }],
+        saved: [saved('n-1', 0, { pairedId: 's1' }), saved('s1', MIN, { status: 'matched', pairedId: 'n-1' })],
+        signals: [signal('e-1', 2 * MIN, { bankId: 'hdfc', accountLast4: '9999' })],
+      },
+      writes: ['pair e-1 ~ n-1 held (partner held)'],
+    },
+  ])('$case', ({ scan, writes, attached = [], confirmed: confirmedIds = [], upgraded = [], filled }) => {
+    const { writes: got, summary } = run(input(scan));
+    expect(got).toEqual(writes);
+    expect(ids(summary.attached)).toEqual(attached);
+    expect(ids(summary.confirmed)).toEqual(confirmedIds);
+    expect(ids(summary.upgraded)).toEqual(upgraded);
+    if (filled) expect(summary.attached[summary.attached.length - 1]).toMatchObject(filled);
+  });
+});
+
+// Ticket 11 review: a mailbox's first sync reads a month of emails against a month of saved
+// signals. Finding each email's partner must not walk every saved signal's links.
+describe('planScan: speed of the duplicate rule', () => {
+  it.each<{ case: string; payments: number; budgetMs: number; pairs: number }>([
+    // The cubic version took about 6 s here; 3 s leaves room for a slow CI machine.
+    { case: '400 notification and SMS pairs saved, 400 fresh emails: every email joins its pair within 3 seconds', payments: 400, budgetMs: 3000, pairs: 400 },
+  ])('$case', ({ payments, budgetMs, pairs }) => {
+    const amount = (i: number) => 1000 + (i % 7);
+    const saved_ = Array.from({ length: payments }, (_, i) => [
+      saved(`s${i}`, i * MIN, { amount: amount(i), payeeName: null, status: 'assigned', entryId: `x${i}`, pairedId: `n-${i}` }),
+      saved(`n-${i}`, i * MIN + 1_000, { amount: amount(i), payeeName: null, status: 'matched', entryId: `x${i}`, pairedId: `s${i}` }),
+    ]).flat();
+    const signals = Array.from({ length: payments }, (_, i) => signal(`e-${i}`, i * MIN + 2_000, { amount: amount(i), payeeName: null }));
+    const started = performance.now();
+    const { writes } = run(input({ now: at(payments * MIN), saved: saved_, signals }));
+    expect({ fast: performance.now() - started < budgetMs, pairs: writes.filter((w) => w.startsWith('pair ')).length }).toEqual({ fast: true, pairs });
   });
 });
 

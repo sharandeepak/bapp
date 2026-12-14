@@ -9,7 +9,7 @@ import type { MerchantNameMemory, ReadSignal } from '@/types/signals';
 import { knownWallet } from './categories';
 import { payeeNameKey } from './notification-parse';
 import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
-import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
+import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
 import { accountVerdict } from './tracked-accounts';
 
@@ -290,7 +290,7 @@ class ScanPlan {
       this.summary.duplicates += 1;
       return null;
     }
-    if (partner) this.handled.set(partner.id, { ...partner, ...partnerPatch, pairedId: row.id });
+    if (partner) this.handled.set(partner.id, { ...partner, ...partnerPatch, pairedId: partner.pairedId ?? row.id });
     (verdict === 'drop' ? this.summary.dropped : this.summary.held).push(saved);
     return saved;
   }
@@ -388,7 +388,8 @@ class ScanPlan {
       this.summary.duplicates += 1;
       return null;
     }
-    const merged: PaymentSignal = { ...partner, ...partnerPatch, pairedId: row.id };
+    // A partner already paired keeps its link: the payment's signals stay linked either way.
+    const merged: PaymentSignal = { ...partner, ...partnerPatch, pairedId: partner.pairedId ?? row.id };
     this.handled.set(partner.id, merged);
     if (entry && entryPatch) {
       const updated = { ...entry, ...entryPatch };
@@ -491,14 +492,53 @@ class ScanPlan {
   }
 
   /**
-   * Duplicate rule: the saved signal from another source for the same payment as `row`. Two signals
-   * naming different accounts are two payments, so they never pair (tracked accounts).
+   * Duplicate rule with three sources: the saved signal `row` pairs with, oldest first, or null. A
+   * payment takes one signal per source (rule 4), so a candidate is free while no signal linked to
+   * it has `row`'s source, and no linked signal names another reference, payee UPI ID or account
+   * (tracked accounts: two signals naming different accounts are two payments). A payment still in
+   * To review links the new signal to its To review row, so the row is placed with the merged details.
    */
   private partnerFor(row: PaymentSignal): PaymentSignal | null {
+    const key = toKey(row);
+    // Rules 1 to 3 first: they are cheap, and only the few signals they leave need their payment's links.
+    const same = [...this.handled.values()].filter((s) => samePayment(key, toKey(s)));
+    if (same.length === 0) return null;
     const named = (s: PaymentSignal) => s.bankId !== null && s.accountLast4 !== null;
-    const other = (s: PaymentSignal) => named(row) && named(s) && (s.bankId !== row.bankId || s.accountLast4 !== row.accountLast4);
-    const candidates = [...this.handled.values()].filter((s) => !other(s));
-    return pairFor(toKey(row), candidates.map((s) => ({ ...toKey(s), paired: s.pairedId !== null, row: s })))?.row ?? null;
+    const conflicts = (s: PaymentSignal) =>
+      (named(row) && named(s) && (s.bankId !== row.bankId || s.accountLast4 !== row.accountLast4)) ||
+      (row.upiRef !== null && s.upiRef !== null && row.upiRef !== s.upiRef) ||
+      (row.payeeUpiId !== null && s.payeeUpiId !== null && row.payeeUpiId.toLowerCase() !== s.payeeUpiId.toLowerCase());
+    const links = this.backLinks();
+    const free = (s: PaymentSignal) => this.linked(s.id, links)?.every((m) => m.source !== row.source && !conflicts(m)) ?? false;
+    const match = pairFor(key, same.map((s) => ({ ...toKey(s), paired: !free(s), row: s })))?.row ?? null;
+    if (!match) return null;
+    return this.linked(match.id, links)?.find((s) => s.status === 'unassigned') ?? match;
+  }
+
+  /** Saved signal ids by the id their `pairedId` names: the links read the other way. */
+  private backLinks(): Map<string, string[]> {
+    const links = new Map<string, string[]>();
+    for (const s of this.handled.values()) if (s.pairedId !== null) links.set(s.pairedId, [...(links.get(s.pairedId) ?? []), s.id]);
+    return links;
+  }
+
+  /**
+   * One payment's saved signals: `id` and every signal linked to it through `pairedId`, either way
+   * (`links` from `backLinks`). Null when a link names a signal the scan did not load: that payment
+   * takes no more signals.
+   */
+  private linked(id: string, links: Map<string, string[]>): PaymentSignal[] | null {
+    const found = new Map<string, PaymentSignal>();
+    const queue = [id];
+    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+      if (found.has(next)) continue;
+      const signal = this.handled.get(next);
+      if (!signal) return null;
+      found.set(next, signal);
+      if (signal.pairedId !== null) queue.push(signal.pairedId);
+      queue.push(...(links.get(next) ?? []));
+    }
+    return [...found.values()];
   }
 
   /** Takes the best free choice for `sms`. */

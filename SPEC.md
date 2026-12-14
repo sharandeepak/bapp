@@ -347,14 +347,14 @@ A notification matches a pending payment by the same four rules as an SMS. The m
 
 ### Duplicate rule: one payment, one entry
 
-Two signals from different sources are the same payment when all of these hold:
+Two signals from different sources are the same payment when all of these hold. Times are signal times: for a bank email, the time printed in it, else its sent-date header, never the time bapp fetched it.
 
 1. The amounts are equal.
 2. If both have a UPI reference, they are equal. Otherwise they arrived within 10 minutes of each other (inclusive).
 3. If both have a payee UPI ID, they are equal (case ignored).
-4. Neither is paired yet. Pairing is one to one, oldest unpaired first.
+4. Each source pairs one to one with each other source, oldest first. A payment has at most one signal per source, so up to three: an SMS, a notification and a bank email. A signal joins a payment only when that payment has no signal from its source yet, and none of the payment's signals names another UPI reference, payee UPI ID or account.
 
-A signal that is the same payment as one already handled joins that entry: it fills a missing UPI reference and payee UPI ID, raises verification, and is saved as `matched` with `paired_id` set. A signal with an equal amount up to 10 minutes after a hand-added expense, with no reference or UPI ID conflict, joins that expense.
+A signal that is the same payment as one already handled joins that entry: it fills a missing UPI reference and payee UPI ID, raises verification, and is saved as `matched` with `paired_id` set to one of the payment's signals. A later signal only raises verification. `email` and `sms` rank equal, so the first bank signal's verification stays. A signal with an equal amount up to 10 minutes after a hand-added expense, with no reference or UPI ID conflict, joins that expense.
 
 | Case | Result |
 |------|--------|
@@ -370,6 +370,19 @@ A signal that is the same payment as one already handled joins that entry: it fi
 | Notification for a payment started in bapp, then SMS | The notification confirms it; the SMS raises verification to `sms`. |
 | Hand-added ₹40, then a ₹40 notification 3 minutes later | One entry. |
 | The same signal read twice | Skipped by signal id and the unique reference. |
+| Bank email, then SMS 2 minutes later with the same reference | One entry from the email. Verification stays `email`. |
+| SMS, then its bank email 3 minutes later | One entry. The email fills a missing reference or UPI ID; verification stays `sms`. |
+| Notification, then its bank email | One entry. Verification becomes `email`. |
+| Notification, SMS and bank email for one payment, in any order or scan | One entry. The third signal joins the other two. Verification comes from the first bank signal. |
+| Notification and SMS paired, then a second SMS for the same amount with no reference | Two payments: that payment already has an SMS. A second bank email for a payment that has one is the same. |
+| Two ₹20 payments 1 minute apart, bank emails only, with or without references | Two entries. Two emails never pair with each other. |
+| Two ₹20 payments, an SMS and an email for each, no references | Two entries. Each email pairs with one SMS, oldest first. |
+| Bank email whose reference differs from the SMS's, or from the SMS paired with a notification | Two payments. |
+| SBI-style bank email with no reference, up to 10 minutes after the SMS | One entry, by amount and time. 10 minutes and 1 ms after: two payments. |
+| Bank email naming another account than the SMS paired with a notification | Two payments. |
+| Bank email for a payment started in bapp | It confirms the payment, verification `email`. A later SMS or notification joins it. |
+| Bank email fetched 2 hours late, signal time 1 minute after a payment that auto-confirmed | It raises the payment to `email` (section 12). With a signal time more than 30 minutes after the payment started: To review. |
+| A pair in To review, then its bank email | The email joins the To review row. A UPI ID it brings can place the payment by merchant memory. |
 
 ### Merchant memory by name
 
@@ -870,6 +883,7 @@ src/
 - Outside-payment card, chosen wallet archived before the scan: the choice is ignored and the SMS follows rules 2 and 3.
 - Outside-payment card, app force-stopped: Android delivers no SMS to it until you open it once.
 - Notification and SMS for one payment: one entry, one card (section 5, duplicate rule).
+- Notification, SMS and bank email for one payment: one entry, whichever arrives first and however late the email is fetched (signal time).
 - Two equal payments within 10 minutes with no references: each SMS pairs with one notification, oldest first.
 - A UPI app updates its notification ("Processing", then "Paid"): one signal, from the version that parses.
 - Notification listener disconnected (force stop): no notifications until bapp opens, which asks Android to reconnect it. SMS still work.

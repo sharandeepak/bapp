@@ -9,6 +9,8 @@ import type { LedgerWrites } from './ledger-writes';
 import { payeeNameKey } from './notification-parse';
 import { signalVerification, strongerVerification } from './signal-dedup';
 
+const byArrival = (a: PaymentSignal, b: PaymentSignal) => (a.receivedAt < b.receivedAt ? -1 : a.receivedAt > b.receivedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export class SignalAssigner {
   constructor(
     private readonly repos: Pick<Repositories, 'paymentSignals' | 'merchants'>,
@@ -18,7 +20,7 @@ export class SignalAssigner {
 
   /**
    * Writes the confirmed debit for `sms` in `wallet` and marks the signal assigned, in one step.
-   * The signal paired with it (duplicate rule) gives the stronger verification and any missing
+   * The signals linked to it (duplicate rule) give the stronger verification and any missing
    * reference or payee. With `learn`, remembers the payee for `wallet`; memory is a hint, so its
    * write failing keeps the entry and returns `learned: false`. Throws `SignalNotUnassignedError`
    * when the signal left To review, and `DuplicateUpiRefError` when its reference is on another entry.
@@ -27,9 +29,11 @@ export class SignalAssigner {
     const now = this.deps.clock.now();
     const periodKey = periodKeyOf(sms.receivedAt);
     const { overspend } = await this.writes.checkSpend(wallet, sms.amount, periodKey);
-    const pair = sms.pairedId ? await this.repos.paymentSignals.get(sms.pairedId) : null;
-    const payeeUpiId = sms.payeeUpiId ?? pair?.payeeUpiId ?? null;
-    const payeeName = sms.payeeName ?? pair?.payeeName ?? null;
+    // Ticket 11: every signal linked to it, oldest first. A missing payee or reference comes from the oldest that has one.
+    const linked = sms.pairedId ? (await this.repos.paymentSignals.listLinked([sms.id])).filter((s) => s.id !== sms.id).sort(byArrival) : [];
+    const first = <K extends 'payeeUpiId' | 'payeeName' | 'upiRef'>(key: K) => sms[key] ?? linked.find((s) => s[key] !== null)?.[key] ?? null;
+    const payeeUpiId = first('payeeUpiId');
+    const payeeName = first('payeeName');
     const entry = await this.writes.assignSignal(sms.id, {
       walletId: wallet.id,
       status: 'confirmed',
@@ -38,11 +42,12 @@ export class SignalAssigner {
       occurredAt: sms.receivedAt,
       resolvedAt: now,
       source: sms.source,
-      // The signal's own source, unless its pair is stronger: an SMS paired with an email (equal) stays sms.
-      verification: pair ? strongerVerification(signalVerification(sms.source), signalVerification(pair.source)) : signalVerification(sms.source),
+      // The signal's own source, unless a linked one is stronger. Equal bank signals keep the first: an SMS row
+      // paired with an email stays sms; a notification row takes the oldest linked bank signal's source.
+      verification: linked.reduce((v, s) => strongerVerification(v, signalVerification(s.source)), signalVerification(sms.source)),
       merchantUpiId: payeeUpiId,
       merchantName: payeeName,
-      upiRef: sms.upiRef ?? pair?.upiRef ?? null,
+      upiRef: first('upiRef'),
       smsId: sms.id,
       overspend,
     });

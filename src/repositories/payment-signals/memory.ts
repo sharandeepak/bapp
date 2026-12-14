@@ -3,6 +3,7 @@ import type { Entry, EntryStatus } from '@/types/ledger';
 import type { PaymentSignal, PaymentSignalStatus } from '@/types/payments';
 
 import { SignalNotUnassignedError, type AttachPatch, type PaymentSignalPatch, type PaymentSignalsRepository, type PairEntry } from './index';
+import { assertJoins } from './links';
 
 const newestFirst = (a: PaymentSignal, b: PaymentSignal) => {
   const ka = `${a.receivedAt}|${a.id}`;
@@ -45,11 +46,11 @@ export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository 
     if (sms.pairedId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     const partner = this.rows.get(sms.pairedId);
     if (!partner) throw new Error(`Signal ${sms.pairedId} not found`);
-    if (partner.pairedId !== null) throw new Error(`Signal ${sms.pairedId} is already paired`);
+    assertJoins(sms, this.linked([partner.id]));
     await this.assertEntryLive(sms.entryId);
     await this.assertEntryLive(partnerPatch.entryId);
     if (sms.entryId !== null && entry !== null) await this.patchEntry(sms.entryId, entry.patch, now, entry.expected);
-    this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: sms.id });
+    this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: partner.pairedId ?? sms.id });
     this.rows.set(sms.id, { ...sms });
     return true;
   }
@@ -74,8 +75,30 @@ export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository 
     if (row.status !== 'unassigned') throw new SignalNotUnassignedError(smsId, row.status);
     await this.entries.insert(entry, now);
     this.rows.set(smsId, { ...row, status: 'assigned', entryId: entry.id });
-    const paired = row.pairedId === null ? undefined : this.rows.get(row.pairedId);
-    if (paired && paired.entryId === null) this.rows.set(paired.id, { ...paired, entryId: entry.id });
+    for (const linked of this.linked([smsId])) if (linked.entryId === null) this.rows.set(linked.id, { ...linked, entryId: entry.id });
+  }
+
+  async listLinked(ids: string[]): Promise<PaymentSignal[]> {
+    return this.linked(ids)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((s) => ({ ...s }));
+  }
+
+  /** The rows in `ids` and every row linked to them through `pairedId`, either way. */
+  private linked(ids: string[]): PaymentSignal[] {
+    const found = new Map<string, PaymentSignal>();
+    let frontier = new Set(ids);
+    while (frontier.size > 0) {
+      const next = new Set<string>();
+      for (const row of this.rows.values()) {
+        if (found.has(row.id) || !(frontier.has(row.id) || (row.pairedId !== null && frontier.has(row.pairedId)))) continue;
+        found.set(row.id, row);
+        next.add(row.id);
+        if (row.pairedId !== null) next.add(row.pairedId);
+      }
+      frontier = next;
+    }
+    return [...found.values()];
   }
 
   async update(id: string, patch: PaymentSignalPatch, _now: string): Promise<void> {

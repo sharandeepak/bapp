@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 
 import { paymentSignals } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
@@ -9,6 +9,7 @@ import type { UpiAppId } from '@/types/settings';
 import type { SignalSource } from '@/types/signals';
 
 import { SignalNotUnassignedError, type AttachPatch, type PaymentSignalPatch, type PaymentSignalsRepository, type PairEntry } from './index';
+import { assertJoins } from './links';
 
 const columns = {
   id: paymentSignals.id,
@@ -74,11 +75,11 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
       if (smsExists(tx, sms.id)) return false;
       const partner = tx.select({ pairedId: paymentSignals.pairedId }).from(paymentSignals).where(eq(paymentSignals.id, partnerId)).get();
       if (!partner) throw new Error(`Signal ${partnerId} not found`);
-      if (partner.pairedId !== null) throw new Error(`Signal ${partnerId} is already paired`);
+      assertJoins(sms, linkedRows(tx, [partnerId]).map(toSms));
       assertEntryLive(tx, sms.entryId);
       assertEntryLive(tx, partnerPatch.entryId);
       if (sms.entryId !== null && entry !== null) patchEntryRow(tx, sms.entryId, entry.patch, now, entry.expected);
-      tx.update(paymentSignals).set({ ...partnerPatch, pairedId: sms.id, updatedAt: now }).where(eq(paymentSignals.id, partnerId)).run();
+      tx.update(paymentSignals).set({ ...partnerPatch, pairedId: partner.pairedId ?? sms.id, updatedAt: now }).where(eq(paymentSignals.id, partnerId)).run();
       insertRow(tx, sms, now);
       return true;
     });
@@ -86,14 +87,13 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
 
   async assign(smsId: string, entry: Entry, now: string): Promise<void> {
     this.db.transaction((tx) => {
-      const row = tx.select({ pairedId: paymentSignals.pairedId, status: paymentSignals.status }).from(paymentSignals).where(eq(paymentSignals.id, smsId)).get();
+      const row = tx.select({ status: paymentSignals.status }).from(paymentSignals).where(eq(paymentSignals.id, smsId)).get();
       if (!row) throw new Error(`Signal ${smsId} not found`);
       if (row.status !== 'unassigned') throw new SignalNotUnassignedError(smsId, row.status as PaymentSignalStatus);
       insertEntryRow(tx, entry, now);
       tx.update(paymentSignals).set({ status: 'assigned', entryId: entry.id, updatedAt: now }).where(eq(paymentSignals.id, smsId)).run();
-      if (row.pairedId !== null) {
-        tx.update(paymentSignals).set({ entryId: entry.id, updatedAt: now }).where(and(eq(paymentSignals.id, row.pairedId), isNull(paymentSignals.entryId))).run();
-      }
+      const linked = linkedRows(tx, [smsId]).map((s) => s.id);
+      tx.update(paymentSignals).set({ entryId: entry.id, updatedAt: now }).where(and(inArray(paymentSignals.id, linked), isNull(paymentSignals.entryId))).run();
     });
   }
 
@@ -112,6 +112,12 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
     for (const batch of batches(ids)) for (const row of lookup(inArray(paymentSignals.id, batch))) found.set(row.id, toSms(row));
     for (const batch of batches(upiRefs)) for (const row of lookup(inArray(paymentSignals.upiRef, batch))) found.set(row.id, toSms(row));
     return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  async listLinked(ids: string[]): Promise<PaymentSignal[]> {
+    return linkedRows(this.db, ids)
+      .map(toSms)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   async listReceivedBetween(from: string, to: string): Promise<PaymentSignal[]> {
@@ -143,6 +149,37 @@ function batches(values: string[]): string[][] {
   const out: string[][] = [];
   for (let i = 0; i < unique.length; i += BATCH) out.push(unique.slice(i, i + BATCH));
   return out;
+}
+
+/**
+ * The rows in `ids` and every row linked to them through `paired_id`, either way: a payment has at
+ * most one signal per source, so this takes a few rounds. Each id is asked once: a round looks up
+ * only ids no earlier round asked. `paired_id` has no index; a round scans the table, which is
+ * small and device-only.
+ */
+function linkedRows(tx: Tx | Db, ids: string[]): Row[] {
+  const found = new Map<string, Row>();
+  const asked = new Set<string>();
+  let frontier = [...new Set(ids)];
+  while (frontier.length > 0) {
+    for (const id of frontier) asked.add(id);
+    const next = new Set<string>();
+    for (const batch of batches(frontier)) {
+      const rows = tx
+        .select(columns)
+        .from(paymentSignals)
+        .where(and(or(inArray(paymentSignals.id, batch), inArray(paymentSignals.pairedId, batch)), isNull(paymentSignals.deletedAt)))
+        .all();
+      for (const row of rows) {
+        if (found.has(row.id)) continue;
+        found.set(row.id, row);
+        next.add(row.id);
+        if (row.pairedId !== null) next.add(row.pairedId);
+      }
+    }
+    frontier = [...next].filter((id) => !asked.has(id));
+  }
+  return [...found.values()];
 }
 
 function smsExists(tx: Tx, id: string): boolean {

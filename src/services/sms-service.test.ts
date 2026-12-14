@@ -356,37 +356,39 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
 describe('SmsService.scanAndMatch loads', () => {
   const notif = (over: Partial<PaymentSignal>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
   const added = hold('p9', { status: 'confirmed', verification: 'notification', source: 'notification', amount: 50000, merchantUpiId: null, resolvedAt: T0 });
-  it.each<{ case: string; setup: Setup; memory?: boolean; nearby: number; debits: number; entryReads: number; walletReads: number }>([
+  it.each<{ case: string; setup: Setup; memory?: boolean; nearby: number; linked: number; debits: number; entryReads: number; walletReads: number }>([
     {
       case: 'a read of repeats only loads no saved signals or debits',
       setup: { entries: [hold('p1')], inbox: [inbox('s1')], saved: [savedSms('s1')] },
-      nearby: 0, debits: 0, entryReads: 0, walletReads: 0,
+      nearby: 0, linked: 0, debits: 0, entryReads: 0, walletReads: 0,
     },
     {
       case: 'a fresh signal loads the signals and debits around it once',
       setup: { inbox: [inbox('s1')] },
-      nearby: 1, debits: 1, entryReads: 0, walletReads: 0,
+      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
     },
     {
       case: 'a signal placed by memory reads no wallet by id',
       setup: { inbox: [inbox('s1')] }, memory: true,
-      nearby: 1, debits: 1, entryReads: 0, walletReads: 0,
+      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
     },
     {
-      case: 'a saved signal already paired is not read for its entry',
+      // Ticket 11: a paired signal may still take a third source, so its entry is read too.
+      case: 'a saved signal already paired is read for its entry once, with its linked signals in one call',
       setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9', pairedId: 's0' })] },
-      nearby: 1, debits: 1, entryReads: 0, walletReads: 0,
+      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
     },
     {
       case: 'an unpaired saved signal nearby is read for its entry once',
       setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9' })] },
-      nearby: 1, debits: 1, entryReads: 1, walletReads: 0,
+      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
     },
-  ])('$case', async ({ setup: s, memory, nearby, debits, entryReads, walletReads }) => {
+  ])('$case', async ({ setup: s, memory, nearby, linked, debits, entryReads, walletReads }) => {
     const { services, repos } = await setup(s);
     if (memory) await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, NOW);
     const spies = {
       nearby: jest.spyOn(repos.paymentSignals, 'listReceivedBetween'),
+      linked: jest.spyOn(repos.paymentSignals, 'listLinked'),
       debits: jest.spyOn(repos.entries, 'list'),
       entryReads: jest.spyOn(repos.entries, 'get'),
       walletReads: jest.spyOn(repos.wallets, 'get'),
@@ -395,10 +397,11 @@ describe('SmsService.scanAndMatch loads', () => {
     if (memory) expect(result.added.map((e) => e.walletId)).toEqual(['food']);
     expect({
       nearby: spies.nearby.mock.calls.length,
+      linked: spies.linked.mock.calls.length,
       debits: spies.debits.mock.calls.length,
       entryReads: spies.entryReads.mock.calls.length,
       walletReads: spies.walletReads.mock.calls.length,
-    }).toEqual({ nearby, debits, entryReads, walletReads });
+    }).toEqual({ nearby, linked, debits, entryReads, walletReads });
   });
 });
 

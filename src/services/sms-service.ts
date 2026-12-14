@@ -165,42 +165,29 @@ export class SmsService {
   }
 
   /**
-   * What an answer for `account` settles. `own`: its held debits. `partners`: signals from another
-   * source that go with them: held with one, paired with one later and so on no entry, or left held
-   * by an answer that failed part way (found through the debit they point at). `placed`: saved
-   * signals a released one was paired with that keep their entry. Two reads, none per row.
+   * What an answer for `account` settles. `own`: its held debits. `partners`: the other signals of
+   * their payments (ticket 11: up to three, linked through `paired_id` either way) that have no
+   * entry: held with one, joined later as `matched`, or left held by an answer that failed part way
+   * (found through the account's debit in the same payment). `placed`: the rest of those payments'
+   * signals, which keep their entry. Two reads, none per row.
    */
   private async heldFor(account: AccountKey): Promise<{ own: PaymentSignal[]; partners: PaymentSignal[]; placed: PaymentSignal[] }> {
     const { paymentSignals } = this.repos;
     const mine = (s: PaymentSignal) => s.bankId === account.bankId && s.accountLast4 === account.last4;
     const held = await paymentSignals.listByStatus('held');
-    const heldIds = new Set(held.map((s) => s.id));
-    const linkIds = [...new Set(held.flatMap((s) => (s.pairedId !== null && !heldIds.has(s.pairedId) ? [s.pairedId] : [])))];
-    const linked = linkIds.length > 0 ? await paymentSignals.listSeen(linkIds, []) : [];
-    const byId = new Map([...held, ...linked].map((s) => [s.id, s]));
-    const partnerOf = (s: PaymentSignal) => (s.pairedId === null ? undefined : byId.get(s.pairedId));
-
-    const own = held.filter(mine);
-    const heldWith = held.filter((s) => {
-      const partner = partnerOf(s);
-      return !mine(s) && partner !== undefined && mine(partner);
-    });
-    const joinedLate = own.flatMap((s) => {
-      const partner = partnerOf(s);
-      return partner && partner.status === 'matched' && partner.entryId === null ? [partner] : [];
-    });
-    const partners = [...heldWith, ...joinedLate];
-    const releasedIds = new Set([...own, ...partners].map((s) => s.id));
-    const placed = [...own, ...partners].flatMap((s) => {
-      const partner = partnerOf(s);
-      return partner && !releasedIds.has(partner.id) ? [partner] : [];
-    });
+    const linked = held.length > 0 ? await paymentSignals.listLinked(held.map((s) => s.id)) : [];
+    const payments = linkedPayments(linked).filter((payment) => payment.some(mine));
+    const own = payments.flat().filter((s) => mine(s) && s.status === 'held');
+    const others = payments.flat().filter((s) => !own.includes(s));
+    const partners = others.filter((s) => !mine(s) && (s.status === 'held' || (s.status === 'matched' && s.entryId === null)));
+    const placed = others.filter((s) => !partners.includes(s));
     return { own, partners, placed };
   }
 
   /**
-   * Plans the released signals as a scan would read them. Every other held signal stays out, and a
-   * saved signal paired with a released one is shown unpaired, so the released one can pair again.
+   * Plans the released signals as a scan would read them. Their held rows go in with their links, so
+   * a payment that holds one released signal takes no second signal of its source; every other held
+   * signal stays out.
    */
   private async release(released: PaymentSignal[], placed: PaymentSignal[], now: string): Promise<ScanSummary> {
     const { entries, paymentSignals, wallets, merchants, trackedAccounts } = this.repos;
@@ -217,10 +204,11 @@ export class SmsService {
       merchants.listNames(),
       trackedAccounts.list(),
     ]);
-    const saved = [...new Map([...nearby, ...placed].map((s) => [s.id, s])).values()]
-      .filter((s) => !ids.has(s.id) && s.status !== 'held')
-      .map((s) => (s.pairedId !== null && ids.has(s.pairedId) ? { ...s, pairedId: null } : s));
-    const entryIds = [...new Set(saved.flatMap((s) => (s.pairedId === null ? (s.entryId ?? []) : [])))];
+    // Ticket 11: with each nearby payment's linked signals, so the planner sees which sources a payment already has.
+    const linkedSignals = nearby.length > 0 ? await paymentSignals.listLinked(nearby.map((s) => s.id)) : [];
+    const heldRows = released.map((s): PaymentSignal => ({ ...s, status: 'held' }));
+    const saved = [...new Map([...heldRows, ...nearby, ...linkedSignals, ...placed].map((s) => [s.id, s])).values()].filter((s) => ids.has(s.id) || s.status !== 'held');
+    const entryIds = [...new Set(saved.flatMap((s) => s.entryId ?? []))];
     const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
     const input: ScanInput = { now, signals, saved, entries: linked, pending, confirmed, choices: [], waiting: [], wallets: active, memory, names, accounts, picked: true };
 
@@ -326,6 +314,29 @@ const EMPTY_SUMMARY: ScanSummary = { confirmed: [], upgraded: [], unassigned: []
 function asRead(signal: PaymentSignal): ReadSignal {
   const { status: _status, entryId: _entryId, pairedId: _pairedId, ...read } = signal;
   return read;
+}
+
+/** `signals` split into payments: the groups linked through `pairedId` either way (ticket 11). */
+function linkedPayments(signals: PaymentSignal[]): PaymentSignal[][] {
+  const byId = new Map(signals.map((s) => [s.id, s]));
+  const back = new Map<string, PaymentSignal[]>();
+  for (const s of signals) if (s.pairedId !== null) back.set(s.pairedId, [...(back.get(s.pairedId) ?? []), s]);
+  const seen = new Set<string>();
+  const payments: PaymentSignal[][] = [];
+  for (const start of signals) {
+    if (seen.has(start.id)) continue;
+    const payment: PaymentSignal[] = [];
+    const queue = [start];
+    for (let s = queue.pop(); s !== undefined; s = queue.pop()) {
+      if (seen.has(s.id)) continue;
+      seen.add(s.id);
+      payment.push(s);
+      const partner = s.pairedId === null ? undefined : byId.get(s.pairedId);
+      queue.push(...(partner ? [partner] : []), ...(back.get(s.id) ?? []));
+    }
+    payments.push(payment);
+  }
+  return payments;
 }
 
 /** Every outgoing entry that started inside `window`; the planner keeps the confirmed debits. */

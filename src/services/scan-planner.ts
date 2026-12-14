@@ -157,10 +157,11 @@ export function* planScan(input: ScanInput): Steps<ScanSummary> {
 
 /**
  * SPEC.md section 5, new account found: Track places the held debits of that account. `signals` are
- * the held rows (and their held partners) as signal readers would return them; `saved` leaves them
- * out. Each is placed as a stale debit, oldest first: it confirms, raises or joins the bapp payment it
- * belongs to, pairs with a signal from another source, else goes to merchant memory, then brand,
- * then To review. It never takes a card choice. The first write for each replaces its held row.
+ * the held rows (and their held partners) as signal readers would return them; `saved` holds those
+ * held rows with their links, and no signal pairs with one until it is placed. Each is placed as a
+ * stale debit, oldest first: it confirms, raises or joins the bapp payment it belongs to, pairs with
+ * a signal from another source, else goes to merchant memory, then brand, then To review. It never
+ * takes a card choice. The first write for each replaces its held row.
  */
 export function* planRelease(input: ScanInput): Steps<ScanSummary> {
   const release = { ...input, choices: [], waiting: [] };
@@ -222,6 +223,11 @@ class ScanPlan {
   private readonly names: Map<string, MerchantNameMemory>;
   /** Every account the scan knows, with accounts this scan noted as undecided. */
   private readonly accounts: TrackedAccount[];
+  /**
+   * `planRelease`: released signals not placed yet. Their held rows sit in `handled`, so a payment
+   * keeps the signals they link to, but nothing pairs with them until each is placed.
+   */
+  private readonly unplaced = new Set<string>();
 
   constructor(
     private readonly input: ScanInput,
@@ -270,8 +276,11 @@ class ScanPlan {
 
   /** `planRelease`: each released signal counts, oldest first. Nothing else runs. */
   *release(): Steps<ScanSummary> {
-    for (const signal of [...this.input.signals].sort(byArrival)) {
+    const signals = [...this.input.signals].sort(byArrival);
+    for (const signal of signals) this.unplaced.add(signal.id);
+    for (const signal of signals) {
       const saved = yield* this.place(signal, false);
+      this.unplaced.delete(signal.id);
       if (saved) this.handled.set(saved.id, saved);
     }
     return this.summary;
@@ -527,7 +536,7 @@ class ScanPlan {
   private partnerFor(row: PaymentSignal): PaymentSignal | null {
     const key = toKey(row);
     // Rules 1 to 3 first: they are cheap, and only the few signals they leave need their payment's links.
-    const same = [...this.handled.values()].filter((s) => samePayment(key, toKey(s)));
+    const same = [...this.handled.values()].filter((s) => !this.unplaced.has(s.id) && samePayment(key, toKey(s)));
     if (same.length === 0) return null;
     const named = (s: PaymentSignal) => s.bankId !== null && s.accountLast4 !== null;
     const conflicts = (s: PaymentSignal) =>
@@ -535,7 +544,8 @@ class ScanPlan {
       (row.upiRef !== null && s.upiRef !== null && row.upiRef !== s.upiRef) ||
       (row.payeeUpiId !== null && s.payeeUpiId !== null && row.payeeUpiId.toLowerCase() !== s.payeeUpiId.toLowerCase());
     const links = this.backLinks();
-    const free = (s: PaymentSignal) => this.linked(s.id, links)?.every((m) => m.source !== row.source && !conflicts(m)) ?? false;
+    // `row`'s own held row (`planRelease`) is not a second signal of its source.
+    const free = (s: PaymentSignal) => this.linked(s.id, links)?.every((m) => m.id === row.id || (m.source !== row.source && !conflicts(m))) ?? false;
     const match = pairFor(key, same.map((s) => ({ ...toKey(s), paired: !free(s), row: s })))?.row ?? null;
     if (!match) return null;
     return this.linked(match.id, links)?.find((s) => s.status === 'unassigned') ?? match;

@@ -1,7 +1,7 @@
 // Every write to the entries table goes through here: new debits, cycle credits and expires, the
 // spend check with its one shortfall formula, and changes that apply only while an entry still has
 // the status its caller read. Architecture review "Ledger writes behind one module", bugs 1, 2, 4.
-import type { AttachPatch, BankSmsPatch } from '@/repositories/bank-sms';
+import type { AttachPatch, BankSmsPatch, PairEntry } from '@/repositories/bank-sms';
 import { DuplicateUpiRefError, EntryStatusChangedError, type EntryPatch } from '@/repositories/entries';
 import type { Entry, EntryStatus, Paise, PeriodKey, Wallet } from '@/types/ledger';
 import type { BankSms } from '@/types/payments';
@@ -105,12 +105,16 @@ export class LedgerWrites {
     }
   }
 
-  /** Duplicate rule: saves the second signal of a payment, linked to its partner, and fills the entry. */
-  async pairSignal(sms: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null): Promise<SignalWrite> {
+  /**
+   * Duplicate rule: saves the second signal of a payment, linked to its partner, and fills the
+   * entry only while its status is still `entry.expected`.
+   */
+  async pairSignal(sms: BankSms, partnerPatch: BankSmsPatch, entry: PairEntry | null): Promise<SignalWrite> {
     try {
-      return (await this.repos.bankSms.pair(sms, partnerPatch, entryPatch, this.deps.clock.now())) ? 'saved' : 'seen';
+      return (await this.repos.bankSms.pair(sms, partnerPatch, entry, this.deps.clock.now())) ? 'saved' : 'seen';
     } catch (error) {
       if (error instanceof DuplicateUpiRefError) return 'seen';
+      if (error instanceof EntryStatusChangedError) return 'changed';
       throw error;
     }
   }

@@ -8,7 +8,7 @@ import type { BankSms, BankSmsStatus } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 import type { SignalSource } from '@/types/signals';
 
-import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository } from './index';
+import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository, type PairEntry } from './index';
 
 const columns = {
   id: bankSms.id,
@@ -61,7 +61,7 @@ export class SqliteBankSmsRepository implements BankSmsRepository {
     });
   }
 
-  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null, now: string): Promise<boolean> {
+  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entry: PairEntry | null, now: string): Promise<boolean> {
     const partnerId = sms.pairedId;
     if (partnerId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     return this.db.transaction((tx) => {
@@ -69,7 +69,7 @@ export class SqliteBankSmsRepository implements BankSmsRepository {
       const partner = tx.select({ pairedId: bankSms.pairedId }).from(bankSms).where(eq(bankSms.id, partnerId)).get();
       if (!partner) throw new Error(`Signal ${partnerId} not found`);
       if (partner.pairedId !== null) throw new Error(`Signal ${partnerId} is already paired`);
-      if (sms.entryId !== null && entryPatch !== null) patchEntryRow(tx, sms.entryId, entryPatch, now);
+      if (sms.entryId !== null && entry !== null) patchEntryRow(tx, sms.entryId, entry.patch, now, entry.expected);
       tx.update(bankSms).set({ ...partnerPatch, pairedId: sms.id, updatedAt: now }).where(eq(bankSms.id, partnerId)).run();
       insertRow(tx, sms, now);
       return true;

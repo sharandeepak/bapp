@@ -43,5 +43,11 @@ export type NotificationReaderConfig = { enabled: boolean; apps: UpiAppId[]; sam
 /** Merchant memory by payee name, for signals with no payee UPI ID. `nameKey` is normalised. */
 export type MerchantNameMemory = { nameKey: string; walletId: string; lastName: string };
 
+/**
+ * A payment signal as a signal reader returns it: one shape for every source. `receivedAt` is the
+ * signal time. `sender` is the bank sender ID, or the UPI app's name for a notification.
+ */
+export type ReadSignal = ParsedDebitSms & { id: string; source: SignalSource; app: UpiAppId | null; sender: string; receivedAt: string };
+
 /** A signal as the duplicate rule sees it. `at` is when it arrived. */
 export type SignalKey = { source: SignalSource; amount: Paise; upiRef: string | null; payeeUpiId: string | null; at: string };

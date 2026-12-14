@@ -176,12 +176,14 @@ describe('LedgerWrites.pairSignal', () => {
   const confirmed = entry('e1', { source: 'notification', verification: 'notification', smsId: 'n-gpay-1' });
   const partner = sms('n-gpay-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', entryId: 'e1' });
   const second = sms('s1', { status: 'matched', entryId: 'e1', pairedId: 'n-gpay-1' });
-  const entryPatch = { verification: 'sms', upiRef: REF } as const;
+  const entryPatch = { patch: { verification: 'sms', upiRef: REF }, expected: 'confirmed' } as const;
 
   it.each<{ case: string; existing: Entry[]; saved: boolean; write: SignalWrite; verification: Entry['verification'] }>([
     { case: 'a new pair is saved and raises the entry', existing: [confirmed], saved: false, write: 'saved', verification: 'sms' },
     { case: 'the same signal read twice is seen', existing: [confirmed], saved: true, write: 'seen', verification: 'notification' },
     { case: 'its UPI reference on another entry is seen', existing: [confirmed, entry('other', { upiRef: REF })], saved: false, write: 'seen', verification: 'notification' },
+    // Ticket 01 follow-up: refunded since the scan read it, the entry keeps its verification.
+    { case: 'refunded since the scan read it: changed, nothing written', existing: [{ ...confirmed, status: 'cancelled' }], saved: false, write: 'changed', verification: 'notification' },
   ])('$case', async ({ existing, saved, write, verification }) => {
     const { repos, writes } = await setup(existing);
     await repos.bankSms.insert(partner, NOW);

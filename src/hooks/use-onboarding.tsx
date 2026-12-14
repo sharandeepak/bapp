@@ -158,7 +158,7 @@ export function useWalletCardStep() {
 export function useSetupSummary() {
   const { apps } = useDraft();
   const picked = savedUpiApps(apps);
-  return useServiceQuery(`onboarding-summary:${picked.join(',')}`, async (s) => s.paymentDetection.setupSummary(picked, await s.sms.permission()), {
+  return useServiceQuery(`onboarding-summary:${picked.join(',')}`, async (s) => s.paymentDetection.setupSummary(picked, await s.paymentDetection.smsPermission()), {
     foreground: true,
     settingKeys: ['upiNotifAnswers', 'smsEnabled', 'notificationsEnabled'],
   });

@@ -15,13 +15,13 @@ export type SmsSimulatorState =
  * false with a real SMS reader; hide the panel then.
  */
 export function useSmsSimulator() {
-  const { sms } = useServices();
+  const { simulator } = useServices();
   const [state, setState] = useState<SmsSimulatorState>({ status: 'ready', last: null });
 
   const simulateFor = async (entryId: string): Promise<ScanResult> => {
     setState({ status: 'loading' });
     try {
-      const last = await sms.simulatePayment(entryId);
+      const last = await simulator.simulatePayment(entryId);
       setState({ status: 'ready', last });
       return last;
     } catch (error) {
@@ -30,7 +30,7 @@ export function useSmsSimulator() {
     }
   };
 
-  return { available: sms.canSimulate(), state, simulateFor };
+  return { available: simulator.canSimulate(), state, simulateFor };
 }
 
 export type SignalSimulatorState =
@@ -58,7 +58,7 @@ function summary(result: ScanResult): string {
  * seen: one entry. `available` is false with a real reader.
  */
 export function useSignalSimulator() {
-  const { sms } = useServices();
+  const { simulator } = useServices();
   const [state, setState] = useState<SignalSimulatorState>({ status: 'ready', last: null, lastSignalId: null });
   const lastSignalId = state.lastSignalId;
 
@@ -76,7 +76,7 @@ export function useSignalSimulator() {
 
   const notify = (entryId: string | null) =>
     run(async () => {
-      const result = await sms.simulateNotification(await sms.sampleNotification(entryId));
+      const result = await simulator.simulateNotification(await simulator.sampleNotification(entryId));
       const saved = [...result.added, ...result.confirmed][0]?.smsId ?? result.unassigned[0]?.id ?? null;
       return { result, signalId: saved };
     });
@@ -84,11 +84,11 @@ export function useSignalSimulator() {
   const smsForLast = () =>
     run(async () => {
       if (lastSignalId === null) throw new Error('Simulate a UPI notification first.');
-      return { result: await sms.simulateSmsFor(lastSignalId), signalId: null };
+      return { result: await simulator.simulateSmsFor(lastSignalId), signalId: null };
     });
 
   return {
-    available: sms.canSimulateNotifications(),
+    available: simulator.canSimulateNotifications(),
     state,
     /** What the last simulation did, for the panel's status line. */
     lastSummary: state.status === 'ready' && state.last ? summary(state.last) : null,

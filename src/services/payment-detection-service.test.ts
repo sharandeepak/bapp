@@ -1,8 +1,11 @@
 import type { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/memory';
 import type { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import type { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
+import type { CardAccess } from '@/types/payments';
+import type { NotificationSample } from '@/types/signals';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 
 import { fixedClock } from './clock';
@@ -14,8 +17,10 @@ import { SettingsService } from './settings-service';
 
 const NOW = '2026-12-09T12:00:00.000Z';
 
-function setup({ access = 'unavailable', overlay = 'unavailable' }: { access?: PermissionState; overlay?: PermissionState } = {}) {
-  const repos = memoryRepositories();
+type Setup = { access?: PermissionState; overlay?: PermissionState; sms?: PermissionState; card?: CardAccess };
+
+function setup({ access = 'unavailable', overlay = 'unavailable', sms = 'unavailable', card = 'unavailable' }: Setup = {}) {
+  const repos = { ...memoryRepositories(), smsInbox: new MemorySmsInboxRepository(sms, card) };
   const clock = fixedClock(NOW);
   const settings = new SettingsService(repos.settings, clock);
   const haptics = new HapticsService(repos.haptics, settings);
@@ -24,7 +29,7 @@ function setup({ access = 'unavailable', overlay = 'unavailable' }: { access?: P
   notifications.state = access;
   device.overlay = overlay;
   const service = new PaymentDetectionService(repos, { clock, ids: sequentialIds(), settings, haptics, events: new AppEvents() });
-  return { service, settings, notifications, device, fired: (repos.haptics as MemoryHapticsRepository).fired };
+  return { service, settings, notifications, device, repos, fired: (repos.haptics as MemoryHapticsRepository).fired };
 }
 
 // SPEC.md F1: steps 5 to 8 only on Android.
@@ -106,5 +111,72 @@ describe('PaymentDetectionService.setupSummary', () => {
     const rows = await service.setupSummary(['bhim'], sms);
     expect(rows.map((r) => r.label)).toEqual(['Notification access', 'BHIM', 'Bank SMS', 'Wallet card']);
     expect(rows.find((r) => r.id === 'sms')?.pill.text).toBe(expected);
+  });
+});
+
+// SPEC.md section 10: READ_SMS permission, and the "Read bank SMS" setting it turns on.
+describe('PaymentDetectionService.requestSmsPermission', () => {
+  it.each<{ case: string; sms: PermissionState; smsEnabled: boolean }>([
+    { case: 'granted turns SMS reading on', sms: 'granted', smsEnabled: true },
+    { case: 'denied leaves it off', sms: 'denied', smsEnabled: false },
+    { case: 'unavailable leaves it off', sms: 'unavailable', smsEnabled: false },
+  ])('$case', async ({ sms, smsEnabled }) => {
+    const { service, settings } = setup({ sms });
+    await expect(service.requestSmsPermission()).resolves.toBe(sms);
+    await expect(service.smsPermission()).resolves.toBe(sms);
+    expect(await settings.get('smsEnabled')).toBe(smsEnabled);
+  });
+});
+
+// SPEC.md section 10: the Payment cards row.
+describe('PaymentDetectionService.cardAccess', () => {
+  it.each<{ case: string; card: CardAccess }>([
+    { case: 'ready', card: 'ready' },
+    { case: 'needs SMS', card: 'needs-sms' },
+    { case: 'needs overlay', card: 'needs-overlay' },
+    { case: 'unavailable', card: 'unavailable' },
+  ])('$case', async ({ card }) => {
+    const { service } = setup({ card });
+    await expect(service.cardAccess()).resolves.toBe(card);
+    await expect(service.requestCardAccess()).resolves.toBe(card);
+  });
+});
+
+// Story 28: "Save notification samples": the switch tells the listener, off clears them, Share writes a file.
+describe('PaymentDetectionService notification samples', () => {
+  const sample = (title: string, parsed: boolean): NotificationSample => ({ app: 'gpay', postedAt: NOW, title, body: 'Ref ############', parsed });
+
+  it.each<{ case: string; on: boolean; left: number }>([
+    { case: 'on keeps the samples and tells the listener', on: true, left: 2 },
+    { case: 'off clears them and tells the listener', on: false, left: 0 },
+  ])('$case', async ({ on, left }) => {
+    const { service, notifications } = setup();
+    notifications.simulate(null, sample('₹### paid to Swiggy', true));
+    notifications.simulate(null, sample('₹### received from Ravi', false));
+    await service.setNotificationSamples(on);
+    await expect(service.notificationSamples()).resolves.toHaveLength(left);
+    expect(notifications.config?.samples).toBe(on);
+  });
+
+  it('a change to a listener setting sends the config again', async () => {
+    const { settings, notifications } = setup();
+    await settings.set('upiApps', ['paytm']);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications.config?.apps).toEqual(['paytm']);
+  });
+
+  it.each<{ case: string; samples: NotificationSample[]; expected: { count: number; shared: boolean; fileName: string | null }; text: string | null }>([
+    { case: 'no samples: nothing to share', samples: [], expected: { count: 0, shared: false, fileName: null }, text: null },
+    {
+      case: 'samples are written newest first with the app and whether each read as a payment',
+      samples: [sample('₹### received from Ravi', false), sample('₹### paid to Swiggy', true)],
+      expected: { count: 2, shared: true, fileName: 'bapp-notification-samples-2026-12-09.txt' },
+      text: `${NOW} GPay (read as a payment)\n₹### paid to Swiggy\nRef ############\n\n${NOW} GPay (skipped)\n₹### received from Ravi\nRef ############\n`,
+    },
+  ])('share: $case', async ({ samples, expected, text }) => {
+    const { service, notifications, repos } = setup();
+    for (const s of samples) notifications.simulate(null, s);
+    await expect(service.shareNotificationSamples()).resolves.toEqual(expected);
+    expect(expected.fileName ? repos.files.written.get(expected.fileName) : null).toBe(text);
   });
 });

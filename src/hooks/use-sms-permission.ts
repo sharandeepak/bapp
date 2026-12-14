@@ -9,7 +9,7 @@ import { useServiceQuery } from './use-service-query';
  * end as "Not verified". `retry` checks the permission again after an error.
  */
 export function useSmsPermission() {
-  const { state, retry, write } = useServiceQuery<PermissionState>('sms-permission', (s) => s.sms.permission(), { foreground: true });
-  const request = (): Promise<PermissionState> => write((s) => s.sms.requestPermission());
+  const { state, retry, write } = useServiceQuery<PermissionState>('sms-permission', (s) => s.paymentDetection.smsPermission(), { foreground: true });
+  const request = (): Promise<PermissionState> => write((s) => s.paymentDetection.requestSmsPermission());
   return { state, request, retry };
 }

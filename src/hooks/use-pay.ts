@@ -2,17 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 
 import { formatINR, parseAmountInput, UPI_LIMIT } from '@/lib/money';
 import type { SuggestionReason } from '@/services/categories';
+import type { AppEvent } from '@/services/events';
 import { canPrefill, prefillFillsAmount, QR_ERROR_MESSAGES, UPI_APP_NAMES, type PaymentQuote, type PaymentSetup, type PrefillInput, type WalletChip } from '@/services/payment-service';
 import type { Paise } from '@/types/ledger';
 import type { ParsedQr } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
-import { useAppEvents } from './use-app-events';
+import { selectPayWallet } from './pay-wallet';
 import { useHaptics } from './use-haptics';
+import { useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 
 /** SPEC.md section 4 step 4.3: "Opening CRED with ₹200 filled in" (or "Scan the QR in GPay and pay ₹200") shows for about a second before the app opens. */
 export const OPENING_MS = 1000;
+
+/** Balances on the chips change after any entry or wallet write. */
+const onBalanceChange = (event: AppEvent) => event.type === 'entries-changed' || event.type === 'wallets-changed';
 
 /**
  * How the payment leaves the app once the hold exists (SPEC.md section 4). `prefill` opens the UPI
@@ -109,14 +114,21 @@ export function usePay(raw: string) {
   const { payments } = useServices();
   const haptics = useHaptics();
 
-  const [load, setLoad] = useState<{ status: 'loading' } | { status: 'error'; error: Error } | { status: 'ready'; qr: ParsedQr; setup: PaymentSetup }>({
-    status: 'loading',
-  });
-  const [attempt, setAttempt] = useState(0);
-  const [refresh, setRefresh] = useState(0);
+  // Parse and load chips. A write elsewhere re-reads balances without resetting the person's choices.
+  const query = useServiceQuery(
+    `pay:${raw}`,
+    async (s): Promise<{ qr: ParsedQr; setup: PaymentSetup } | null> => {
+      const parsed = s.payments.parseQr(raw);
+      // An invalid QR is shown from `parsed` below; there is nothing to load.
+      return parsed.ok ? { qr: parsed.qr, setup: await s.payments.prepare(parsed.qr) } : null;
+    },
+    { events: onBalanceChange },
+  );
   const [amountText, setAmountText] = useState('');
-  const [walletId, setWalletId] = useState<string | null>(null);
-  const [picked, setPicked] = useState(false);
+  /** The chip the person tapped. Until then, and when it is no longer a chip, the suggestion is selected. */
+  const [pickedWalletId, setPickedWalletId] = useState<string | null>(null);
+  /** The first read's suggestion (`undefined` until it lands), so a re-read never moves the selection. */
+  const [preselectedId, setPreselectedId] = useState<string | null | undefined>(undefined);
   const [note, setNote] = useState('');
   const [remember, setRemember] = useState(true);
   const [chosenApp, setChosenApp] = useState<UpiAppId | null>(null);
@@ -126,32 +138,10 @@ export function usePay(raw: string) {
   // One hold per tap: blocks a second tap before React re-renders with the `saving` phase.
   const inFlight = useRef(false);
 
-  // Parse and load chips. `refresh` re-reads balances after any write without resetting choices.
-  useEffect(() => {
-    let active = true;
-    const parsed = payments.parseQr(raw);
-    // An invalid QR is shown from `parseError` below; there is nothing to load.
-    if (!parsed.ok) return;
-    payments
-      .prepare(parsed.qr)
-      .then((setup) => {
-        if (!active) return;
-        setLoad({ status: 'ready', qr: parsed.qr, setup });
-        // First load: preselect the suggestion and fill a shop-set amount.
-        setWalletId((current) => (current && setup.wallets.some((w) => w.id === current) ? current : (setup.suggestion?.walletId ?? null)));
-        setAmountText((current) => (parsed.qr.amount !== null ? formatINR(parsed.qr.amount).replace('₹', '') : current));
-      })
-      .catch((error: Error) => active && setLoad({ status: 'error', error }));
-    return () => {
-      active = false;
-    };
-  }, [payments, raw, attempt, refresh]);
-
-  useAppEvents((event) => {
-    if (event.type === 'entries-changed' || event.type === 'wallets-changed') setRefresh((n) => n + 1);
-  });
-
-  const app = chosenApp ?? (load.status === 'ready' ? load.setup.app : null);
+  const load = query.state;
+  const ready = load.status === 'ready' ? load.data : null;
+  if (ready && preselectedId === undefined) setPreselectedId(ready.setup.suggestion?.walletId ?? null);
+  const app = chosenApp ?? ready?.setup.app ?? null;
   const parsed = payments.parseQr(raw);
 
   // The opening overlay shows for about a second, then the hand-off runs.
@@ -174,15 +164,24 @@ export function usePay(raw: string) {
     };
   }, [phase.name, payments, app, openingPrefill]);
 
-  const ready = parsed.ok && load.status === 'ready' ? load : null;
   const shopAmount = parsed.ok ? parsed.qr.amount : null;
-  const amount: AmountField = shopAmount !== null ? { text: amountText, value: shopAmount, locked: true, error: null } : readAmount(amountText, false);
-  const selected = ready?.setup.wallets.find((w) => w.id === walletId) ?? null;
+  // A shop-set amount fills the read-only field.
+  const amount: AmountField =
+    shopAmount !== null ? { text: formatINR(shopAmount).replace('₹', ''), value: shopAmount, locked: true, error: null } : readAmount(amountText, false);
+  const wallets = ready?.setup.wallets ?? [];
+  const { walletId, picked, suggested } = selectPayWallet({
+    chipIds: wallets.map((w) => w.id),
+    pickedId: pickedWalletId,
+    preselectedId: preselectedId ?? null,
+    suggestedId: ready?.setup.suggestion?.walletId ?? null,
+  });
+  const selected = wallets.find((w) => w.id === walletId) ?? null;
   const canPay = selected !== null && amount.value !== null && amount.value > 0 && amount.error === null;
 
   let state: PayState;
   if (!parsed.ok) state = { status: 'error', error: new Error(QR_ERROR_MESSAGES[parsed.error]) };
-  else if (!ready) state = load as PayState;
+  else if (load.status === 'error') state = { status: 'error', error: load.error };
+  else if (!ready) state = { status: 'loading' };
   else {
     const { qr, setup } = ready;
     const merchantName = qr.payeeName ?? qr.payeeUpiId;
@@ -194,7 +193,7 @@ export function usePay(raw: string) {
         amount,
         wallets: setup.wallets,
         selectedWalletId: selected?.id ?? null,
-        suggestionReason: picked ? null : (setup.suggestion?.reason ?? null),
+        suggestionReason: !picked && suggested ? (setup.suggestion?.reason ?? null) : null,
         quote: selected ? payments.quote(selected.available, amount.value) : null,
         note,
         remember,
@@ -247,15 +246,14 @@ export function usePay(raw: string) {
 
   return {
     state,
-    retry: () => setAttempt((n) => n + 1),
+    retry: query.retry,
     /** Ignored when the shop set the amount. */
     setAmountText: (text: string) => {
       if (!amount.locked) setAmountText(text);
     },
     selectWallet: (id: string) => {
       if (id === walletId) return;
-      setWalletId(id);
-      setPicked(true);
+      setPickedWalletId(id);
       void haptics.selection();
     },
     setNote,

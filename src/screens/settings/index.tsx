@@ -68,7 +68,8 @@ export function Settings() {
   const failed = appearance.find((s) => s.state.status === 'error');
 
   const runExport = async () => {
-    if (exporter.state.status === 'running') return;
+    // `state` lags a re-render; `isRunning` stops a double tap showing "Couldn't export".
+    if (exporter.isRunning()) return;
     const result = await exporter.run();
     if (result) setToast({ id: ++toastId.current, kind: 'success', text: result.shared ? 'Export ready.' : `Saved ${result.fileName}.` });
     else setToast({ id: ++toastId.current, kind: 'error', text: "Couldn't export. Try again." });
@@ -93,16 +94,16 @@ export function Settings() {
           ) : (
             <>
               <StackedRow icon={ContrastIcon} label="Theme">
-                <SegmentedControl options={THEME_OPTIONS} value={theme.state.value} onChange={(v) => writer.run('theme', v)} surface="card" accessibilityLabel="Theme" testID="theme-control" />
+                <SegmentedControl options={THEME_OPTIONS} value={theme.state.data} onChange={(v) => writer.run('theme', v)} surface="card" accessibilityLabel="Theme" testID="theme-control" />
               </StackedRow>
               <StackedRow icon={WalletIcon} label="Wallet cards" note="Each wallet uses its own colour. Change it in Edit wallet.">
-                <SegmentedControl options={TILE_OPTIONS} value={tileStyle.state.value} onChange={(v) => writer.run('tileStyle', v)} surface="card" accessibilityLabel="Wallet cards" testID="tile-style-control" />
+                <SegmentedControl options={TILE_OPTIONS} value={tileStyle.state.data} onChange={(v) => writer.run('tileStyle', v)} surface="card" accessibilityLabel="Wallet cards" testID="tile-style-control" />
               </StackedRow>
               <Row
                 icon={VibrateIcon}
                 label="Haptics"
                 divider={false}
-                control={<Toggle value={haptics.state.value} onValueChange={(v) => writer.run('haptics', v)} accessibilityLabel="Haptics" testID="haptics-toggle" />}
+                control={<Toggle value={haptics.state.data} onValueChange={(v) => writer.run('haptics', v)} accessibilityLabel="Haptics" testID="haptics-toggle" />}
               />
             </>
           )}
@@ -212,7 +213,7 @@ function PaymentsSection() {
         status={{ text: 'A card asks which wallet for an unknown merchant', color: colors.textMuted }}
         control={
           <Toggle
-            value={askNew.state.status === 'ready' && askNew.state.value}
+            value={askNew.state.status === 'ready' && askNew.state.data}
             onValueChange={(on) => writer.run('askNewMerchants', on)}
             disabled={askNew.state.status !== 'ready'}
             accessibilityLabel="Ask about new merchants"

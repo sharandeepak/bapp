@@ -33,7 +33,7 @@ function Seed() {
   const onboarded = useSetting('onboardedAt');
   const onboarding = useCompleteOnboarding();
   const status = onboarded.state.status;
-  const alreadyOnboarded = onboarded.state.status === 'ready' && onboarded.state.value !== null;
+  const alreadyOnboarded = onboarded.state.status === 'ready' && onboarded.state.data !== null;
   // One seed per visit: `run` is a new function each render, and a second concurrent run could
   // insert the wallets twice.
   const started = useRef(false);

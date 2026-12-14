@@ -39,7 +39,7 @@ function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
     <FloatingNav
       activeTab={activeTab}
       // Unmatched bank debits (SPEC.md F3). The badge stays hidden while loading or on error.
-      reviewCount={review.state.status === 'ready' ? review.state.count : 0}
+      reviewCount={review.state.status === 'ready' ? review.state.data.length : 0}
       bottomInset={insets.bottom}
       onTabPress={onTabPress}
       onScanPress={() => router.push('/scan')}

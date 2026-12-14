@@ -37,7 +37,7 @@ function RootStack() {
 
   // Until onboarding sets `onboardedAt`, only the onboarding routes exist, so every
   // other URL lands on /onboarding/welcome.
-  const onboarded = state.value !== null;
+  const onboarded = state.data !== null;
   const sheet = {
     presentation: "formSheet" as const,
     sheetAllowedDetents: [0.6, 1],

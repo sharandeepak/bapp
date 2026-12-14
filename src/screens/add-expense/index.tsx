@@ -32,18 +32,23 @@ export function AddExpense({ walletId }: { walletId?: string }) {
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  const onResult = (result: 'invalid' | 'failed' | 'not-enough' | 'added') => {
+  // `busy`: a second tap landed while the first save runs. The first tap's result drives the
+  // screen, so this one does nothing. `invalid` shows its message inline with no haptic.
+  const onResult = (result: 'busy' | 'invalid' | 'failed' | 'not-enough' | 'added') => {
     if (result === 'added') close();
     else if (result === 'not-enough') haptics.notify('warning');
     else if (result === 'failed') haptics.notify('error');
   };
 
+  // A second tap while the first save runs gets no haptic: it writes nothing.
   const submit = async () => {
+    if (form.isSaving()) return;
     haptics.impact('light');
     onResult(await form.submit());
   };
 
   const payAnyway = async () => {
+    if (form.isSaving()) return;
     haptics.notify('warning');
     onResult(await form.payAnyway());
   };

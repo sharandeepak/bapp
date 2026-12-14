@@ -93,14 +93,14 @@ export function Review() {
           <ErrorState title="Couldn't load To review" line={state.error.message} onRetry={retry} testID="review-error" />
         </View>
       ) : null}
-      {state.status === 'ready' && state.items.length === 0 ? (
+      {state.status === 'ready' && state.data.length === 0 ? (
         <Animated.View entering={FadeIn.duration(fade)} style={[styles.empty, column, { paddingBottom: navClearance }]}>
           <EmptyState bare title="Nothing to review" line="Bank debits we can't match to a payment will show up here." testID="review-empty" />
         </Animated.View>
       ) : null}
-      {state.status === 'ready' && state.items.length > 0 ? (
+      {state.status === 'ready' && state.data.length > 0 ? (
         <Animated.FlatList
-          data={state.items}
+          data={state.data}
           itemLayoutAnimation={closeGap}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, column, { paddingBottom: navClearance + insets.bottom }]}

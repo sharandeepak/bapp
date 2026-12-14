@@ -1,55 +1,14 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import type { Services } from '@/services';
-import type { SettingKey, UpiAppId, UpiNotifAnswer } from '@/types/settings';
+import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 
 import { useAction } from './use-action';
-import { type QueryState, toError } from './use-service-query';
+import { useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 
 export type { AppRowView, DetectionView, DetectionWarning, StatusPill } from '@/services/detection-view';
 export type { SetupRow } from '@/services/setup-summary';
-
-/**
- * Reads device state for payment detection. Re-reads when the app returns from an Android
- * settings page (AppState `active`) and when one of `settingKeys` is saved. `key` restarts the read.
- */
-export function useDeviceQuery<T>(key: string, load: (services: Services) => Promise<T>, settingKeys: readonly SettingKey[] = []) {
-  const services = useServices();
-  const [version, setVersion] = useState(0);
-  const [state, setState] = useState<QueryState<T>>({ status: 'loading' });
-  const read = useEffectEvent(() => load(services));
-  const watches = useEffectEvent((changed: SettingKey) => settingKeys.includes(changed));
-
-  useEffect(() => {
-    let active = true;
-    read().then(
-      (data) => active && setState({ status: 'ready', data }),
-      (error: unknown) => active && setState({ status: 'error', error: toError(error) }),
-    );
-    return () => {
-      active = false;
-    };
-  }, [key, version]);
-
-  useEffect(() => {
-    const bump = () => setVersion((n) => n + 1);
-    const appState = AppState.addEventListener('change', (next) => next === 'active' && bump());
-    const unsubscribe = services.settings.subscribe((changed) => watches(changed) && bump());
-    return () => {
-      appState.remove();
-      unsubscribe();
-    };
-  }, [services]);
-
-  const retry = () => {
-    setState({ status: 'loading' });
-    setVersion((n) => n + 1);
-  };
-
-  return { state, retry };
-}
 
 /**
  * "Open settings" for one UPI app, then "Are <app> notifications on now?" when you come back
@@ -85,6 +44,8 @@ export function useAppNotifCheck() {
   });
 
   const open = async (app: UpiAppId) => {
+    // A second tap while a page is opening would ask about the wrong app on return.
+    if (opening.isRunning()) return;
     void haptics.impact('light');
     setAsking(null);
     opened.current = app;
@@ -113,13 +74,16 @@ export function useAppNotifCheck() {
 /** Settings > Payment detection (SPEC.md section 8): sources, per-app rows and the paused-reader warning. */
 export function usePaymentDetection() {
   const { paymentDetection, haptics } = useServices();
-  const { state, retry } = useDeviceQuery(
+  const { state, retry } = useServiceQuery(
     'payment-detection',
     // Coming back from Notification access turns "Read payment notifications" on when granted.
     async (s) => {
       await s.paymentDetection.syncNotificationAccess();
       return s.paymentDetection.detection();
-    }, ['upiApps', 'upiNotifAnswers', 'notificationsEnabled']);
+    },
+    // Re-read on return from an Android settings page and when a watched setting is saved.
+    { foreground: true, settingKeys: ['upiApps', 'upiNotifAnswers', 'notificationsEnabled'] },
+  );
   const check = useAppNotifCheck();
   const opener = useAction(async (open: () => Promise<void>) => {
     void haptics.impact('light');

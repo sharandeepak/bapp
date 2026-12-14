@@ -17,7 +17,7 @@ export function useNotificationSamples() {
   const enabled = useSetting('notificationSamples');
   // Samples change on the phone without an app event; a toggle or share re-reads them.
   const [version, setVersion] = useState(0);
-  const samples = useServiceQuery<NotificationSample[]>(`samples-${version}`, (services) => services.sms.notificationSamples(), () => false);
+  const samples = useServiceQuery<NotificationSample[]>(`samples-${version}`, (services) => services.sms.notificationSamples());
   const toggle = useAction(async (on: boolean) => {
     await sms.setNotificationSamples(on);
     setVersion((n) => n + 1);

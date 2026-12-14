@@ -36,6 +36,8 @@ export function EntryDetail({ entryId }: { entryId: string }) {
    * confirmed payment). A failure fires the error haptic and keeps the sheet open.
    */
   const act = async (run: () => Promise<unknown>, haptic?: () => void, onDone?: () => void) => {
+    // `busy` lags a re-render: a second tap before it would read its ignored run as a failure.
+    if (all.some((a) => a.isRunning())) return;
     haptic?.();
     const done = (await run()) !== undefined;
     if (!done) {

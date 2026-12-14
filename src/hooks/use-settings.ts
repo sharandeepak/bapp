@@ -1,6 +1,5 @@
 import Constants from 'expo-constants';
-import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { useState } from 'react';
 
 import { nextResetStep, type ExportResult, type ResetStep } from '@/services/data-service';
 import { cardRowView, smsRowView, walletCountLabels } from '@/services/settings-view';
@@ -39,7 +38,7 @@ export function useWalletCounts() {
   return useServiceQuery(
     'wallet-counts',
     async (s) => walletCountLabels(await s.wallets.list({ includeArchived: true })),
-    onLedgerChange,
+    { events: onLedgerChange },
   );
 }
 
@@ -58,7 +57,7 @@ export function useSmsSetting() {
   let state: SmsRowState = { status: 'loading' };
   if (permission.status === 'error') state = { status: 'error', error: permission.error };
   else if (enabled.status === 'error') state = { status: 'error', error: enabled.error };
-  else if (permission.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: smsRowView(permission.permission, enabled.value) };
+  else if (permission.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: smsRowView(permission.data, enabled.data) };
 
   const setOn = async (on: boolean) => {
     if (state.status !== 'ready' || state.view.disabled) return;
@@ -86,47 +85,23 @@ export type CardRowState = { status: 'loading' } | { status: 'error'; error: Err
  * then opens the "Display over other apps" page. Re-checks when the app returns from system settings.
  */
 export function useCardSetting() {
-  const { sms, haptics } = useServices();
+  const { haptics } = useServices();
   const { state: enabled } = useSetting('smsEnabled');
-  const [access, setAccess] = useState<{ status: 'loading' } | { status: 'ready'; value: CardAccess } | { status: 'error'; error: Error }>({ status: 'loading' });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const check = () =>
-      sms
-        .cardAccess()
-        .then((value) => active && setAccess({ status: 'ready', value }))
-        .catch((error: Error) => active && setAccess({ status: 'error', error }));
-    check();
-    const appState = AppState.addEventListener('change', (next) => next === 'active' && check());
-    return () => {
-      active = false;
-      appState.remove();
-    };
-  }, [sms, attempt]);
+  const { state: access, retry, write } = useServiceQuery<CardAccess>('card-access', (s) => s.sms.cardAccess(), { foreground: true });
 
   let state: CardRowState = { status: 'loading' };
   if (access.status === 'error') state = { status: 'error', error: access.error };
   else if (enabled.status === 'error') state = { status: 'error', error: enabled.error };
-  else if (access.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: cardRowView(access.value, enabled.value) };
+  else if (access.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: cardRowView(access.data, enabled.data) };
 
   const request = async () => {
     if (state.status !== 'ready' || !state.view.actionable) return;
     void haptics.selection();
-    try {
-      setAccess({ status: 'ready', value: await sms.requestCardAccess() });
-    } catch (error) {
-      setAccess({ status: 'error', error: error as Error });
-    }
+    // A failed request shows as the row's error state, with "Tap to try again".
+    await write((s) => s.sms.requestCardAccess()).catch(() => undefined);
   };
 
-  /** Checks the permissions again after an error. */
-  const retry = () => {
-    setAccess({ status: 'loading' });
-    setAttempt((n) => n + 1);
-  };
-
+  // `retry` checks the permissions again after an error.
   return { state, request, retry };
 }
 
@@ -145,7 +120,7 @@ export function useExport() {
       throw error;
     }
   });
-  return { run: action.run, state: action.state, result, clear: () => setResult(null) };
+  return { run: action.run, isRunning: action.isRunning, state: action.state, result, clear: () => setResult(null) };
 }
 
 export type ResetState = { step: ResetStep; action: ActionState };
@@ -176,7 +151,8 @@ export function useResetApp() {
       setStep(nextResetStep(step, 'continue'));
       return;
     }
-    if (step !== 'final' || action.state.status === 'running') return;
+    // `isRunning` holds before the screen re-renders, so a double tap resets once and fires no error haptic.
+    if (step !== 'final' || action.isRunning()) return;
     void haptics.impact('heavy');
     // On success the root layout swaps to onboarding. On failure the last question stays with the error.
     if (await action.run()) setStep('idle');

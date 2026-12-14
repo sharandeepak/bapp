@@ -27,7 +27,7 @@ export function OnboardingSms() {
     void sms.request().catch(() => undefined);
   };
 
-  const view = sms.state.status === 'ready' ? permissionCardView(sms.state.permission) : sms.state.status;
+  const view = sms.state.status === 'ready' ? permissionCardView(sms.state.data) : sms.state.status;
   const bold = { fontFamily: fontFamily.semiBold, color: colors.text };
 
   return (

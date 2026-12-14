@@ -28,7 +28,8 @@ export function useManageWallets() {
   });
 
   const move = async (id: string, toIndex: number) => {
-    if (state.status !== 'ready') return;
+    // A move while the last order is still saving is ignored: it would read as a failure and undo the first move.
+    if (state.status !== 'ready' || reorder.isRunning()) return;
     const order = walletOrderAfterMove(state.data, id, toIndex);
     if (order.join() === state.data.map((w) => w.id).join()) return;
     void haptics.selection();
@@ -40,6 +41,8 @@ export function useManageWallets() {
   };
 
   const archiveWallet = async (id: string): Promise<boolean> => {
+    // A second tap while the first archive runs: the first tap's result closes the sheet.
+    if (archive.isRunning()) return false;
     void haptics.impact('heavy');
     const ok = (await archive.run(id)) === true;
     if (!ok) void haptics.notify('error');

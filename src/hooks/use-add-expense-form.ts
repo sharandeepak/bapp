@@ -21,7 +21,8 @@ export type AddExpensePhase =
  * Add expense sheet (SPEC.md F6, design `add`): amount, wallet chips (preselected from a wallet
  * screen), note and a day from the 1st of this month to today. `submit` saves a confirmed manual
  * debit, or moves to the not-enough phase; `payAnyway` then saves it as an overspend (A6).
- * Service errors ("Keep the note to 100 characters.") land in `error`.
+ * Service errors ("Keep the note to 100 characters.") land in `error`. A tap while a save runs
+ * resolves with `busy` and writes nothing (architecture review bug 3: one tap, one entry).
  */
 export function useAddExpenseForm(initialWalletId?: string) {
   const wallets = useWalletList();
@@ -46,6 +47,8 @@ export function useAddExpenseForm(initialWalletId?: string) {
   };
 
   const save = async (payAnyway: boolean) => {
+    // A second tap while the first save runs: the action ignores it, so report it as nothing happened.
+    if (add.isRunning()) return 'busy' as const;
     const amount = parseAmountInput(amountText);
     if (amount === null || amount <= 0) {
       setAmountError('Enter an amount');
@@ -84,6 +87,8 @@ export function useAddExpenseForm(initialWalletId?: string) {
     /** Back to the form after the not-enough sheet is cancelled. */
     backToEditing: () => setPhase({ name: 'editing' }),
     saving: add.state.status === 'running',
+    /** True from a tap until its save settles, before the screen re-renders. Check it before a tap's haptic. */
+    isSaving: add.isRunning,
     error: add.state.status === 'error' ? add.state.error.message : null,
     submit: () => save(false),
     payAnyway: () => save(true),

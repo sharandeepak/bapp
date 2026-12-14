@@ -924,5 +924,5 @@ src/
 1. Confirm or change assumed defaults A1 to A12.
 2. Send 3 or 4 of your bank's UPI debit SMS (account digits masked) for parser tests.
 3. P4 needs Expo's cloud build (EAS). That needs a free Expo account that you create, and an Android phone.
-4. Can Android's authorization client get a Gmail token for a chosen Google account when two are connected, and from a background worker with no Activity? Check before building P5.
+4. Answered by spike 06 on 2026-12-14 (Android API 37): yes to both. `AuthorizationRequest` with `setAccount` returns a `gmail.readonly` token for the chosen account. A WorkManager worker in a cold process gets a token with no UI from `getAuthorizationClient(applicationContext)`, including a new one from Google after `clearToken`. Not measured: token lifetime (Google says one hour) and job delays on Xiaomi, Oppo, Vivo and OnePlus.
 5. Send masked debit alert emails from each bank you use, for parser tests.

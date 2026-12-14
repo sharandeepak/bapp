@@ -29,7 +29,9 @@ class OutsidePaymentReceiver : BroadcastReceiver() {
     // The same broadcast delivered twice gives the same id, so it shows one card.
     val id = "sms-${parts[0].timestampMillis}-${(sender + body).hashCode()}"
     val signal = CardSignal(id, "sms", sms.amount, sms.upiRef, sms.payeeUpiId, System.currentTimeMillis())
-    val enabled = OutsideCardStore.readState(context)?.enabled == true
-    PaymentCard.handle(context, sms, signal, sourceEnabled = enabled, sourceLabel = null)
+    val state = OutsideCardStore.readState(context)
+    // Rule 6: the account the SMS names, with the bank from its header (the app's published `smsBanks`).
+    val account = state?.let { SmsAccountParser.parse(sender, body, it.smsBanks) } ?: SignalAccount.NONE
+    PaymentCard.handle(context, sms, signal, sourceEnabled = state?.enabled == true, sourceLabel = null, account = account)
   }
 }

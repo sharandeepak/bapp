@@ -14,11 +14,11 @@ const CHOICE: CardChoice = {
 };
 const STATE: CardState = {
   enabled: true, notificationsEnabled: false, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: '2027-01-01T00:00:00.000Z',
-  wallets: [], memory: {}, nameMemory: {}, brands: [], holds: [],
-  rules: { samePaymentMs: 600000, holdBeforeMs: 1800000, holdAfterMs: 60000, brandPrefixMin: 5, appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' } },
+  wallets: [], memory: {}, nameMemory: {}, brands: [], holds: [], accounts: { picked: false, list: [] }, smsBanks: {},
+  rules: { samePaymentMs: 600000, holdBeforeMs: 1800000, holdAfterMs: 60000, brandPrefixMin: 5, appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600000 },
 };
 const REQUEST: CardRequest = {
-  signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAt: '2026-12-20T04:00:00.000Z', sourceLabel: null,
+  signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAt: '2026-12-20T04:00:00.000Z', sourceLabel: null, bankId: 'hdfc', accountLast4: '4321',
 };
 
 // SPEC.md section 5, payments made outside bapp: choices saved by OutsideCardStore.kt.
@@ -117,17 +117,17 @@ describe('NativeWalletCardRepository.show', () => {
     {
       case: 'sends the signal with its time in epoch ms, and reports an open card',
       opts: {}, request: REQUEST, expected: true,
-      sent: { signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAtMs: T0, sourceLabel: null },
+      sent: { signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAtMs: T0, sourceLabel: null, bankId: 'hdfc', accountLast4: '4321' },
     },
     {
       case: 'the card refused (duplicate, pending payment, setting off)',
       opts: { opens: false }, request: REQUEST, expected: false,
-      sent: { signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAtMs: T0, sourceLabel: null },
+      sent: { signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAtMs: T0, sourceLabel: null, bankId: 'hdfc', accountLast4: '4321' },
     },
     {
       case: 'missing fields and a label pass through',
-      opts: {}, request: { ...REQUEST, source: 'notification', upiRef: null, payeeUpiId: null, payeeName: null, sourceLabel: 'GPay' }, expected: true,
-      sent: { signalId: 's1', source: 'notification', amount: 20000, upiRef: null, payeeUpiId: null, payeeName: null, signalAtMs: T0, sourceLabel: 'GPay' },
+      opts: {}, request: { ...REQUEST, source: 'notification', upiRef: null, payeeUpiId: null, payeeName: null, sourceLabel: 'GPay', bankId: null, accountLast4: null }, expected: true,
+      sent: { signalId: 's1', source: 'notification', amount: 20000, upiRef: null, payeeUpiId: null, payeeName: null, signalAtMs: T0, sourceLabel: 'GPay', bankId: null, accountLast4: null },
     },
     { case: 'a build made before show existed opens nothing', opts: { beforeShow: true }, request: REQUEST, expected: false, sent: null },
     { case: 'a build without the card opens nothing', opts: { old: true }, request: REQUEST, expected: false, sent: null },

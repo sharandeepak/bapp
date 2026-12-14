@@ -16,33 +16,42 @@ object PaymentCard {
    * `sourceEnabled`: an extra gate from the caller. The source's own setting comes from the card
    * state (`sourceOn`), so a caller that passes true still respects it.
    * `sourceLabel`: where the card says the payment was seen ("GPay"); null keeps the card's "Bank SMS".
+   * `account`: the bank and account the signal names, for rule 6 (tracked accounts).
+   * `signal.atMs` is the signal time; the duplicate list and rule 5 (fresh) use the phone clock as now.
    * Returns true when the card opened. With no published state (the app has not run since install
    * or update) nothing opens and nothing is recorded: the next scan finds the signal.
    */
-  fun handle(context: Context, debit: DebitSms, signal: CardSignal, sourceEnabled: Boolean, sourceLabel: String?): Boolean {
+  fun handle(
+    context: Context,
+    debit: DebitSms,
+    signal: CardSignal,
+    sourceEnabled: Boolean,
+    sourceLabel: String?,
+    account: SignalAccount = SignalAccount.NONE,
+  ): Boolean {
     val state = OutsideCardStore.readState(context) ?: return false
     val windowMs = state.rules.samePaymentMs
+    val nowMs = System.currentTimeMillis()
     // The app's own scan handles it. Recorded, so the other source's signal for it shows no card later.
     if (AppVisibility.foreground) {
-      RecentCards.decide(context, signal, signal.atMs, eligible = true, windowMs = windowMs)
+      RecentCards.decide(context, signal, nowMs, eligible = true, windowMs = windowMs)
       return false
     }
     val known = OutsideCard.knownWallet(state, debit)
     val eligible =
       sourceEnabled &&
-        sourceOn(state, signal) &&
+        CardDecision.block(signal, account, state, nowMs) == null &&
         state.wallets.isNotEmpty() &&
-        !OutsideCard.nearHold(state, signal.atMs) &&
         Settings.canDrawOverlays(context) &&
         (known != null || state.askNewMerchants)
     // Always decide, so a second signal pairs with the first even when this one shows no card.
-    if (!RecentCards.decide(context, signal, signal.atMs, eligible, windowMs)) return false
+    if (!RecentCards.decide(context, signal, nowMs, eligible, windowMs)) return false
 
-    val now = signal.atMs
     val choiceId = UUID.randomUUID().toString()
     // A known merchant is added even if the card is closed at once; Change replaces this choice.
+    // Its time is the signal time, so the scan matches it to the signal it saves.
     if (known != null) {
-      OutsideCardStore.putChoice(context, CardChoice(choiceId, debit.amount, debit.upiRef, debit.payeeUpiId, now, known, "auto", now))
+      OutsideCardStore.putChoice(context, CardChoice(choiceId, debit.amount, debit.upiRef, debit.payeeUpiId, signal.atMs, known, "auto", nowMs))
     }
 
     val card = Intent(context, OutsideCardActivity::class.java).apply {
@@ -53,7 +62,7 @@ object PaymentCard {
       putExtra(OutsideCardActivity.EXTRA_PAYEE_UPI, debit.payeeUpiId)
       putExtra(OutsideCardActivity.EXTRA_PAYEE_NAME, debit.payeeName)
       putExtra(OutsideCardActivity.EXTRA_PAYEE_LABEL, debit.payeeName ?: debit.payeeUpiId)
-      putExtra(OutsideCardActivity.EXTRA_RECEIVED_AT, now)
+      putExtra(OutsideCardActivity.EXTRA_RECEIVED_AT, signal.atMs)
       putExtra(OutsideCardActivity.EXTRA_KNOWN_WALLET, known)
       if (sourceLabel != null) putExtra(OutsideCardActivity.EXTRA_SOURCE_LABEL, sourceLabel)
     }
@@ -66,15 +75,4 @@ object PaymentCard {
       false
     }
   }
-
-  /**
-   * "Read bank SMS" for an SMS, "Read payment notifications" for a notification. Any other source
-   * (bank email) reaches the card only through the app's `showCardAsync`, which checks its own setting.
-   */
-  private fun sourceOn(state: CardState, signal: CardSignal): Boolean =
-    when (signal.source) {
-      "sms" -> state.enabled
-      "notification" -> state.notificationsEnabled
-      else -> true
-    }
 }

@@ -1,0 +1,46 @@
+package expo.modules.smsinbox
+
+/** The bank and account a signal names, for rule 6. Null when it names none (a UPI notification). */
+data class SignalAccount(val bankId: String?, val last4: String?) {
+  companion object {
+    val NONE = SignalAccount(null, null)
+  }
+}
+
+/**
+ * Kotlin copy of `cardBlock` and `cardDecision` in src/services/outside-card.ts (SPEC.md section 5,
+ * payments made outside bapp, rules 1 and 4 to 6, and the duplicate rule). The numbers come from
+ * the published state; modules/sms-inbox/contract/card-rules.json (cardDecision) runs the same rows
+ * on both sides. Access, "Display over other apps" and "Ask about new merchants" stay in PaymentCard.
+ */
+object CardDecision {
+  /**
+   * The first rule `signal` fails, or null: "source-off" (its setting; a bank email's gate is its
+   * connected mailbox, so it has none here), "stale" (signal time more than `freshMs` from now,
+   * either way), "pending" (a bapp payment pending near it), "account" (its account does not count).
+   */
+  fun block(signal: CardSignal, account: SignalAccount, state: CardState, nowMs: Long): String? {
+    if ((signal.source == "sms" && !state.enabled) || (signal.source == "notification" && !state.notificationsEnabled)) return "source-off"
+    if (Math.abs(nowMs - signal.atMs) > state.rules.freshMs) return "stale"
+    if (OutsideCard.nearHold(state, signal.atMs)) return "pending"
+    if (!accountCounts(account, state.accounts)) return "account"
+    return null
+  }
+
+  /** "open", "carded" (the payment opened a card already), or the rule `block` names. */
+  fun decide(signal: CardSignal, account: SignalAccount, state: CardState, recent: List<CardedSignal>, nowMs: Long): String =
+    block(signal, account, state, nowMs)
+      ?: if (SignalDedup.shouldOpenCard(signal, recent, nowMs, state.rules.samePaymentMs)) "open" else "carded"
+
+  /**
+   * `accountVerdict` in src/services/tracked-accounts.ts, "count" only: no bank, or before the
+   * pick, counts; a named account counts when tracked; no account counts when exactly one account
+   * at that bank is tracked.
+   */
+  private fun accountCounts(account: SignalAccount, accounts: CardAccounts): Boolean {
+    val bankId = account.bankId ?: return true
+    if (!accounts.picked) return true
+    val last4 = account.last4 ?: return accounts.list.count { it.bankId == bankId && it.state == "tracked" } == 1
+    return accounts.list.any { it.bankId == bankId && it.last4 == last4 && it.state == "tracked" }
+  }
+}

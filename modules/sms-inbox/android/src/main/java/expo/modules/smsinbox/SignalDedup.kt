@@ -17,8 +17,11 @@ data class CardSignal(
   val atMs: Long,
 )
 
-/** A signal the card opened for. `paired`: a signal from the other source already matched it. */
-data class CardedSignal(val signal: CardSignal, val paired: Boolean)
+/**
+ * A signal the card opened for. `pairedWith`: the sources whose signal for the same payment already
+ * joined it (one signal per source, ticket 11), so a third source still finds it.
+ */
+data class CardedSignal(val signal: CardSignal, val pairedWith: Set<String>)
 
 /**
  * Kotlin copy of src/services/signal-dedup.ts (.scratch/payment-signals/spec.md, duplicate rule):
@@ -38,11 +41,11 @@ object SignalDedup {
     return true
   }
 
-  /** Rule 4: the oldest unpaired carded signal that is the same payment. */
+  /** Rule 4: the oldest carded signal that is the same payment and that no signal from `signal`'s source joined yet. */
   fun pairFor(signal: CardSignal, recent: List<CardedSignal>, windowMs: Long): CardedSignal? =
     recent
       .sortedWith(compareBy<CardedSignal> { it.signal.atMs }.thenBy { it.signal.id })
-      .firstOrNull { it.signal.id != signal.id && !it.paired && samePayment(signal, it.signal, windowMs) }
+      .firstOrNull { it.signal.id != signal.id && signal.source !in it.pairedWith && samePayment(signal, it.signal, windowMs) }
 
   private fun fresh(recent: List<CardedSignal>, nowMs: Long, windowMs: Long) = recent.filter { nowMs - it.signal.atMs <= windowMs }
 
@@ -56,8 +59,8 @@ object SignalDedup {
     val kept = fresh(recent, nowMs, windowMs)
     if (kept.any { it.signal.id == signal.id }) return kept
     val partner = pairFor(signal, kept, windowMs)
-    if (partner != null) return kept.map { if (it.signal.id == partner.signal.id) it.copy(paired = true) else it }
-    return if (opened) kept + CardedSignal(signal, false) else kept
+    if (partner != null) return kept.map { if (it.signal.id == partner.signal.id) it.copy(pairedWith = it.pairedWith + signal.source) else it }
+    return if (opened) kept + CardedSignal(signal, emptySet()) else kept
   }
 }
 
@@ -73,8 +76,8 @@ object RecentCards {
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
   /**
-   * Decides and records in one step. `eligible` is every other card rule (access, setting,
-   * pending bapp payment, "Ask about new merchants"). `windowMs` is the published duplicate window.
+   * Decides and records in one step. `eligible` is every other card rule (CardDecision.block,
+   * access, "Ask about new merchants"). `nowMs` is the phone clock. `windowMs` is the published duplicate window.
    * Returns true when the card should open.
    */
   @Synchronized
@@ -91,16 +94,24 @@ object RecentCards {
       val array = JSONArray(raw)
       (0 until array.length()).mapNotNull { i ->
         val o = array.optJSONObject(i) ?: return@mapNotNull null
+        val source = o.optString("source")
+        val joined = o.optJSONArray("pairedWith")
+        val pairedWith = when {
+          joined != null -> (0 until joined.length()).map { joined.optString(it) }.toSet()
+          // Written by a build before ticket 16: only SMS and notifications carded, so the other one joined.
+          o.optBoolean("paired", false) -> setOf(if (source == "sms") "notification" else "sms")
+          else -> emptySet()
+        }
         CardedSignal(
           CardSignal(
             id = o.optString("id"),
-            source = o.optString("source"),
+            source = source,
             amount = o.optLong("amount", 0L),
             upiRef = if (o.isNull("upiRef")) null else o.optString("upiRef"),
             payeeUpiId = if (o.isNull("payeeUpiId")) null else o.optString("payeeUpiId"),
             atMs = o.optLong("atMs", 0L),
           ),
-          o.optBoolean("paired", false),
+          pairedWith,
         )
       }
     } catch (e: Exception) {
@@ -119,7 +130,7 @@ object RecentCards {
           put("upiRef", c.signal.upiRef ?: JSONObject.NULL)
           put("payeeUpiId", c.signal.payeeUpiId ?: JSONObject.NULL)
           put("atMs", c.signal.atMs)
-          put("paired", c.paired)
+          put("pairedWith", JSONArray(c.pairedWith.sorted()))
         },
       )
     }

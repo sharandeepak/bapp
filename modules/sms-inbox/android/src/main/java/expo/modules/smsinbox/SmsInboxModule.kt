@@ -85,7 +85,7 @@ class SmsInboxModule : Module() {
     AsyncFunction("showCardAsync") { json: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val request = CardRequestJson.parse(json) ?: throw CardRequestException()
-      PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel)
+      PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
     }
 
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.
@@ -128,7 +128,7 @@ class SmsPermissionException : CodedException("READ_SMS permission is not grante
 class CardRequestException : CodedException("The wallet card request has no signal id, source, amount or time")
 
 /** What `showCardAsync` asks for: the debit the card shows and the signal the duplicate rule records. */
-data class CardRequest(val debit: DebitSms, val signal: CardSignal, val sourceLabel: String?)
+data class CardRequest(val debit: DebitSms, val signal: CardSignal, val sourceLabel: String?, val account: SignalAccount)
 
 /** Reads `NativeCardRequest` JSON. Null when it is broken or has no id, amount or time. */
 object CardRequestJson {
@@ -148,6 +148,8 @@ object CardRequestJson {
           debit = DebitSms(amount, payeeUpiId, text(o, "payeeName"), upiRef),
           signal = CardSignal(id, source, amount, upiRef, payeeUpiId, atMs),
           sourceLabel = text(o, "sourceLabel"),
+          // Missing in requests from an app before ticket 16: no account, which counts.
+          account = SignalAccount(text(o, "bankId"), text(o, "accountLast4")),
         )
       }
     } catch (e: Exception) {

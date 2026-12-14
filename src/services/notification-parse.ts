@@ -1,6 +1,7 @@
 // .scratch/payment-signals/spec.md, parsing notifications. Pure: no storage, no clock. The exact
 // wording per app is not known yet; add a row to notification-parse.test.ts before changing a
-// pattern. UpiNotification.kt keeps a Kotlin copy (notification-parse-kotlin.test.ts checks it).
+// pattern. UpiNotification.kt keeps a Kotlin copy; both run the rows of
+// modules/sms-inbox/contract/card-rules.json.
 import { parseAmountInput } from '@/lib/money';
 import type { ParsedDebitSms } from '@/types/payments';
 import { UPI_APP_IDS, type UpiAppId } from '@/types/settings';
@@ -25,9 +26,6 @@ const NAME_TO = /\bto\s+(.+?)\s*(?:\b(?:using|via|from|on|with|through|for|succe
 const NOT_A_NAME = /\b(?:paid|sent|payments?|successful(?:ly)?|debited|transaction|upi|money|bank|google pay|gpay|phonepe|paytm|cred|bhim)\b/i;
 const HAS_LETTER = /[a-z]/i;
 const HAS_DIGIT = /\d/;
-
-/** Every pattern, in the order UpiNotification.kt declares its copies. */
-export const NOTIFICATION_PATTERNS: readonly RegExp[] = [SUCCESS_WORD, REJECT_WORD, AMOUNT, UPI_ID, REF, NAME_TO, NOT_A_NAME, HAS_LETTER, HAS_DIGIT];
 
 function payeeName(text: string, title: string): string | null {
   const named = NAME_TO.exec(text)?.[1]?.trim();

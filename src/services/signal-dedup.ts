@@ -1,5 +1,6 @@
 // .scratch/payment-signals/spec.md, duplicate rule: one payment, one entry, one card. Pure.
-// SignalDedup.kt keeps a Kotlin copy for the card (signal-dedup-kotlin.test.ts checks the window).
+// SignalDedup.kt keeps a Kotlin copy for the card. It reads the window from the card's published
+// state (CARD_RULES), and both run the rows of modules/sms-inbox/contract/card-rules.json.
 import type { Entry, Verification } from '@/types/ledger';
 import type { SignalKey, SignalSource } from '@/types/signals';
 

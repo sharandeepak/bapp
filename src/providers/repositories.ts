@@ -17,6 +17,7 @@ import { createSettingsRepository } from '@/repositories/settings/create';
 import { createSharerRepository } from '@/repositories/sharer/create';
 import { createSmsInboxRepository } from '@/repositories/sms-inbox/create';
 import { createUpiAppsRepository } from '@/repositories/upi-apps/create';
+import { createWalletCardRepository } from '@/repositories/wallet-card/create';
 import { createWalletsRepository } from '@/repositories/wallets/create';
 import type { Repositories } from '@/services';
 
@@ -31,6 +32,7 @@ export function createRepositories(db: AppDb): Repositories {
     paymentSignals: createPaymentSignalsRepository(db, entries),
     maintenance: createMaintenanceRepository(db),
     smsInbox: createSmsInboxRepository(),
+    walletCard: createWalletCardRepository(),
     paymentNotifications: createPaymentNotificationsRepository(),
     deviceSettings: createDeviceSettingsRepository(),
     upiApps: createUpiAppsRepository(),

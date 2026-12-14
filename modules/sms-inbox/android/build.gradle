@@ -12,4 +12,16 @@ android {
     versionCode 1
     versionName '1.0.0'
   }
+  // CardContractTest.kt reads the rows src/services/card-contract.test.ts runs in Jest.
+  sourceSets {
+    test {
+      resources.srcDirs += ['../contract']
+    }
+  }
+}
+
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+  // android.jar's org.json throws on the JVM; the real one parses the contract and the card state.
+  testImplementation 'org.json:json:20240303'
 }

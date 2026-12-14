@@ -15,6 +15,7 @@ import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
 import type { UpiAppsRepository } from '@/repositories/upi-apps';
+import type { WalletCardRepository } from '@/repositories/wallet-card';
 import type { WalletsRepository } from '@/repositories/wallets';
 
 import { AuthService } from './auth-service';
@@ -42,6 +43,7 @@ export type Repositories = {
   paymentSignals: PaymentSignalsRepository;
   maintenance: MaintenanceRepository;
   smsInbox: SmsInboxRepository;
+  walletCard: WalletCardRepository;
   paymentNotifications: PaymentNotificationsRepository;
   deviceSettings: DeviceSettingsRepository;
   upiApps: UpiAppsRepository;

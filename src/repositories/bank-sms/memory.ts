@@ -1,8 +1,8 @@
-import type { EntriesRepository, EntryPatch } from '@/repositories/entries';
-import type { Entry } from '@/types/ledger';
+import { EntryStatusChangedError, type EntriesRepository, type EntryPatch } from '@/repositories/entries';
+import type { Entry, EntryStatus } from '@/types/ledger';
 import type { BankSms, BankSmsStatus } from '@/types/payments';
 
-import type { AttachPatch, BankSmsPatch, BankSmsRepository } from './index';
+import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository } from './index';
 
 const newestFirst = (a: BankSms, b: BankSms) => {
   const ka = `${a.receivedAt}|${a.id}`;
@@ -30,10 +30,10 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return true;
   }
 
-  async insertMatched(sms: BankSms, entryPatch: AttachPatch, now: string): Promise<boolean> {
+  async insertMatched(sms: BankSms, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
     if (sms.entryId === null) throw new Error(`Matched SMS ${sms.id} needs an entry id`);
-    await this.patchEntry(sms.entryId, entryPatch, now);
+    await this.patchEntry(sms.entryId, entryPatch, now, expected);
     this.rows.set(sms.id, { ...sms });
     return true;
   }
@@ -50,15 +50,21 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return true;
   }
 
-  /** The memory entries repository spreads the patch, so `merchantUpiId` lands too. */
-  private async patchEntry(entryId: string, patch: AttachPatch, now: string): Promise<void> {
-    if (!(await this.entries.get(entryId))) throw new Error(`Entry ${entryId} not found`);
-    await this.entries.update(entryId, patch as EntryPatch, now);
+  /**
+   * Through the entries repository's guarded write, with the status read now when the caller
+   * expects none. The memory entries repository spreads the patch, so `merchantUpiId` lands too.
+   */
+  private async patchEntry(entryId: string, patch: AttachPatch, now: string, expected?: EntryStatus): Promise<void> {
+    const current = await this.entries.get(entryId);
+    if (!current) throw new Error(`Entry ${entryId} not found`);
+    const status = expected ?? current.status;
+    if (!(await this.entries.updateIf(entryId, status, patch as EntryPatch, now))) throw new EntryStatusChangedError(entryId, status);
   }
 
   async assign(smsId: string, entry: Entry, now: string): Promise<void> {
     const row = this.rows.get(smsId);
     if (!row) throw new Error(`Bank SMS ${smsId} not found`);
+    if (row.status !== 'unassigned') throw new SignalNotUnassignedError(smsId, row.status);
     await this.entries.insert(entry, now);
     this.rows.set(smsId, { ...row, status: 'assigned', entryId: entry.id });
     const paired = row.pairedId === null ? undefined : this.rows.get(row.pairedId);

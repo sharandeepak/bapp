@@ -295,6 +295,62 @@ describe('SmsService.scanAndMatch outcomes', () => {
   });
 });
 
+// Architecture review bug 1: the scan reads pending payments, then waits on the SMS inbox. A
+// payment you cancel in that gap stays cancelled: neither auto-confirm nor an SMS confirms it. A
+// payment you mark as paid in that gap is not auto-confirmed, and its SMS raises it to `sms`
+// (SPEC.md section 12, SMS after marked as paid), never a second entry.
+describe('SmsService.scanAndMatch with a status change during the scan', () => {
+  it.each<{
+    case: string;
+    setup: Setup;
+    during: 'cancel' | 'paid';
+    entry: Pick<Entry, 'status' | 'verification'>;
+    confirmed: string[];
+    upgraded: string[];
+    autoConfirmed: string[];
+    sms: Record<string, Pick<BankSms, 'status' | 'entryId'>>;
+  }>([
+    {
+      case: 'payment past 30 minutes cancelled mid-scan is not auto-confirmed',
+      setup: { now: '2026-12-20T05:01:00.000Z', entries: [hold('p1')] },
+      during: 'cancel', entry: { status: 'cancelled', verification: null },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: {},
+    },
+    {
+      case: 'payment cancelled mid-scan is not confirmed by its SMS, which goes to To review',
+      setup: { entries: [hold('p1')], inbox: [inbox('s1')] },
+      during: 'cancel', entry: { status: 'cancelled', verification: null },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: { s1: { status: 'unassigned', entryId: null } },
+    },
+    {
+      case: 'payment past 30 minutes marked paid mid-scan stays manual, not auto',
+      setup: { now: '2026-12-20T05:01:00.000Z', entries: [hold('p1')] },
+      during: 'paid', entry: { status: 'confirmed', verification: 'manual' },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: {},
+    },
+    {
+      case: 'payment marked paid mid-scan: its SMS raises it to sms, no second entry',
+      setup: { entries: [hold('p1')], inbox: [inbox('s1')] },
+      during: 'paid', entry: { status: 'confirmed', verification: 'sms' },
+      confirmed: [], upgraded: ['p1'], autoConfirmed: [], sms: { s1: { status: 'matched', entryId: 'p1' } },
+    },
+  ])('$case', async ({ setup: s, during, entry, confirmed, upgraded, autoConfirmed, sms }) => {
+    const { repos, services, smsInbox } = await setup(s);
+    const read = smsInbox.readSince.bind(smsInbox);
+    smsInbox.readSince = async (iso) => {
+      await (during === 'cancel' ? services.ledger.cancelPending('p1') : services.ledger.markPaid('p1'));
+      return read(iso);
+    };
+    const result = await services.sms.scanAndMatch();
+    expect(await repos.entries.get('p1')).toMatchObject(entry);
+    expect((await repos.entries.list({ direction: 'out', limit: 50 })).items.map((e) => e.id)).toEqual(['p1']);
+    expect(result.confirmed.map((e) => e.id)).toEqual(confirmed);
+    expect(result.upgraded.map((e) => e.id)).toEqual(upgraded);
+    expect(result.autoConfirmed.map((e) => e.id)).toEqual(autoConfirmed);
+    for (const [id, expected] of Object.entries(sms)) expect(await repos.bankSms.get(id)).toMatchObject(expected);
+  });
+});
+
 // SPEC.md F3: To review list, badge, assign and ignore.
 describe('SmsService review', () => {
   const unassigned = [

@@ -173,6 +173,8 @@ type StartCase = {
   entries: Partial<Entry>[];
   memory: MerchantMemory | null;
   events: AppEvent[];
+  /** A confirmed spend from Food before paying, so the balance can start below zero. */
+  spent?: number;
 };
 
 const HOLD: Partial<Entry> = {
@@ -242,6 +244,15 @@ describe('PaymentService.startPayment', () => {
       events: [],
     },
     {
+      case: 'bug 2: balance -₹1, paying ₹5 is ₹6 short, as Add expense says',
+      input: { amount: 500 },
+      entries: [],
+      spent: 100100,
+      expected: { status: 'not-enough', walletName: 'Food', available: -100, shortfall: 600 },
+      memory: null,
+      events: [],
+    },
+    {
       case: 'Other with no monthly amount never asks and is not an overspend',
       input: { walletId: 'other', amount: 16000 },
       expected: { status: 'held', entryId: 'id-1', memorySaved: true },
@@ -304,8 +315,9 @@ describe('PaymentService.startPayment', () => {
     { case: 'above the UPI limit is refused', input: { amount: 10_000_001, payAnyway: true }, expected: { throws: 'Amount above UPI limit' }, entries: [], memory: null, events: [] },
     { case: 'archived wallet is refused', input: { walletId: 'old' }, expected: { throws: 'Pick a wallet' }, entries: [], memory: null, events: [] },
     { case: 'unknown wallet is refused', input: { walletId: 'nope' }, expected: { throws: 'Pick a wallet' }, entries: [], memory: null, events: [] },
-  ])('$case', async ({ input, expected, entries, memory, events }) => {
+  ])('$case', async ({ input, expected, entries, memory, events, spent }) => {
     const t = await setup();
+    if (spent) await t.repos.entries.insert({ ...credit('food', spent), id: 'spent', kind: 'debit', source: 'manual', verification: 'manual' }, NOW);
     const full: StartPaymentInput = { qr: TEA, walletId: 'food', amount: 20000, note: null, remember: true, ...input };
     const run = t.services.payments.startPayment(full);
 

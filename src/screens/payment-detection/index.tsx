@@ -1,8 +1,8 @@
 // Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
 // bapp's notification reader. Bank email: one Sources row per mailbox with when it was last fetched,
-// or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" while none is connected; and a
-// note at the top when fetching is paused. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
+// or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" or "Add Gmail account" while
+// fewer than two are listed; and a note at the top when fetching is paused. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -97,7 +97,12 @@ export function PaymentDetection() {
                   )
                 }
               />
-              <BankEmailRows mailboxes={mailboxes} canConnect={mail.state.status === 'ready' && mail.state.data.canConnect} connectHint={mail.state.status === 'ready' ? mail.state.data.connectHint : 'Read-only'} />
+              <BankEmailRows
+                mailboxes={mailboxes}
+                canConnect={mail.state.status === 'ready' && mail.state.data.canConnect}
+                connectLabel={mail.state.status === 'ready' ? mail.state.data.connectLabel : 'Connect Gmail'}
+                connectHint={mail.state.status === 'ready' ? mail.state.data.connectHint : 'Read-only'}
+              />
               {mail.state.status === 'loading' ? <Row icon={MailIcon} label="Bank email" status={{ text: 'Checking…', color: muted }} testID="detection-mail-loading" /> : null}
               {mail.state.status === 'error' ? (
                 <Row
@@ -153,10 +158,11 @@ export function PaymentDetection() {
 
 /**
  * Bank email rows (SPEC.md section 5, connected mailboxes): each mailbox with its last fetch, or
- * "Gmail disconnected" with Reconnect; Remove asks once before revoking access; "Connect Gmail" while
- * none is connected, with the supported banks. A failed action shows its message under the rows.
+ * "Gmail disconnected" with Reconnect; Remove asks once before revoking access; "Connect Gmail" with
+ * none listed, "Add Gmail account" with one (up to two), with the supported banks. A failed action
+ * shows its message under the rows.
  */
-function BankEmailRows({ mailboxes, canConnect, connectHint }: { mailboxes: MailboxStatusRow[]; canConnect: boolean; connectHint: string }) {
+function BankEmailRows({ mailboxes, canConnect, connectLabel, connectHint }: { mailboxes: MailboxStatusRow[]; canConnect: boolean; connectLabel: string; connectHint: string }) {
   const { colors } = useTheme();
   const haptics = useHaptics();
   const actions = useMailboxActions();
@@ -164,6 +170,8 @@ function BankEmailRows({ mailboxes, canConnect, connectHint }: { mailboxes: Mail
   const muted = colors.textMuted;
   const running = actions.state.status === 'running';
   const failure = actions.state.status === 'error' ? actions.state.error.message : null;
+  // The label TalkBack reads matches the one on screen, including while connecting.
+  const connectText = running ? 'Connecting…' : connectLabel;
 
   const act = (run: () => Promise<unknown>, haptic: () => unknown) => {
     if (actions.isRunning()) return;
@@ -197,10 +205,10 @@ function BankEmailRows({ mailboxes, canConnect, connectHint }: { mailboxes: Mail
       {canConnect ? (
         <Row
           icon={MailIcon}
-          label={running ? 'Connecting…' : 'Connect Gmail'}
+          label={connectText}
           status={{ text: connectHint, color: muted }}
           onPress={running ? undefined : () => act(() => actions.connect(), () => haptics.impact('light'))}
-          accessibilityLabel={`Connect Gmail. ${connectHint}`}
+          accessibilityLabel={`${connectText}. ${connectHint}`}
           testID="detection-mail-connect"
         />
       ) : null}

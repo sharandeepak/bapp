@@ -11,6 +11,7 @@ import { payeeNameKey } from './notification-parse';
 import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
+import { repeatedAlerts, type AlertFields } from './same-alert';
 import { accountVerdict } from './tracked-accounts';
 
 /** Everything one scan decides from. The scan service loads it; nothing here reads a repository. */
@@ -120,8 +121,10 @@ export function scanWindows(signals: ReadSignal[]): { saved: TimeWindow; confirm
  * Read signals not saved before, oldest first. `seen` is what `PaymentSignalsRepository.listSeen` returns
  * for the read: saved signals with a read id or reference. A reference repeats within a source only
  * for the same message; across sources it pairs instead. A repeat inside the read counts once.
+ * The scan service sizes its windows from these: a superset of `freshSignals`, which needs the saved
+ * signals those windows load.
  */
-export function freshSignals(signals: ReadSignal[], seen: Pick<PaymentSignal, 'id' | 'source' | 'upiRef'>[]): ReadSignal[] {
+export function unseenSignals(signals: ReadSignal[], seen: Pick<PaymentSignal, 'id' | 'source' | 'upiRef'>[]): ReadSignal[] {
   const refKey = (s: Pick<ReadSignal, 'source' | 'upiRef'>) => (s.upiRef === null ? null : `${s.source}:${s.upiRef}`);
   const seenIds = new Set(seen.map((s) => s.id));
   const usedRefs = new Set(seen.flatMap((s) => refKey(s) ?? []));
@@ -134,6 +137,17 @@ export function freshSignals(signals: ReadSignal[], seen: Pick<PaymentSignal, 'i
     fresh.push(signal);
   }
   return fresh;
+}
+
+/**
+ * `unseenSignals`, less each bank email that repeats an alert seen in either mailbox
+ * (`repeatedAlerts`), so it never reaches the duplicate rule as a second signal. `seen` is the
+ * saved signals the planner loaded.
+ */
+export function freshSignals(signals: ReadSignal[], seen: AlertFields[]): ReadSignal[] {
+  const fresh = unseenSignals(signals, seen);
+  const repeats = repeatedAlerts(fresh, seen);
+  return repeats.size === 0 ? fresh : fresh.filter((s) => !repeats.has(s.id));
 }
 
 /**

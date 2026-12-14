@@ -3,7 +3,7 @@ import type { Paise } from './ledger';
 import type { ParsedDebitSms } from './payments';
 import type { UpiAppId } from './settings';
 
-/** Where a payment signal came from. Both are stored in `bank_sms`. */
+/** Where a payment signal came from. Both are stored in `payment_signals`. */
 export type SignalSource = 'sms' | 'notification';
 
 /** What the native notification listener reports, for Settings > Payment detection. Times are ISO 8601 UTC. */

@@ -25,6 +25,17 @@ export class DuplicateUpiRefError extends Error {
 }
 
 /**
+ * The entry is missing or soft-deleted. Thrown by writes that need a live entry, such as linking a
+ * payment signal to it (`payment_signals.entry_id` has no foreign key).
+ */
+export class EntryNotFoundError extends Error {
+  constructor(readonly entryId: string) {
+    super(`Entry ${entryId} not found`);
+    this.name = 'EntryNotFoundError';
+  }
+}
+
+/**
  * Architecture review bug 1: the entry no longer has the status the caller read, so a write that
  * depends on it is refused. Thrown by writes that change an entry together with another table.
  */

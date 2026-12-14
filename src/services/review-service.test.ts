@@ -1,7 +1,7 @@
 import { WALLETS } from '@/repositories/entries/contract';
 import { testServices } from '@/testing/services';
 import type { Entry } from '@/types/ledger';
-import type { BankSms, MerchantMemory } from '@/types/payments';
+import type { PaymentSignal, MerchantMemory } from '@/types/payments';
 
 import type { AppEvent } from './events';
 import { SmsNotInReviewError, WalletUnavailableError } from './review-service';
@@ -17,7 +17,7 @@ function hold(id: string, over: Partial<Entry> = {}): Entry {
   };
 }
 
-function savedSms(id: string, over: Partial<BankSms> = {}): BankSms {
+function savedSms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: '612345678901', status: 'unassigned', entryId: null,
@@ -25,11 +25,11 @@ function savedSms(id: string, over: Partial<BankSms> = {}): BankSms {
   };
 }
 
-async function setup(s: { entries?: Entry[]; saved?: BankSms[] } = {}) {
+async function setup(s: { entries?: Entry[]; saved?: PaymentSignal[] } = {}) {
   const { repos, services } = testServices(NOW);
   for (const w of WALLETS) await repos.wallets.insert(w, NOW);
   for (const e of s.entries ?? []) await repos.entries.insert(e, NOW);
-  for (const b of s.saved ?? []) await repos.bankSms.insert(b, NOW);
+  for (const b of s.saved ?? []) await repos.paymentSignals.insert(b, NOW);
   const events: AppEvent[] = [];
   services.events.subscribe((e) => events.push(e));
   return { repos, services, events };
@@ -72,7 +72,7 @@ describe('ReviewService', () => {
     };
     expect(entry).toEqual(full);
     expect(await repos.entries.get('id-1')).toEqual(full);
-    expect(await repos.bankSms.get('new')).toMatchObject({ status: 'assigned', entryId: 'id-1' });
+    expect(await repos.paymentSignals.get('new')).toMatchObject({ status: 'assigned', entryId: 'id-1' });
     await expect(services.review.reviewCount()).resolves.toBe(1);
     expect(events).toEqual([{ type: 'entries-changed', walletIds: [walletId] }, { type: 'review-changed' }]);
   });
@@ -112,7 +112,7 @@ describe('ReviewService', () => {
 
 // SPEC.md section 5, payments made outside bapp: assigning a To review signal remembers its payee.
 describe('ReviewService.assign remembers the payee', () => {
-  it.each<{ case: string; saved: BankSms; expected: { upi: MerchantMemory | null; name: string | null } }>([
+  it.each<{ case: string; saved: PaymentSignal; expected: { upi: MerchantMemory | null; name: string | null } }>([
     { case: 'by UPI ID when the signal has one', saved: savedSms('s1', { payeeUpiId: 'Q123456@ybl', payeeName: 'Shop' }), expected: { upi: { upiId: 'q123456@ybl', walletId: 'food', lastName: 'Shop' }, name: null } },
     { case: 'by payee name when it has no UPI ID', saved: savedSms('s1', { payeeUpiId: null, payeeName: 'SHARMA TEA' }), expected: { upi: null, name: 'food' } },
     { case: 'nothing with neither', saved: savedSms('s1', { payeeUpiId: null, payeeName: null }), expected: { upi: null, name: null } },
@@ -128,6 +128,6 @@ describe('ReviewService.assign remembers the payee', () => {
     const sms = savedSms('s1', { status: 'matched', pairedId: 'n-1', payeeName: 'SHARMA TEA' });
     const { services, repos } = await setup({ saved: [notification, sms] });
     await expect(services.review.assign('n-1', 'food')).resolves.toMatchObject({ source: 'notification', verification: 'sms', upiRef: '612345678901', merchantUpiId: 'tea@okaxis', smsId: 'n-1' });
-    expect((await repos.bankSms.get('s1'))?.entryId).toBe('id-1');
+    expect((await repos.paymentSignals.get('s1'))?.entryId).toBe('id-1');
   });
 });

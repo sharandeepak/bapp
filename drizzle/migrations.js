@@ -6,6 +6,7 @@ import m0001 from './0001_wallets_ledger.sql';
 import m0002 from './0002_payment_signals.sql';
 import m0003 from './0003_signal_checks.sql';
 import m0004 from './0004_notification_entries.sql';
+import m0005 from './0005_payment_signals_rename.sql';
 
   export default {
     journal,
@@ -14,7 +15,8 @@ import m0004 from './0004_notification_entries.sql';
 m0001,
 m0002,
 m0003,
-m0004
+m0004,
+m0005
     }
   }
   

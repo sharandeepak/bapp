@@ -1,5 +1,5 @@
 import type { Entry, Wallet } from '@/types/ledger';
-import type { BankSms, CardChoice } from '@/types/payments';
+import type { PaymentSignal, CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type WriteOutcome } from './scan-planner';
@@ -31,7 +31,7 @@ function signal(id: string, ms: number, over: Partial<ReadSignal> = {}): ReadSig
 }
 
 /** A signal saved by an earlier scan. */
-const saved = (id: string, ms: number, over: Partial<BankSms> = {}): BankSms => ({ ...signal(id, ms), status: 'unassigned', entryId: null, pairedId: null, ...over });
+const saved = (id: string, ms: number, over: Partial<PaymentSignal> = {}): PaymentSignal => ({ ...signal(id, ms), status: 'unassigned', entryId: null, pairedId: null, ...over });
 
 /** A pending bapp payment of ₹200 to tea@okaxis, started at T0. */
 const debit = (id: string, over: Partial<Entry> = {}): Entry => ({
@@ -423,6 +423,53 @@ describe('planScan: duplicate rule', () => {
     expect(got).toEqual(writes);
     expect(ids(summary.attached)).toEqual(attached);
     expect(summary.duplicates).toBe(duplicates);
+  });
+});
+
+// Ticket 03: `payment_signals.entry_id` links only to a live entry (the repository refuses a missing
+// one). A second signal links to its partner's entry only while that entry still exists.
+describe('planScan: duplicate rule, the entry a pair links to', () => {
+  const added = confirmed('added', { source: 'notification', verification: 'notification', merchantUpiId: null });
+  it.each<{ case: string; scan: Partial<ScanInput>; outcomes?: Record<string, WriteOutcome>; links: (string | null)[] }>([
+    {
+      case: 'partner entry still there: the signal links to it',
+      scan: { saved: [saved('n-1', 0, { status: 'assigned', entryId: 'added' })], entries: [added], signals: [signal('s1', 4 * MIN, { upiRef: R1 })] },
+      links: ['added'],
+    },
+    {
+      case: 'partner entry cancelled: the signal still links to it',
+      scan: { saved: [saved('n-1', 0, { status: 'assigned', entryId: 'added' })], entries: [{ ...added, status: 'cancelled' }], signals: [signal('s1', 4 * MIN, { upiRef: R1 })] },
+      links: ['added'],
+    },
+    {
+      case: 'partner entry deleted before the scan: the signal links to none',
+      scan: { saved: [saved('n-1', 0, { status: 'matched', entryId: 'gone' })], signals: [signal('s1', 4 * MIN, { upiRef: R1 })] },
+      links: [null],
+    },
+    {
+      case: 'partner entry deleted while the scan read: the retry links to none',
+      scan: { saved: [saved('n-1', 0, { status: 'assigned', entryId: 'added' })], entries: [added], signals: [signal('s1', 4 * MIN, { upiRef: R1 })] },
+      outcomes: { 'pair s1 ~ n-1 -> added sms': { kind: 'changed', current: null } },
+      links: ['added', null],
+    },
+    {
+      case: 'partner in To review: the signal links to none until it is placed',
+      scan: { saved: [saved('n-1', 0)], signals: [signal('s1', 4 * MIN, { upiRef: R1 })] },
+      links: [null],
+    },
+  ])('$case', ({ scan, outcomes = {}, links }) => {
+    const left = new Map(Object.entries(outcomes));
+    const got: (string | null)[] = [];
+    const plan = planScan(input(scan));
+    let step = plan.next();
+    while (!step.done) {
+      const write = step.value;
+      if (write.kind === 'pair') got.push(write.signal.entryId);
+      const forced = left.get(label(write));
+      left.delete(label(write));
+      step = plan.next(forced ?? (write.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(write), learned: write.learn } : { kind: 'saved' }));
+    }
+    expect(got).toEqual(links);
   });
 });
 

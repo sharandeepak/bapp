@@ -1,5 +1,5 @@
-import { SignalNotUnassignedError } from '@/repositories/bank-sms';
-import { sms } from '@/repositories/bank-sms/contract';
+import { SignalNotUnassignedError } from '@/repositories/payment-signals';
+import { sms } from '@/repositories/payment-signals/contract';
 import { entry, WALLETS } from '@/repositories/entries/contract';
 import { wallet } from '@/repositories/wallets/contract';
 import { memoryRepositories } from '@/testing/services';
@@ -147,19 +147,22 @@ describe('LedgerWrites.matchSignal', () => {
   const patch = { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 's1', resolvedAt: NOW } as const;
   const matched = sms('s1', { status: 'matched', entryId: 'p1' });
 
-  it.each<{ case: string; current: Entry['status']; write: SignalWrite; status: Entry['status']; saved: boolean }>([
+  it.each<{ case: string; current: Entry['status']; deleted?: boolean; write: SignalWrite; status: Entry['status'] | undefined; saved: boolean }>([
     { case: 'still pending: confirmed and saved', current: 'pending', write: 'saved', status: 'confirmed', saved: true },
     { case: 'cancelled since the scan read it: changed, nothing written', current: 'cancelled', write: 'changed', status: 'cancelled', saved: false },
     { case: 'marked paid since the scan read it: changed, nothing written', current: 'confirmed', write: 'changed', status: 'confirmed', saved: false },
-  ])('$case', async ({ current, write, status, saved }) => {
+    // Ticket 03: the repository refuses a link to a missing entry; the scan treats it as changed, not a failed scan.
+    { case: 'deleted since the scan read it: changed, nothing written', current: 'pending', deleted: true, write: 'changed', status: undefined, saved: false },
+  ])('$case', async ({ current, deleted, write, status, saved }) => {
     const { repos, writes } = await setup([entry('p1', { status: current, source: 'qr', verification: null })]);
+    if (deleted) await repos.entries.softDelete('p1', NOW);
     await expect(writes.matchSignal(matched, patch, 'pending')).resolves.toBe(write);
     expect((await repos.entries.get('p1'))?.status).toBe(status);
-    expect(await repos.bankSms.get('s1')).toEqual(saved ? matched : null);
+    expect(await repos.paymentSignals.get('s1')).toEqual(saved ? matched : null);
   });
 
   it.each<{ case: string; seed: (repos: ReturnType<typeof memoryRepositories>) => Promise<unknown> }>([
-    { case: 'the same signal id read twice is seen', seed: (repos) => repos.bankSms.insert(sms('s1'), NOW) },
+    { case: 'the same signal id read twice is seen', seed: (repos) => repos.paymentSignals.insert(sms('s1'), NOW) },
     { case: 'its UPI reference already on another entry is seen', seed: (repos) => repos.entries.insert(entry('other', { upiRef: REF }), NOW) },
   ])('$case, and the entry stays pending', async ({ seed }) => {
     const { repos, writes } = await setup([entry('p1', { status: 'pending', source: 'qr', verification: null })]);
@@ -178,18 +181,22 @@ describe('LedgerWrites.pairSignal', () => {
   const second = sms('s1', { status: 'matched', entryId: 'e1', pairedId: 'n-gpay-1' });
   const entryPatch = { patch: { verification: 'sms', upiRef: REF }, expected: 'confirmed' } as const;
 
-  it.each<{ case: string; existing: Entry[]; saved: boolean; write: SignalWrite; verification: Entry['verification'] }>([
+  it.each<{ case: string; existing: Entry[]; saved: boolean; deleted?: boolean; write: SignalWrite; verification: Entry['verification'] | undefined }>([
     { case: 'a new pair is saved and raises the entry', existing: [confirmed], saved: false, write: 'saved', verification: 'sms' },
     { case: 'the same signal read twice is seen', existing: [confirmed], saved: true, write: 'seen', verification: 'notification' },
     { case: 'its UPI reference on another entry is seen', existing: [confirmed, entry('other', { upiRef: REF })], saved: false, write: 'seen', verification: 'notification' },
     // Ticket 01 follow-up: refunded since the scan read it, the entry keeps its verification.
     { case: 'refunded since the scan read it: changed, nothing written', existing: [{ ...confirmed, status: 'cancelled' }], saved: false, write: 'changed', verification: 'notification' },
-  ])('$case', async ({ existing, saved, write, verification }) => {
+    // Ticket 03: the repository refuses a link to a missing entry; the scan treats it as changed, not a failed scan.
+    { case: 'deleted since the scan read it: changed, nothing written', existing: [confirmed], saved: false, deleted: true, write: 'changed', verification: undefined },
+  ])('$case', async ({ existing, saved, deleted, write, verification }) => {
     const { repos, writes } = await setup(existing);
-    await repos.bankSms.insert(partner, NOW);
-    if (saved) await repos.bankSms.insert(sms('s1'), NOW);
+    await repos.paymentSignals.insert(partner, NOW);
+    if (saved) await repos.paymentSignals.insert(sms('s1'), NOW);
+    if (deleted) await repos.entries.softDelete('e1', NOW);
     await expect(writes.pairSignal(second, { upiRef: REF }, entryPatch)).resolves.toBe(write);
     expect((await repos.entries.get('e1'))?.verification).toBe(verification);
+    if (write !== 'saved') expect(await repos.paymentSignals.get('s1')).toEqual(saved ? sms('s1') : null);
   });
 });
 
@@ -219,7 +226,7 @@ describe('LedgerWrites.assignSignal', () => {
     { case: 'an ignored signal is refused', status: 'ignored', entries: 0, error: SignalNotUnassignedError },
   ])('$case', async ({ status, entries, error }) => {
     const { repos, writes } = await setup();
-    await repos.bankSms.insert(sms('s1', { status }), NOW);
+    await repos.paymentSignals.insert(sms('s1', { status }), NOW);
     const run = writes.assignSignal('s1', draft);
     if (error) await expect(run).rejects.toThrow(error as typeof Error);
     else await expect(run).resolves.toMatchObject({ id: 'id-1', smsId: 's1' });

@@ -199,7 +199,7 @@ merchant_names                       -- merchant memory for signals with a payee
   last_name   text not null
   created_at, updated_at, deleted_at
 
-bank_sms                             -- every payment signal: SMS, notification or bank email. Device only.
+payment_signals                      -- every payment signal: SMS, notification or bank email. Device only.
   id              text pk          -- Android SMS id, or "n-<app>-<unique>" for a notification
   received_at     text not null
   sender          text not null    -- bank sender ID, or the UPI app's name ("GPay")
@@ -210,7 +210,7 @@ bank_sms                             -- every payment signal: SMS, notification 
   payee_name      text null
   upi_ref         text null
   status          text not null    check in (matched, unassigned, assigned, ignored)
-  entry_id        text null        -- no foreign key, so entries can be rebuilt in a migration
+  entry_id        text null        -- no foreign key, so entries can be rebuilt in a migration; the repository checks the entry is live
   paired_id       text null        -- the other source's signal for the same payment
   bank_id         text null        -- supported bank, when known
   account_last4   text null        -- when the signal names the account
@@ -220,6 +220,7 @@ bank_sms                             -- every payment signal: SMS, notification 
 
   index (status, received_at)
   index (received_at)              -- signals within 10 minutes, for the duplicate rule
+  index (upi_ref)                  -- same signal read twice: one lookup by UPI reference
   -- Only parsed fields are stored. The SMS or notification text is never saved.
 
 tracked_accounts                     -- syncs with wallets later
@@ -796,7 +797,7 @@ src/
   data/
     schema.ts                Drizzle tables (section 3)
     db.ts                    open database, run migrations
-    repos/                   interfaces: WalletRepo, EntryRepo, MerchantRepo, BankSmsRepo, SettingsRepo
+    repos/                   interfaces: WalletRepo, EntryRepo, MerchantRepo, PaymentSignalsRepo, SettingsRepo
     sqlite/                  Drizzle implementations
     memory/                  in-memory implementations for tests and web fallback
   platform/                  Each folder: index.ts (interface), *.native.ts, *.web.ts
@@ -854,7 +855,7 @@ src/
 - Two pending payments with the same amount and no UPI ID in the SMS: the oldest is confirmed first. The second waits for its own SMS.
 - App closed during payment: the pending debit stays. The next open runs the SMS scan and the 30-minute auto-confirm.
 - SMS arrives after the payment was auto-confirmed or marked as paid by hand: if it fits rules 1 to 4 for that entry, the entry's verification upgrades to `sms`. Otherwise it goes to To review.
-- Same SMS read twice: skipped by `bank_sms.id` and the unique `upi_ref`.
+- Same SMS read twice: skipped by `payment_signals.id` and the unique `upi_ref`.
 - Clock moved backwards: `runCycle` never removes entries.
 - Wallet archived with merchant memory: suggestion skipped.
 - Manual expense dated last month: not allowed in MVP.

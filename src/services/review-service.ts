@@ -1,7 +1,7 @@
 // SPEC.md F3, To review: signals no wallet was found for, assigned or ignored by you.
-import { SignalNotUnassignedError } from '@/repositories/bank-sms';
+import { SignalNotUnassignedError } from '@/repositories/payment-signals';
 import type { Entry } from '@/types/ledger';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites } from './ledger-writes';
@@ -32,8 +32,8 @@ export class ReviewService {
   }
 
   /** Unassigned signals, newest first. */
-  listUnassigned(): Promise<BankSms[]> {
-    return this.repos.bankSms.listByStatus('unassigned');
+  listUnassigned(): Promise<PaymentSignal[]> {
+    return this.repos.paymentSignals.listByStatus('unassigned');
   }
 
   /** Count for the To review tab badge. */
@@ -65,12 +65,12 @@ export class ReviewService {
   /** Removes the signal from To review without creating an entry. */
   async ignore(smsId: string): Promise<void> {
     await this.unassigned(smsId);
-    await this.repos.bankSms.update(smsId, { status: 'ignored' }, this.deps.clock.now());
+    await this.repos.paymentSignals.update(smsId, { status: 'ignored' }, this.deps.clock.now());
     this.deps.events.emit({ type: 'review-changed' });
   }
 
-  private async unassigned(smsId: string): Promise<BankSms> {
-    const sms = await this.repos.bankSms.get(smsId);
+  private async unassigned(smsId: string): Promise<PaymentSignal> {
+    const sms = await this.repos.paymentSignals.get(smsId);
     if (!sms || sms.status !== 'unassigned') throw new SmsNotInReviewError(smsId);
     return sms;
   }

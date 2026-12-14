@@ -1,36 +1,38 @@
-import { EntryStatusChangedError, type EntriesRepository, type EntryPatch } from '@/repositories/entries';
+import { EntryNotFoundError, EntryStatusChangedError, type EntriesRepository, type EntryPatch } from '@/repositories/entries';
 import type { Entry, EntryStatus } from '@/types/ledger';
-import type { BankSms, BankSmsStatus } from '@/types/payments';
+import type { PaymentSignal, PaymentSignalStatus } from '@/types/payments';
 
-import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository, type PairEntry } from './index';
+import { SignalNotUnassignedError, type AttachPatch, type PaymentSignalPatch, type PaymentSignalsRepository, type PairEntry } from './index';
 
-const newestFirst = (a: BankSms, b: BankSms) => {
+const newestFirst = (a: PaymentSignal, b: PaymentSignal) => {
   const ka = `${a.receivedAt}|${a.id}`;
   const kb = `${b.receivedAt}|${b.id}`;
   return ka < kb ? 1 : ka > kb ? -1 : 0;
 };
 
 /**
- * In-memory bank SMS for unit tests and until the SQLite version lands. Writes entries through the
- * given entries repository, entry first, so a failed entry write leaves no SMS row.
+ * In-memory payment signals for unit tests. Writes entries through the given entries repository,
+ * entry first, so a failed entry write leaves no signal row. Like SQLite, every write that sets
+ * `entryId` first checks the entry is live.
  */
-export class MemoryBankSmsRepository implements BankSmsRepository {
-  private readonly rows = new Map<string, BankSms>();
+export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository {
+  private readonly rows = new Map<string, PaymentSignal>();
 
   constructor(private readonly entries: EntriesRepository) {}
 
-  async get(id: string): Promise<BankSms | null> {
+  async get(id: string): Promise<PaymentSignal | null> {
     const row = this.rows.get(id);
     return row ? { ...row } : null;
   }
 
-  async insert(sms: BankSms, _now: string): Promise<boolean> {
+  async insert(sms: PaymentSignal, _now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
+    await this.assertEntryLive(sms.entryId);
     this.rows.set(sms.id, { ...sms });
     return true;
   }
 
-  async insertMatched(sms: BankSms, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean> {
+  async insertMatched(sms: PaymentSignal, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
     if (sms.entryId === null) throw new Error(`Matched SMS ${sms.id} needs an entry id`);
     await this.patchEntry(sms.entryId, entryPatch, now, expected);
@@ -38,12 +40,14 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return true;
   }
 
-  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entry: PairEntry | null, now: string): Promise<boolean> {
+  async pair(sms: PaymentSignal, partnerPatch: PaymentSignalPatch, entry: PairEntry | null, now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
     if (sms.pairedId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     const partner = this.rows.get(sms.pairedId);
     if (!partner) throw new Error(`Signal ${sms.pairedId} not found`);
     if (partner.pairedId !== null) throw new Error(`Signal ${sms.pairedId} is already paired`);
+    await this.assertEntryLive(sms.entryId);
+    await this.assertEntryLive(partnerPatch.entryId);
     if (sms.entryId !== null && entry !== null) await this.patchEntry(sms.entryId, entry.patch, now, entry.expected);
     this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: sms.id });
     this.rows.set(sms.id, { ...sms });
@@ -55,13 +59,18 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
    * The memory entries repository spreads the patch, so `merchantUpiId` lands too.
    */
   private async patchEntry(entryId: string, patch: AttachPatch, now: string, expected: EntryStatus): Promise<void> {
-    if (!(await this.entries.get(entryId))) throw new Error(`Entry ${entryId} not found`);
+    await this.assertEntryLive(entryId);
     if (!(await this.entries.updateIf(entryId, expected, patch as EntryPatch, now))) throw new EntryStatusChangedError(entryId, expected);
+  }
+
+  /** Throws `EntryNotFoundError` when `entryId` names no live entry. Null or absent links nothing. */
+  private async assertEntryLive(entryId: string | null | undefined): Promise<void> {
+    if (entryId && !(await this.entries.get(entryId))) throw new EntryNotFoundError(entryId);
   }
 
   async assign(smsId: string, entry: Entry, now: string): Promise<void> {
     const row = this.rows.get(smsId);
-    if (!row) throw new Error(`Bank SMS ${smsId} not found`);
+    if (!row) throw new Error(`Signal ${smsId} not found`);
     if (row.status !== 'unassigned') throw new SignalNotUnassignedError(smsId, row.status);
     await this.entries.insert(entry, now);
     this.rows.set(smsId, { ...row, status: 'assigned', entryId: entry.id });
@@ -69,13 +78,14 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     if (paired && paired.entryId === null) this.rows.set(paired.id, { ...paired, entryId: entry.id });
   }
 
-  async update(id: string, patch: BankSmsPatch, _now: string): Promise<void> {
+  async update(id: string, patch: PaymentSignalPatch, _now: string): Promise<void> {
     const row = this.rows.get(id);
-    if (!row) throw new Error(`Bank SMS ${id} not found`);
+    if (!row) throw new Error(`Signal ${id} not found`);
+    await this.assertEntryLive(patch.entryId);
     this.rows.set(id, { ...row, ...patch });
   }
 
-  async listSeen(ids: string[], upiRefs: string[]): Promise<BankSms[]> {
+  async listSeen(ids: string[], upiRefs: string[]): Promise<PaymentSignal[]> {
     const idSet = new Set(ids);
     const refSet = new Set(upiRefs);
     return [...this.rows.values()]
@@ -84,14 +94,14 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
       .map((s) => ({ ...s }));
   }
 
-  async listReceivedBetween(from: string, to: string): Promise<BankSms[]> {
+  async listReceivedBetween(from: string, to: string): Promise<PaymentSignal[]> {
     return [...this.rows.values()]
       .filter((s) => s.receivedAt >= from && s.receivedAt <= to)
       .sort((a, b) => -newestFirst(a, b))
       .map((s) => ({ ...s }));
   }
 
-  async listByStatus(status: BankSmsStatus): Promise<BankSms[]> {
+  async listByStatus(status: PaymentSignalStatus): Promise<PaymentSignal[]> {
     return [...this.rows.values()]
       .filter((s) => s.status === status)
       .sort(newestFirst)

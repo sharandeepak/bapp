@@ -82,9 +82,13 @@ export function Review() {
   const onRefresh = async () => {
     if (refresh.isRunning()) return;
     void haptics.impact('light');
-    if ((await refresh.run()) === undefined) {
+    const result = await refresh.run();
+    if (result === undefined) {
       void haptics.notify('error');
       show("Couldn't check bank email. Try again.", 'error');
+    } else if (result.paused) {
+      void haptics.notify('warning');
+      show(result.paused, 'warning');
     }
   };
 

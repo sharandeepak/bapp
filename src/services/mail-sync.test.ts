@@ -12,6 +12,7 @@ import * as bankEmailParse from './bank-email-parse';
 import { movableClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
+import type { MailFetchResult } from './mail-sync';
 
 const CONNECTED = '2026-12-01T00:00:00.000Z';
 const T0 = Date.parse('2026-12-14T05:00:00.000Z');
@@ -203,31 +204,31 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
 
 // Spec, mail sync steps 3 to 5 and 10, and what the fake mailbox was asked.
 describe('MailSyncService.fetch: searches, reads and units', () => {
-  it.each<{ case: string; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: { read: number; queued: number; unreadable: Record<string, number>; units: number; needsReconnect: string[] } } }>([
+  it.each<{ case: string; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: MailFetchResult } }>([
     {
       case: 'first fetch searches HDFC from the connection time and reads the alert',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'the next fetch searches from the last fetch minus 10 minutes and skips messages read before',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 40 * MIN }],
-      expected: { searches: [CONNECTED, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [] } },
+      expected: { searches: [CONNECTED, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'an unreadable alert is counted for its bank',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'a credit is read but not queued and not unreadable',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Rs.500.00 is successfully credited to your account **4321 on 14-12-26.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [] } },
+      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'lost consent: no search, the mailbox is reported',
       steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'] } },
+      expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'], skipped: {}, waitUntil: null } },
     },
   ])('$case', async ({ steps, expected }) => {
     const { mail, results } = await run({ steps });
@@ -238,7 +239,7 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
     expect(results[results.length - 1].fetch).toEqual(expected.fetch);
   });
 
-  it('a rate-limit error fails the Refresh and the next one reads the email', async () => {
+  it('a rate-limit error pauses the Refresh for back-off and the next one reads the email', async () => {
     const clock = movableClock(at(3 * MIN));
     const mail = new MemoryMailRepository([MAILBOX]);
     const repos = { ...memoryRepositories(), mail };
@@ -246,7 +247,7 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
     const services = createServices(repos, { clock, ids: sequentialIds() });
     mail.deliver('mb1', hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }));
     mail.rateLimit();
-    await expect(services.mailSync.refresh()).rejects.toThrow('slow down');
+    await expect(services.mailSync.refresh()).resolves.toMatchObject({ paused: 'Paused: Gmail asked bapp to slow down' });
     clock.advance(MIN);
     await services.mailSync.refresh();
     expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');

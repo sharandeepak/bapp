@@ -8,6 +8,7 @@ import { movableClock } from './clock';
 
 import { buildExport, exportFileName, nextResetStep, type ResetAction, type ResetStep } from './data-service';
 import type { AppEvent } from './events';
+import { EMPTY_FETCH_STATE } from './fetch-policy';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
 import { DEFAULT_SETTINGS } from './settings-service';
@@ -162,7 +163,7 @@ describe('DataService.reset: device stores', () => {
     mail.deliver('mb1', email('m1', UNREADABLE));
     mail.deliver('mb1', email('m2', DEBIT));
     // Fetched, so the debit waits in the queue for a scan, and the unreadable alert is counted.
-    await services.mailSync.fetch();
+    await services.mailSync.fetch('refresh');
     expect((await services.settings.get('unreadableEmails')).hdfc.count).toBe(1);
 
     await services.data.reset();
@@ -171,6 +172,7 @@ describe('DataService.reset: device stores', () => {
     await expect(mail.listMailboxes()).resolves.toEqual([]);
     await expect(services.settings.get('unreadableEmails')).resolves.toEqual({});
     await expect(services.paymentDetection.unreadableEmails()).resolves.toBeNull();
+    await expect(services.settings.get('mailFetch')).resolves.toEqual(EMPTY_FETCH_STATE);
     // The queued debit from before the reset never reaches a scan.
     await services.sms.scanAndMatch();
     await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.toBeNull();
@@ -188,7 +190,7 @@ describe('DataService.reset: device stores', () => {
       return read(mailboxId, messageId);
     };
 
-    const fetching = services.mailSync.fetch();
+    const fetching = services.mailSync.fetch('refresh');
     const resetting = services.data.reset();
     release();
     await Promise.all([fetching, resetting]);
@@ -213,7 +215,7 @@ describe('DataService.reset: device stores', () => {
     const { mail, repos, services } = setup();
     await services.settings.set('onboardedAt', MAILBOX.connectedAt);
     mail.deliver('mb1', email('m2', DEBIT));
-    await services.mailSync.fetch();
+    await services.mailSync.fetch('refresh');
     const reads = mail.calls.filter((c) => c.kind === 'read').length;
     mail.disconnectAll = async () => {
       throw new Error('Network unavailable');
@@ -224,7 +226,7 @@ describe('DataService.reset: device stores', () => {
     await services.sms.scanAndMatch();
     await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.not.toBeNull();
     // Fetch state survived: the next fetch does not read the same email again.
-    await services.mailSync.fetch();
+    await services.mailSync.fetch('refresh');
     expect(mail.calls.filter((c) => c.kind === 'read')).toHaveLength(reads);
   });
 });

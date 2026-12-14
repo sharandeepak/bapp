@@ -422,16 +422,17 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 | Gmail notification | The Gmail app posts a notification whose sender is a supported bank | The notification listener reads only the sender name and asks for a fetch. Its text is never parsed. Needs "Faster email detection", which asks you to turn on Gmail notifications for Updates. |
 | Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h | Best effort. Android may hold background work for hours when bapp is rarely opened. |
 | App open | bapp opens or returns to the foreground | Only when the last successful fetch is more than 10 minutes old |
-| Refresh | You tap Refresh on Home or To review | Always fetches once |
-| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes |
+| Refresh | You tap Refresh on Home or To review | Always fetches once, unless the daily fuse is spent or back-off is on. Then a toast gives the paused reason. |
+| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes while bapp stays open. Stops once no payment is pending. |
 | Retry | A Gmail-notification fetch found nothing | Once, 60 s later. Gmail's search can lag a new email by a few seconds. |
 
 **Fetch limits.** Gmail's limits are per minute (6,000 units per user, 1.2M per project). A search costs 5 units, reading one email 60. A normal day is about 3,400 units per mailbox.
 
-- At most 3,000 units a minute per mailbox. A first sync is paced under it.
-- Daily fuse: 10,000 units per device per local day. At 75%, scheduled and pending-payment fetches stop; app open and Refresh still fetch. At 100%, every fetch stops until local midnight. The fuse guards against faults, not normal use.
-- A trigger within 2 minutes of the last fetch is skipped, except a Gmail notification, which runs when the 2 minutes end. Several triggers inside the gap make one fetch.
-- On a rate-limit error: wait 1 s, 2 s, 4 s and so on, up to 15 minutes. No trigger fetches meanwhile.
+- At most 3,000 units a minute per mailbox, half of the provider's per-user limit. A call starts only while the mailbox is under it, so a minute passes it by one call at most. A fetch that reaches it stops, keeps what it read, and goes on when the minute ends. This paces a first sync.
+- Daily fuse: 10,000 units per device per local day. At 75%, scheduled and pending-payment fetches stop; app open and Refresh still fetch. At 100%, every fetch stops until local midnight, a fetch already running before its next read. The fuse guards against faults, not normal use.
+- A trigger within 2 minutes of the last successful fetch is skipped, except Refresh, and a Gmail notification, which runs when the 2 minutes end. Several triggers inside the gap make one fetch. A fetch that failed or stopped at the pace does not start the gap. A successful fetch is stamped with the time its trigger fired, so the +2 follow-up is never inside the gap of the return fetch. A time ahead of the clock (the clock moved back) starts no gap and holds no back-off past 15 minutes.
+- On a rate-limit error: wait 1 s, 2 s, 4 s and so on, up to 15 minutes, per mailbox. No trigger fetches that mailbox meanwhile; the other mailbox goes on. A fetch that reads everything ends the back-off.
+- Fetch state (last successful fetch, ids read, units this minute and today, back-off) is the `mailFetch` setting, so it survives a restart. Every number is in `FETCH_LIMITS` (`src/services/fetch-policy.ts`).
 
 **New account found.** A debit from an account not seen before is held. bapp posts "New account found: HDFC XX5678. Track its debits?" with Track and Ignore, and the question stays in Settings until answered. Track places the held debits as stale debits. Ignore drops them.
 

@@ -1,6 +1,7 @@
 // Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
-// bapp's notification reader.
+// bapp's notification reader. Bank email: one Sources row per mailbox with when it was last fetched,
+// and a note at the top when fetching is paused.
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -10,12 +11,13 @@ import { ErrorState, LoadingState } from '@/components/states';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
 import { type AppRowView, usePaymentDetection } from '@/hooks/use-payment-detection';
+import { useMailStatus } from '@/hooks/use-mail-fetch';
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
 import { useSmsSetting } from '@/hooks/use-settings';
 import { useScrollColumn, useTheme } from '@/theme';
 
 import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
-import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
+import { BellIcon, DownloadIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
 import { UnreadableEmailsSection } from './unreadable-emails';
@@ -25,7 +27,9 @@ export function PaymentDetection() {
   const column = useScrollColumn();
   const detection = usePaymentDetection();
   const sms = useSmsSetting();
+  const mail = useMailStatus();
   const { state, check } = detection;
+  const mailboxes = mail.state.status === 'ready' ? mail.state.data.mailboxes : [];
 
   const apps = state.status === 'ready' ? state.data.apps : [];
   const asking = apps.find((a) => a.id === check.asking) ?? null;
@@ -53,6 +57,7 @@ export function PaymentDetection() {
                 <SecondaryPill label="Check battery settings" onPress={detection.openBattery} testID="battery-settings" />
               </WarningNote>
             ) : null}
+            {mail.state.status === 'ready' && mail.state.data.paused ? <WarningNote text={mail.state.data.paused} testID="detection-mail-paused" /> : null}
             {detection.openerState.status === 'error' ? (
               <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
                 {"Couldn't open Android settings. Open them yourself from the Settings app."}
@@ -87,6 +92,25 @@ export function PaymentDetection() {
                   )
                 }
               />
+              {mailboxes.map((m) => (
+                <Row
+                  key={m.id}
+                  icon={MailIcon}
+                  label={m.address}
+                  status={{ text: m.line, color: muted }}
+                  accessibilityLabel={`Bank email ${m.address}, ${m.line}`}
+                  testID={`detection-mailbox-${m.id}`}
+                />
+              ))}
+              {mail.state.status === 'error' ? (
+                <Row
+                  icon={MailIcon}
+                  label="Bank email"
+                  status={{ text: "Couldn't check bank email", color: colors.dangerInk }}
+                  control={<TextLink label="Try again" onPress={mail.retry} testID="detection-mail-retry" />}
+                  testID="detection-mail-error"
+                />
+              ) : null}
               <Row
                 icon={LayersIcon}
                 label="Wallet card"

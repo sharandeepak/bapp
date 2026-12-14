@@ -136,8 +136,9 @@ describe('Bank email privacy: a Refresh, the screen and Share sample', () => {
 // Each failure a fetch can meet: the error that reaches the screen (and any crash report or log)
 // carries no email text.
 describe('Bank email privacy: errors', () => {
-  it.each<{ case: string; fail: (repos: Repositories, mail: MemoryMailRepository) => void }>([
-    { case: 'the provider rate-limits a read', fail: (_, mail) => mail.rateLimit(2) },
+  it.each<{ case: string; fail: (repos: Repositories, mail: MemoryMailRepository) => void; rejects?: false }>([
+    // Ticket 08: a rate limit backs off the mailbox and Refresh resolves with the paused reason.
+    { case: 'the provider rate-limits a read', fail: (_, mail) => mail.rateLimit(2), rejects: false },
     {
       case: 'a read fails part way',
       fail: (_, mail) => {
@@ -164,15 +165,15 @@ describe('Bank email privacy: errors', () => {
         };
       },
     },
-  ])('$case: the error carries no email text', async ({ fail }) => {
+  ])('$case: the error carries no email text', async ({ fail, rejects = true }) => {
     const { services, logged, stop } = await setup(fail);
-    const error = await services.mailSync.refresh().then(
-      () => null,
-      (e: unknown) => e,
+    const outcome = await services.mailSync.refresh().then(
+      (result) => ({ error: null, shown: result.paused ?? '' }),
+      (e: unknown) => ({ error: e, shown: errorText(e) }),
     );
     stop();
-    expect(error).not.toBeNull();
-    expect(leaks([errorText(error)])).toEqual([]);
+    expect(outcome.error !== null).toBe(rejects);
+    expect(leaks([outcome.shown])).toEqual([]);
     expect(leaks(logged)).toEqual([]);
   });
 

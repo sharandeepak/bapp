@@ -60,9 +60,13 @@ export function Home() {
   const onRefresh = async () => {
     if (refresh.isRunning()) return;
     haptics.impact('light');
-    if ((await refresh.run()) === undefined) {
+    const result = await refresh.run();
+    if (result === undefined) {
       haptics.notify('error');
       setToast({ id: Date.now(), text: "Couldn't check bank email. Try again.", kind: 'error' });
+    } else if (result.paused) {
+      haptics.notify('warning');
+      setToast({ id: Date.now(), text: result.paused, kind: 'warning' });
     }
   };
 

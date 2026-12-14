@@ -1,5 +1,5 @@
 // Toast from the design system: an ink pill that slides down from the top, with a success
-// check or an error alert in a 32 circle, and leaves after 2.5 s. Reduce Motion swaps the
+// check, or an alert on a warning or danger circle, in a 32 circle, and leaves after 2.5 s. Reduce Motion swaps the
 // slide for the 160 ms fade. Render it as the last child of the screen root.
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -16,7 +16,8 @@ export type ToastMessage = {
   /** A new id shows a new toast, even with the same text. */
   id: string | number;
   text: string;
-  kind: 'success' | 'error';
+  /** `warning` is for an action that ran but was held back, such as a paused bank email fetch. */
+  kind: 'success' | 'warning' | 'error';
 };
 
 type Props = {
@@ -105,6 +106,8 @@ function ToastPill({ toast, leaving, onHide, onExited, testID }: PillProps) {
   const style = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateY: y.get() }] }));
 
   const success = toast.kind === 'success';
+  const circle = success ? colors.success : toast.kind === 'warning' ? colors.warning : colors.danger;
+  const iconInk = toast.kind === 'warning' ? colors.onWarning : fixedWhite(colors);
   return (
     <Animated.View
       accessibilityRole="alert"
@@ -112,8 +115,8 @@ function ToastPill({ toast, leaving, onHide, onExited, testID }: PillProps) {
       testID={testID}
       style={[styles.pill, shadows.floating, { borderRadius: radii.pill, backgroundColor: colors.ink }, style]}
     >
-      <View style={[styles.icon, { backgroundColor: success ? colors.success : colors.danger }]}>
-        {success ? <CheckIcon color={fixedWhite(colors)} size={18} /> : <AlertIcon color={fixedWhite(colors)} size={18} />}
+      <View style={[styles.icon, { backgroundColor: circle }]}>
+        {success ? <CheckIcon color={iconInk} size={18} /> : <AlertIcon color={iconInk} size={18} />}
       </View>
       <AppText variant="label" style={[styles.text, { color: colors.onInk }]}>
         {toast.text}

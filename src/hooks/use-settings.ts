@@ -87,7 +87,7 @@ export type CardRowState = { status: 'loading' } | { status: 'error'; error: Err
 export function useCardSetting() {
   const { haptics } = useServices();
   const { state: enabled } = useSetting('smsEnabled');
-  const { state: access, retry, write } = useServiceQuery<CardAccess>('card-access', (s) => s.sms.cardAccess(), { foreground: true });
+  const { state: access, retry, write } = useServiceQuery<CardAccess>('card-access', (s) => s.paymentDetection.cardAccess(), { foreground: true });
 
   let state: CardRowState = { status: 'loading' };
   if (access.status === 'error') state = { status: 'error', error: access.error };
@@ -98,7 +98,7 @@ export function useCardSetting() {
     if (state.status !== 'ready' || !state.view.actionable) return;
     void haptics.selection();
     // A failed request shows as the row's error state, with "Tap to try again".
-    await write((s) => s.sms.requestCardAccess()).catch(() => undefined);
+    await write((s) => s.paymentDetection.requestCardAccess()).catch(() => undefined);
   };
 
   // `retry` checks the permissions again after an error.

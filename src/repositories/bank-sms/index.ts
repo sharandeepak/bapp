@@ -18,6 +18,9 @@ export type BankSmsPatch = Partial<Pick<BankSms, 'status' | 'entryId' | 'pairedI
 /** What a second signal for the same payment writes to its entry: verification, and missing reference or payee UPI ID. */
 export type AttachPatch = EntryPatch & Partial<Pick<Entry, 'merchantUpiId'>>;
 
+/** The entry write of `pair`: `patch`, applied only while the entry's status is still `expected`. */
+export type PairEntry = { patch: AttachPatch; expected: EntryStatus };
+
 /**
  * Payment signals: parsed bank debit SMS and UPI app notifications (SPEC.md section 3, `bank_sms`).
  * Device only, never synced. Methods that also write `entries` run in one transaction.
@@ -36,12 +39,13 @@ export interface BankSmsRepository {
   insertMatched(sms: BankSms, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean>;
   /**
    * Duplicate rule: saves `sms`, the second signal of a payment, and links it with `sms.pairedId`
-   * both ways. Applies `partnerPatch` to the partner and, when `sms.entryId` and `entryPatch` are
-   * set, `entryPatch` to that entry. One transaction. Returns false, and writes nothing, when the
-   * id exists. Throws, and writes nothing, when the partner or entry is missing, the partner is
-   * already paired, or `DuplicateUpiRefError` when the entry patch's `upiRef` is used by another entry.
+   * both ways. Applies `partnerPatch` to the partner and, when `sms.entryId` and `entry` are set,
+   * `entry.patch` to that entry. One transaction. Returns false, and writes nothing, when the id
+   * exists. Throws, and writes nothing, when the partner or entry is missing, the partner is
+   * already paired, `EntryStatusChangedError` when the entry's status is no longer
+   * `entry.expected`, or `DuplicateUpiRefError` when the patch's `upiRef` is used by another entry.
    */
-  pair(sms: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null, now: string): Promise<boolean>;
+  pair(sms: BankSms, partnerPatch: BankSmsPatch, entry: PairEntry | null, now: string): Promise<boolean>;
   /**
    * SPEC.md F3, assign to wallet: inserts `entry` and sets the SMS to `assigned` with that entry id,
    * in one transaction. The signal paired with it (duplicate rule), when it has no entry yet, gets

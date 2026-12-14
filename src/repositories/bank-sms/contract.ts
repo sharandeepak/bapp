@@ -5,7 +5,7 @@ import { DuplicateUpiRefError, EntryStatusChangedError, type EntriesRepository }
 import { entry } from '@/repositories/entries/contract';
 import type { BankSms } from '@/types/payments';
 
-import { SignalNotUnassignedError, type BankSmsRepository } from './index';
+import { SignalNotUnassignedError, type BankSmsRepository, type PairEntry } from './index';
 
 const NOW = '2026-12-20T04:35:00.000Z';
 const REF = '612345678901';
@@ -201,13 +201,13 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
     const ATTACH = { verification: 'sms', upiRef: REF, merchantUpiId: 'tea@okaxis' } as const;
     const ADDED = entry('added', { source: 'notification', verification: 'notification', amount: 20000, upiRef: null, merchantUpiId: null, smsId: 'n-1' });
 
-    it.each<{ case: string; partner: BankSms; second: BankSms; partnerPatch: object; entryPatch: object | null; expected: { second: BankSms; partner: BankSms; entry: object | null } }>([
+    it.each<{ case: string; partner: BankSms; second: BankSms; partnerPatch: object; entryPatch: PairEntry | null; expected: { second: BankSms; partner: BankSms; entry: object | null } }>([
       {
         case: 'SMS attaches to the entry a notification made, links both ways and fills the entry',
         partner: notif({ status: 'assigned', entryId: 'added' }),
         second: sms('s1', { status: 'matched', entryId: 'added', pairedId: 'n-1' }),
         partnerPatch: { upiRef: REF, payeeUpiId: 'tea@okaxis' },
-        entryPatch: ATTACH,
+        entryPatch: { patch: ATTACH, expected: 'confirmed' },
         expected: {
           second: sms('s1', { status: 'matched', entryId: 'added', pairedId: 'n-1' }),
           partner: notif({ status: 'assigned', entryId: 'added', pairedId: 's1', upiRef: REF, payeeUpiId: 'tea@okaxis' }),
@@ -240,16 +240,24 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect(await repos.sms.get('n-1')).toEqual(notif());
     });
 
-    it.each<{ case: string; setup: BankSms[]; second: BankSms; entryPatch: object | null; error: unknown }>([
+    it.each<{ case: string; setup: BankSms[]; second: BankSms; entryPatch: PairEntry | null; error: unknown }>([
       { case: 'missing partner throws', setup: [], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
       { case: 'partner already paired throws', setup: [notif({ pairedId: 's0' })], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
-      { case: 'missing entry throws', setup: [notif({ status: 'assigned', entryId: 'nope' })], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: ATTACH, error: Error },
+      { case: 'missing entry throws', setup: [notif({ status: 'assigned', entryId: 'nope' })], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: { patch: ATTACH, expected: 'confirmed' }, error: Error },
       {
         case: 'UPI reference used by another entry throws',
         setup: [notif({ status: 'matched', entryId: 'pay' })],
         second: sms('s1', { status: 'matched', entryId: 'pay', pairedId: 'n-1' }),
-        entryPatch: ATTACH,
+        entryPatch: { patch: ATTACH, expected: 'pending' },
         error: DuplicateUpiRefError,
+      },
+      {
+        // Ticket 01 follow-up: a second signal never raises an entry whose status changed since the scan read it.
+        case: 'entry no longer in the status the scan read throws EntryStatusChangedError',
+        setup: [notif({ status: 'matched', entryId: 'pay' })],
+        second: sms('s1', { status: 'matched', entryId: 'pay', pairedId: 'n-1' }),
+        entryPatch: { patch: { verification: 'sms' }, expected: 'confirmed' },
+        error: EntryStatusChangedError,
       },
     ])('$case and writes nothing', async ({ setup, second, entryPatch, error }) => {
       const repos = await seeded();

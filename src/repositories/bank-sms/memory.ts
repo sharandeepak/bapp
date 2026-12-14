@@ -2,7 +2,7 @@ import { EntryStatusChangedError, type EntriesRepository, type EntryPatch } from
 import type { Entry, EntryStatus } from '@/types/ledger';
 import type { BankSms, BankSmsStatus } from '@/types/payments';
 
-import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository } from './index';
+import { SignalNotUnassignedError, type AttachPatch, type BankSmsPatch, type BankSmsRepository, type PairEntry } from './index';
 
 const newestFirst = (a: BankSms, b: BankSms) => {
   const ka = `${a.receivedAt}|${a.id}`;
@@ -38,27 +38,25 @@ export class MemoryBankSmsRepository implements BankSmsRepository {
     return true;
   }
 
-  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entryPatch: AttachPatch | null, now: string): Promise<boolean> {
+  async pair(sms: BankSms, partnerPatch: BankSmsPatch, entry: PairEntry | null, now: string): Promise<boolean> {
     if (this.rows.has(sms.id)) return false;
     if (sms.pairedId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     const partner = this.rows.get(sms.pairedId);
     if (!partner) throw new Error(`Signal ${sms.pairedId} not found`);
     if (partner.pairedId !== null) throw new Error(`Signal ${sms.pairedId} is already paired`);
-    if (sms.entryId !== null && entryPatch !== null) await this.patchEntry(sms.entryId, entryPatch, now);
+    if (sms.entryId !== null && entry !== null) await this.patchEntry(sms.entryId, entry.patch, now, entry.expected);
     this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: sms.id });
     this.rows.set(sms.id, { ...sms });
     return true;
   }
 
   /**
-   * Through the entries repository's guarded write, with the status read now when the caller
-   * expects none. The memory entries repository spreads the patch, so `merchantUpiId` lands too.
+   * Through the entries repository's guarded write, only while the entry's status is `expected`.
+   * The memory entries repository spreads the patch, so `merchantUpiId` lands too.
    */
-  private async patchEntry(entryId: string, patch: AttachPatch, now: string, expected?: EntryStatus): Promise<void> {
-    const current = await this.entries.get(entryId);
-    if (!current) throw new Error(`Entry ${entryId} not found`);
-    const status = expected ?? current.status;
-    if (!(await this.entries.updateIf(entryId, status, patch as EntryPatch, now))) throw new EntryStatusChangedError(entryId, status);
+  private async patchEntry(entryId: string, patch: AttachPatch, now: string, expected: EntryStatus): Promise<void> {
+    if (!(await this.entries.get(entryId))) throw new Error(`Entry ${entryId} not found`);
+    if (!(await this.entries.updateIf(entryId, expected, patch as EntryPatch, now))) throw new EntryStatusChangedError(entryId, expected);
   }
 
   async assign(smsId: string, entry: Entry, now: string): Promise<void> {

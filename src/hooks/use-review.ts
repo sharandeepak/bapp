@@ -10,12 +10,12 @@ import { useServices } from './use-services';
  * background scan. `assign` and `ignore` reject with a message the screen can show.
  */
 export function useReview() {
-  const { sms } = useServices();
-  const { state, retry } = useServiceQuery<BankSms[]>('review', (s) => s.sms.listUnassigned(), { events: onReviewChange });
+  const { review } = useServices();
+  const { state, retry } = useServiceQuery<BankSms[]>('review', (s) => s.review.listUnassigned(), { events: onReviewChange });
 
   /** Creates a confirmed debit with `verification: 'sms'` in the wallet. */
-  const assign = (smsId: string, walletId: string): Promise<Entry> => sms.assign(smsId, walletId);
-  const ignore = (smsId: string): Promise<void> => sms.ignore(smsId);
+  const assign = (smsId: string, walletId: string): Promise<Entry> => review.assign(smsId, walletId);
+  const ignore = (smsId: string): Promise<void> => review.ignore(smsId);
 
   return { state, assign, ignore, retry };
 }

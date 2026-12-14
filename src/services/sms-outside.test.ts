@@ -279,33 +279,22 @@ describe('SmsService.scanAndMatch outside payments', () => {
   });
 });
 
-// SPEC.md section 5: assigning a To review SMS remembers its payee UPI ID.
-describe('SmsService.assign remembers the merchant', () => {
+// SPEC.md section 5: assigning an SMS a scan saved for To review remembers its payee UPI ID.
+describe('To review after a scan: assign remembers the merchant', () => {
   it.each<{ case: string; inbox: InboxSms; expected: MerchantMemory | null }>([
     { case: 'with a UPI ID and name', inbox: sms('s1', { upi: 'q123456@ybl' }), expected: { upiId: 'q123456@ybl', walletId: 'other', lastName: 'q123456@ybl' } },
     { case: 'with no UPI ID nothing is remembered', inbox: sms('s1', { upi: null, name: 'SHARMA TEA' }), expected: null },
   ])('$case', async ({ inbox, expected }) => {
     const { services, repos } = await setup({ inbox: [inbox] });
     await services.sms.scanAndMatch();
-    await services.sms.assign('s1', 'other');
+    await services.review.assign('s1', 'other');
     const upiId = expected?.upiId ?? 'q123456@ybl';
     expect(await repos.merchants.get(upiId)).toEqual(expected);
   });
 });
 
-// SPEC.md section 10: Payment cards row.
-describe('SmsService card access and publish', () => {
-  it.each<{ case: string; access: CardAccess }>([
-    { case: 'ready', access: 'ready' },
-    { case: 'needs SMS', access: 'needs-sms' },
-    { case: 'needs overlay', access: 'needs-overlay' },
-    { case: 'unavailable', access: 'unavailable' },
-  ])('$case', async ({ access }) => {
-    const { services } = await setup({ access });
-    await expect(services.sms.cardAccess()).resolves.toBe(access);
-    await expect(services.sms.requestCardAccess()).resolves.toBe(access);
-  });
-
+// SPEC.md section 5, payments made outside bapp: the state the card reads.
+describe('SmsService.publishCardState', () => {
   it('publishCardState writes pending payments as holds', async () => {
     const { services, smsInbox } = await setup({
       entries: [{

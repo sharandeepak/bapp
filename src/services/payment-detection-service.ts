@@ -1,21 +1,85 @@
 // Payment detection setup (SPEC.md F1 steps 4 to 8, section 8 Payment detection, section 10
-// Notification access). Opens the Android pages bapp needs, keeps your answers about each UPI
-// app's notifications, and builds the views for You're set and Settings > Payment detection.
+// permissions). Asks for the SMS and card permissions, opens the Android pages bapp needs, keeps
+// your answers about each UPI app's notifications and the notification samples (story 28), and
+// builds the views for You're set and Settings > Payment detection.
 import type { PermissionState } from '@/types/device';
+import type { CardAccess } from '@/types/payments';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
+import type { NotificationSample } from '@/types/signals';
 
 import { appRows, detectionView, type AppRowView, type DetectionView } from './detection-view';
 import type { Repositories, ServiceDeps } from './index';
 import { canDetectOnDevice } from './onboarding-steps';
+import { UPI_APP_NAMES } from './payment-service';
 import { setupSummary, type SetupRow } from './setup-summary';
+import { configureListener, LISTENER_KEYS } from './signal-readers';
 
-type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings'>;
+type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'files' | 'sharer'>;
+
+/** Story 28: what sharing the samples did. `fileName` is null when there was nothing to share. */
+export type SamplesShareResult = { count: number; shared: boolean; fileName: string | null };
+
+const SAMPLES_MIME = 'text/plain';
 
 export class PaymentDetectionService {
   constructor(
     private readonly repos: Repos,
     private readonly deps: ServiceDeps,
-  ) {}
+  ) {
+    // Background refresh when Settings or onboarding change what the listener reads. Every scan
+    // sends the config again and reports a failure, so one lost here is not lost for long.
+    deps.settings.subscribe((key) => {
+      if (LISTENER_KEYS.includes(key)) void configureListener(repos.paymentNotifications, deps.settings).catch(() => undefined);
+    });
+  }
+
+  /** READ_SMS (SPEC.md section 10). */
+  smsPermission(): Promise<PermissionState> {
+    return this.repos.smsInbox.permission();
+  }
+
+  /** Asks for READ_SMS. Turns the "Read bank SMS" setting on when granted, and leaves it as is otherwise. */
+  async requestSmsPermission(): Promise<PermissionState> {
+    const state = await this.repos.smsInbox.requestPermission();
+    if (state === 'granted') await this.deps.settings.set('smsEnabled', true);
+    return state;
+  }
+
+  /** Whether the wallet card can show on this phone (SPEC.md section 5, payments made outside bapp). */
+  cardAccess(): Promise<CardAccess> {
+    return this.repos.smsInbox.cardAccess();
+  }
+
+  /** Asks for SMS receive permission, then opens "Display over other apps" if still needed. */
+  requestCardAccess(): Promise<CardAccess> {
+    return this.repos.smsInbox.requestCardAccess();
+  }
+
+  /** The saved notification samples, newest first. Empty when sample capture is off. */
+  notificationSamples(): Promise<NotificationSample[]> {
+    return this.repos.paymentNotifications.listSamples();
+  }
+
+  /** Turns sample capture on or off. Off clears every saved sample. */
+  async setNotificationSamples(on: boolean): Promise<void> {
+    await this.deps.settings.set('notificationSamples', on);
+    await configureListener(this.repos.paymentNotifications, this.deps.settings);
+    if (!on) await this.repos.paymentNotifications.clearSamples();
+  }
+
+  /** Writes the samples to a text file and opens the share sheet (a download on web). */
+  async shareNotificationSamples(): Promise<SamplesShareResult> {
+    const samples = await this.repos.paymentNotifications.listSamples();
+    if (samples.length === 0) return { count: 0, shared: false, fileName: null };
+    const fileName = `bapp-notification-samples-${this.deps.clock.now().slice(0, 10)}.txt`;
+    const text = samples
+      .map((s) => `${s.postedAt} ${UPI_APP_NAMES[s.app]} (${s.parsed ? 'read as a payment' : 'skipped'})\n${s.title}\n${s.body}`)
+      .join('\n\n');
+    const uri = await this.repos.files.writeText(fileName, `${text}\n`);
+    const shared = await this.repos.sharer.isAvailable();
+    if (shared) await this.repos.sharer.shareFile(uri, SAMPLES_MIME, 'Notification samples');
+    return { count: samples.length, shared, fileName };
+  }
 
   /** True in the Android custom build, where onboarding steps 5 to 8 run. */
   async onDevice(): Promise<boolean> {
@@ -86,7 +150,7 @@ export class PaymentDetectionService {
     return detectionView({ onDevice, access, status, overlay, apps, answers, now: this.deps.clock.now() });
   }
 
-  /** You're set, for the apps picked in step 3. `sms` is the READ_SMS permission from SmsService. */
+  /** You're set, for the apps picked in step 3. `sms` is the READ_SMS permission from `smsPermission`. */
   async setupSummary(apps: readonly UpiAppId[], sms: PermissionState): Promise<SetupRow[]> {
     const [onDevice, notificationAccess, status, overlay, answers, smsEnabled] = await Promise.all([
       this.onDevice(),

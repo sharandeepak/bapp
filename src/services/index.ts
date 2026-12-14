@@ -27,7 +27,9 @@ import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
+import { ReviewService } from './review-service';
 import { SettingsService } from './settings-service';
+import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
 import { WalletService } from './wallet-service';
 
@@ -72,7 +74,12 @@ export type Services = {
   payments: PaymentService;
   /** Payment detection setup: onboarding steps 4 to 8 and Settings > Payment detection. */
   paymentDetection: PaymentDetectionService;
+  /** The scan: reads every signal source, matches, pairs and places signals. */
   sms: SmsService;
+  /** To review: assign or ignore signals no wallet was found for. */
+  review: ReviewService;
+  /** The web dev panels that simulate a bank SMS or a UPI notification. */
+  simulator: SignalSimulatorService;
   data: DataService;
 };
 
@@ -82,6 +89,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const haptics = new HapticsService(repos.haptics, settings);
   const events = new AppEvents();
   const deps: ServiceDeps = { ...base, settings, haptics, events };
+  const sms = new SmsService(repos, deps);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -92,7 +100,9 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     cycle: new CycleService(repos, deps),
     payments: new PaymentService(repos, deps),
     paymentDetection: new PaymentDetectionService(repos, deps),
-    sms: new SmsService(repos, deps),
+    sms,
+    review: new ReviewService(repos, deps),
+    simulator: new SignalSimulatorService(repos, deps, sms),
     data: new DataService(repos, deps),
   };
 }

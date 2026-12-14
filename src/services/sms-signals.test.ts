@@ -54,7 +54,7 @@ const debit = (id: string, over: Partial<Entry>): Entry => ({
 });
 
 /** What one scan step delivers before it runs. */
-type Step = { notifications?: NotificationSignal[]; inbox?: InboxSms[]; choices?: CardChoice[] };
+type Step = { notifications?: NotificationSignal[]; inbox?: InboxSms[]; choices?: CardChoice[]; deleteManual?: string[] };
 
 type Setup = {
   settings?: Partial<Settings>;
@@ -82,6 +82,7 @@ async function run(s: Setup) {
     for (const n of step.notifications ?? []) paymentNotifications.simulate(n, null);
     for (const m of step.inbox ?? []) smsInbox.simulate(m);
     for (const c of step.choices ?? []) walletCard.addChoice(c);
+    for (const id of step.deleteManual ?? []) await services.ledger.deleteManual(id);
     // Every scan re-reads from the start, as the 2-minute overlap would for a late signal.
     await repos.settings.set('lastSmsScanAt', null, NOW);
     results.push(await services.sms.scanAndMatch());
@@ -98,7 +99,7 @@ async function outcome(repos: Awaited<ReturnType<typeof run>>['repos'], ids: str
     .sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0))
     .map((e) => ({ walletId: e.walletId, amount: e.amount, source: e.source, status: e.status, verification: e.verification, upiRef: e.upiRef }));
   const signals: Record<string, string> = {};
-  for (const id of ids) signals[id] = (await repos.bankSms.get(id))?.status ?? 'none';
+  for (const id of ids) signals[id] = (await repos.paymentSignals.get(id))?.status ?? 'none';
   return { entries, signals };
 }
 
@@ -208,6 +209,15 @@ describe('SmsService.scanAndMatch duplicate rule', () => {
         steps: [{ notifications: [notif('n-1', 3 * MIN, { amount: 4000, payeeName: 'Auto Stand' })], inbox: [sms('s1', 5 * MIN, { rupees: '40.00', name: 'AUTO STAND' })] }],
       },
       expected: { entries: [e('travel', 'manual', 'sms', R1, { amount: 4000 })], signals: { 'n-1': 'matched', s1: 'matched' } },
+    },
+    {
+      // Ticket 03: the repository refuses a link to a missing entry. The scan still saves the SMS, linked to no entry.
+      case: 'quick add, its notification, you delete the expense, then its SMS: the scan saves the SMS, no entry comes back',
+      setup: {
+        entries: [debit('quick', { walletId: 'travel', amount: 4000, status: 'confirmed', source: 'manual', verification: 'manual', merchantUpiId: null, merchantName: null, occurredAt: at(0), resolvedAt: at(0) })],
+        steps: [{ notifications: [notif('n-1', 3 * MIN, { amount: 4000, payeeName: 'Auto Stand' })] }, { deleteManual: ['quick'], inbox: [sms('s1', 5 * MIN, { rupees: '40.00', name: 'AUTO STAND' })] }],
+      },
+      expected: { entries: [], signals: { 'n-1': 'matched', s1: 'matched' } },
     },
     {
       case: 'notification and SMS exactly 10 minutes apart, no reference on the notification: one entry (window inclusive)',
@@ -402,14 +412,14 @@ describe('SmsService.scanAndMatch notifications', () => {
   ])('duplicate rule, both signals of a payment point at its one entry: $case', async ({ steps, assign }) => {
     const { repos, services } = await run({ steps });
     if (assign) await services.review.assign(assign, 'food');
-    const [first, second] = [await repos.bankSms.get('n-1'), await repos.bankSms.get('s1')];
+    const [first, second] = [await repos.paymentSignals.get('n-1'), await repos.paymentSignals.get('s1')];
     expect(first?.entryId).not.toBeNull();
     expect(second?.entryId).toBe(first?.entryId);
   });
 
   it('a notification row stores the app and its name as the sender', async () => {
     const { repos } = await run({ steps: [{ notifications: [notif('n-1', 0, { app: 'phonepe', payeeName: 'Sharma Tea' })] }] });
-    await expect(repos.bankSms.get('n-1')).resolves.toMatchObject({ source: 'notification', app: 'phonepe', sender: 'PhonePe' });
+    await expect(repos.paymentSignals.get('n-1')).resolves.toMatchObject({ source: 'notification', app: 'phonepe', sender: 'PhonePe' });
   });
 
   it('every scan tells the listener which apps to read', async () => {

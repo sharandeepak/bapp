@@ -1,7 +1,7 @@
 import { WALLETS } from '@/repositories/entries/contract';
 import { memoryRepositories } from '@/testing/services';
 import type { Entry } from '@/types/ledger';
-import type { BankSms, MerchantMemory } from '@/types/payments';
+import type { PaymentSignal, MerchantMemory } from '@/types/payments';
 import type { MerchantNameMemory } from '@/types/signals';
 
 import { fixedClock } from './clock';
@@ -12,17 +12,17 @@ import { SignalAssigner } from './signal-assign';
 const NOW = '2026-12-20T04:32:00.000Z';
 const REF = '612345678901';
 
-function signal(id: string, over: Partial<BankSms> = {}): BankSms {
+function signal(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea',
     upiRef: REF, status: 'unassigned', entryId: null, source: 'sms', app: null, pairedId: null, ...over,
   };
 }
-const notif = (id: string, over: Partial<BankSms> = {}) => signal(id, { source: 'notification', app: 'gpay', sender: 'GPay', ...over });
+const notif = (id: string, over: Partial<PaymentSignal> = {}) => signal(id, { source: 'notification', app: 'gpay', sender: 'GPay', ...over });
 
 type Row = {
   case: string;
-  saved: BankSms[];
+  saved: PaymentSignal[];
   assign: string;
   learn: boolean;
   /** The memory write rejects. */
@@ -74,7 +74,7 @@ describe('SignalAssigner.assign', () => {
     const repos = memoryRepositories();
     const deps = { clock: fixedClock(NOW), ids: sequentialIds() };
     for (const w of WALLETS) await repos.wallets.insert(w, NOW);
-    for (const s of saved) await repos.bankSms.insert(s, NOW);
+    for (const s of saved) await repos.paymentSignals.insert(s, NOW);
     if (memoryFails) {
       repos.merchants.upsert = () => Promise.reject(new Error('disk full'));
       repos.merchants.upsertName = () => Promise.reject(new Error('disk full'));
@@ -87,7 +87,7 @@ describe('SignalAssigner.assign', () => {
     expect(result.entry).toMatchObject({ walletId: 'food', kind: 'debit', amount: 20000, occurredAt: sms.receivedAt, ...entry });
     expect(result.learned).toBe(learned);
     expect(await repos.entries.get(result.entry.id)).toEqual(result.entry);
-    expect(await repos.bankSms.get(assign)).toMatchObject({ status: 'assigned', entryId: result.entry.id });
+    expect(await repos.paymentSignals.get(assign)).toMatchObject({ status: 'assigned', entryId: result.entry.id });
     expect(await repos.merchants.list()).toEqual(memory);
     expect(await repos.merchants.listNames()).toEqual(names);
   });

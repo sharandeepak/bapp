@@ -2,7 +2,7 @@
 // (SQLite, device, web fake or memory), so the PR that owns a repository swaps it in
 // without editing this file.
 import { LocalAuthRepository } from '@/repositories/auth/local';
-import { createBankSmsRepository } from '@/repositories/bank-sms/create';
+import { createPaymentSignalsRepository } from '@/repositories/payment-signals/create';
 import { createCameraRepository } from '@/repositories/camera/create';
 import type { AppDb } from '@/repositories/db/client';
 import { createDeviceSettingsRepository } from '@/repositories/device-settings/create';
@@ -29,7 +29,7 @@ export function createRepositories(db: AppDb): Repositories {
     wallets: createWalletsRepository(db),
     entries,
     merchants: createMerchantsRepository(db),
-    bankSms: createBankSmsRepository(db, entries),
+    paymentSignals: createPaymentSignalsRepository(db, entries),
     maintenance: createMaintenanceRepository(db),
     smsInbox: createSmsInboxRepository(),
     walletCard: createWalletCardRepository(),

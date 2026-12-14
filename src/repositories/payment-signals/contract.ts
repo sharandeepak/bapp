@@ -1,16 +1,16 @@
-// Shared case tables for every BankSmsRepository. memory.test.ts runs them now;
-// PR5's sqlite.test.ts must run the same tables so both versions behave alike.
-// SPEC.md section 3 (bank_sms), section 5 (outcomes), F3 (assign), section 12 (same SMS read twice).
-import { DuplicateUpiRefError, EntryStatusChangedError, type EntriesRepository } from '@/repositories/entries';
+// Shared case tables for every PaymentSignalsRepository. memory.test.ts and sqlite.test.ts run
+// the same tables so both versions behave alike.
+// SPEC.md section 3 (payment_signals), section 5 (outcomes), F3 (assign), section 12 (same SMS read twice).
+import { DuplicateUpiRefError, EntryNotFoundError, EntryStatusChangedError, type EntriesRepository } from '@/repositories/entries';
 import { entry } from '@/repositories/entries/contract';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
-import { SignalNotUnassignedError, type BankSmsRepository, type PairEntry } from './index';
+import { SignalNotUnassignedError, type PaymentSignalsRepository, type PairEntry } from './index';
 
 const NOW = '2026-12-20T04:35:00.000Z';
 const REF = '612345678901';
 
-export function sms(id: string, over: Partial<BankSms> = {}): BankSms {
+export function sms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', upiRef: REF, status: 'unassigned', entryId: null,
@@ -25,7 +25,7 @@ const CONFIRM = { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 
  * `make` returns both repositories over one store. Wallet `food` already exists
  * (SQLite needs it for the foreign key), and so does the pending debit `pay`.
  */
-export function describeBankSmsContract(name: string, make: () => Promise<{ sms: BankSmsRepository; entries: EntriesRepository }>) {
+export function describePaymentSignalsContract(name: string, make: () => Promise<{ sms: PaymentSignalsRepository; entries: EntriesRepository }>) {
   async function seeded() {
     const repos = await make();
     await repos.entries.insert(PENDING, NOW);
@@ -33,7 +33,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
   }
 
   describe(`${name}: insert and read`, () => {
-    it.each<{ case: string; second: BankSms; expected: boolean }>([
+    it.each<{ case: string; second: PaymentSignal; expected: boolean }>([
       { case: 'a new id is saved', second: sms('s2'), expected: true },
       { case: 'the same SMS read twice is skipped', second: sms('s1', { status: 'ignored' }), expected: false },
     ])('$case', async ({ second, expected }) => {
@@ -52,7 +52,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect((await repos.sms.listByStatus('unassigned')).map((s) => s.id)).toEqual(['c', 'b', 'a']);
     });
 
-    it.each<{ case: string; id: string; expected: BankSms | null }>([
+    it.each<{ case: string; id: string; expected: PaymentSignal | null }>([
       { case: 'update patches status', id: 's1', expected: sms('s1', { status: 'ignored' }) },
     ])('$case', async ({ id, expected }) => {
       const repos = await seeded();
@@ -98,7 +98,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
 
     it.each<{ case: string; entryId: string; error: unknown }>([
       { case: 'UPI reference used by another entry throws and writes nothing', entryId: 'pay', error: DuplicateUpiRefError },
-      { case: 'missing entry throws and writes nothing', entryId: 'nope', error: Error },
+      { case: 'missing entry throws and writes nothing', entryId: 'nope', error: EntryNotFoundError },
     ])('$case', async ({ entryId, error }) => {
       const repos = await seeded();
       await repos.entries.insert(entry('other', { upiRef: REF }), NOW);
@@ -135,7 +135,7 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
     });
 
     // .scratch/payment-signals/spec.md, duplicate rule: both signals of one payment point at its one entry.
-    it.each<{ case: string; paired: BankSms; expected: BankSms }>([
+    it.each<{ case: string; paired: PaymentSignal; expected: PaymentSignal }>([
       {
         case: 'the paired signal with no entry gets the entry id',
         paired: sms('n-1', { source: 'notification', app: 'gpay', upiRef: null, status: 'matched', pairedId: 's1' }),
@@ -157,8 +157,8 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
 
     // Architecture review bug 4: the repository itself refuses a signal that is not in To review,
     // so a second assign cannot insert a second entry and orphan the first.
-    it.each<{ case: string; saved: BankSms }>([
-      { case: 'an already assigned signal', saved: sms('s1', { status: 'assigned', entryId: 'first' }) },
+    it.each<{ case: string; saved: PaymentSignal }>([
+      { case: 'an already assigned signal', saved: sms('s1', { status: 'assigned', entryId: 'pay' }) },
       { case: 'a signal matched to a payment', saved: sms('s1', { status: 'matched', entryId: 'pay' }) },
       { case: 'an ignored signal', saved: sms('s1', { status: 'ignored' }) },
     ])('$case is refused and inserts no entry', async ({ saved }) => {
@@ -196,12 +196,12 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
   // .scratch/payment-signals/spec.md, duplicate rule: the second signal of a payment links to the first.
   describe(`${name}: pair`, () => {
     /** A notification for the same payment, no reference, 4 minutes earlier. */
-    const notif = (over: Partial<BankSms> = {}) =>
+    const notif = (over: Partial<PaymentSignal> = {}) =>
       sms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', upiRef: null, payeeUpiId: null, receivedAt: '2026-12-20T04:27:00.000Z', ...over });
     const ATTACH = { verification: 'sms', upiRef: REF, merchantUpiId: 'tea@okaxis' } as const;
     const ADDED = entry('added', { source: 'notification', verification: 'notification', amount: 20000, upiRef: null, merchantUpiId: null, smsId: 'n-1' });
 
-    it.each<{ case: string; partner: BankSms; second: BankSms; partnerPatch: object; entryPatch: PairEntry | null; expected: { second: BankSms; partner: BankSms; entry: object | null } }>([
+    it.each<{ case: string; partner: PaymentSignal; second: PaymentSignal; partnerPatch: object; entryPatch: PairEntry | null; expected: { second: PaymentSignal; partner: PaymentSignal; entry: object | null } }>([
       {
         case: 'SMS attaches to the entry a notification made, links both ways and fills the entry',
         partner: notif({ status: 'assigned', entryId: 'added' }),
@@ -240,10 +240,10 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect(await repos.sms.get('n-1')).toEqual(notif());
     });
 
-    it.each<{ case: string; setup: BankSms[]; second: BankSms; entryPatch: PairEntry | null; error: unknown }>([
+    it.each<{ case: string; setup: PaymentSignal[]; second: PaymentSignal; entryPatch: PairEntry | null; error: unknown }>([
       { case: 'missing partner throws', setup: [], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
       { case: 'partner already paired throws', setup: [notif({ pairedId: 's0' })], second: sms('s1', { status: 'matched', pairedId: 'n-1' }), entryPatch: null, error: Error },
-      { case: 'missing entry throws', setup: [notif({ status: 'assigned', entryId: 'nope' })], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: { patch: ATTACH, expected: 'confirmed' }, error: Error },
+      { case: 'missing entry throws', setup: [notif()], second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), entryPatch: { patch: ATTACH, expected: 'confirmed' }, error: EntryNotFoundError },
       {
         case: 'UPI reference used by another entry throws',
         setup: [notif({ status: 'matched', entryId: 'pay' })],
@@ -267,6 +267,56 @@ export function describeBankSmsContract(name: string, make: () => Promise<{ sms:
       expect(await repos.sms.get('s1')).toBeNull();
       for (const row of setup) expect(await repos.sms.get(row.id)).toEqual(row);
       expect(await repos.entries.get('pay')).toEqual(PENDING);
+    });
+  });
+
+  // Architecture review, Database: `entry_id` has no foreign key, so the repository checks the
+  // entry is live before any write links a signal to it. Soft-deleted counts as missing.
+  describe(`${name}: links only to a live entry`, () => {
+    const notif = (over: Partial<PaymentSignal> = {}) =>
+      sms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', upiRef: null, status: 'assigned', entryId: 'pay', ...over });
+
+    it.each<{ case: string; entryId: string | null; saved: boolean }>([
+      { case: 'insert linked to a live entry is saved', entryId: 'pay', saved: true },
+      { case: 'insert with no entry is saved', entryId: null, saved: true },
+      { case: 'insert linked to a missing entry is refused', entryId: 'nope', saved: false },
+      { case: 'insert linked to a soft-deleted entry is refused', entryId: 'gone', saved: false },
+    ])('$case', async ({ entryId, saved }) => {
+      const repos = await seeded();
+      await repos.entries.insert(entry('gone'), NOW);
+      await repos.entries.softDelete('gone', NOW);
+      const row = sms('s1', { status: 'ignored', entryId });
+      if (saved) await expect(repos.sms.insert(row, NOW)).resolves.toBe(true);
+      else await expect(repos.sms.insert(row, NOW)).rejects.toThrow(EntryNotFoundError);
+      expect(await repos.sms.get('s1')).toEqual(saved ? row : null);
+    });
+
+    it.each<{ case: string; entryId: string | null; saved: boolean }>([
+      { case: 'update to a live entry is saved', entryId: 'pay', saved: true },
+      { case: 'update that clears the entry is saved', entryId: null, saved: true },
+      { case: 'update to a missing entry is refused', entryId: 'nope', saved: false },
+      { case: 'update to a soft-deleted entry is refused', entryId: 'gone', saved: false },
+    ])('$case', async ({ entryId, saved }) => {
+      const repos = await seeded();
+      await repos.entries.insert(entry('gone'), NOW);
+      await repos.entries.softDelete('gone', NOW);
+      const before = sms('s1', { status: 'matched', entryId: 'pay' });
+      await repos.sms.insert(before, NOW);
+      const attempt = repos.sms.update('s1', { entryId }, NOW);
+      if (saved) await attempt;
+      else await expect(attempt).rejects.toThrow(EntryNotFoundError);
+      expect(await repos.sms.get('s1')).toEqual(saved ? { ...before, entryId } : before);
+    });
+
+    it.each<{ case: string; partner: PaymentSignal; second: PaymentSignal; partnerPatch: object }>([
+      { case: 'pair whose signal names a missing entry', partner: notif(), second: sms('s1', { status: 'matched', entryId: 'nope', pairedId: 'n-1' }), partnerPatch: {} },
+      { case: 'pair whose partner patch names a missing entry', partner: notif({ status: 'unassigned', entryId: null }), second: sms('s1', { status: 'matched', pairedId: 'n-1' }), partnerPatch: { entryId: 'nope' } },
+    ])('$case is refused and writes nothing', async ({ partner, second, partnerPatch }) => {
+      const repos = await seeded();
+      await repos.sms.insert(partner, NOW);
+      await expect(repos.sms.pair(second, partnerPatch, null, NOW)).rejects.toThrow(EntryNotFoundError);
+      expect(await repos.sms.get(second.id)).toBeNull();
+      expect(await repos.sms.get(partner.id)).toEqual(partner);
     });
   });
 

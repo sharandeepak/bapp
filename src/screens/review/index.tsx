@@ -18,7 +18,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useReview } from '@/hooks/use-review';
 import { useWalletList } from '@/hooks/use-wallets';
 import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 import { MessageIcon } from '../scan/icons';
 import { payeeLabel, timeLabel } from './labels';
@@ -33,7 +33,7 @@ export function Review() {
   const haptics = useHaptics();
   const { state, assign, ignore, retry } = useReview();
   const wallets = useWalletList();
-  const [assigning, setAssigning] = useState<BankSms | null>(null);
+  const [assigning, setAssigning] = useState<PaymentSignal | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -62,7 +62,7 @@ export function Review() {
     }
   };
 
-  const onIgnore = async (sms: BankSms) => {
+  const onIgnore = async (sms: PaymentSignal) => {
     void haptics.impact('light');
     setBusyId(sms.id);
     try {
@@ -152,7 +152,7 @@ export function Review() {
   );
 }
 
-type CardProps = { sms: BankSms; notch: boolean; enterDelay: number; busy: boolean; onAssign: () => void; onIgnore: () => void };
+type CardProps = { sms: PaymentSignal; notch: boolean; enterDelay: number; busy: boolean; onAssign: () => void; onIgnore: () => void };
 
 function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardProps) {
   const { colors, radii, spacing, reduceMotion } = useTheme();

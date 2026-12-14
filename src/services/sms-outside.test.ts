@@ -224,7 +224,7 @@ describe('SmsService.scanAndMatch outside payments', () => {
     const { services, repos, walletCard } = await setup(s);
     await services.sms.scanAndMatch();
     for (const [id, want] of Object.entries(expected)) {
-      const row = await repos.bankSms.get(id);
+      const row = await repos.paymentSignals.get(id);
       const entry = row?.entryId ? await repos.entries.get(row.entryId) : null;
       expect({ status: row?.status ?? 'none', walletId: entry?.walletId ?? null }).toEqual(want);
       if (row?.status === 'assigned') {
@@ -253,10 +253,10 @@ describe('SmsService.scanAndMatch outside payments', () => {
   it('a later choice applies to an SMS already waiting in To review', async () => {
     const { services, repos, walletCard } = await setup({ inbox: [sms('s1')] });
     await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('unassigned');
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('unassigned');
     walletCard.addChoice(choice('c1', { walletId: 'food', payeeUpiId: 'q123456@ybl' }));
     const result = await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('assigned');
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('assigned');
     expect(result.added.map((e) => [e.smsId, e.walletId])).toEqual([['s1', 'food']]);
     expect((await repos.merchants.get('q123456@ybl'))?.walletId).toBe('food');
     await expect(walletCard.listChoices()).resolves.toEqual([]);
@@ -267,7 +267,7 @@ describe('SmsService.scanAndMatch outside payments', () => {
     await services.sms.scanAndMatch();
     walletCard.addChoice(choice('c1', { walletId: null }));
     await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('ignored');
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('ignored');
   });
 
   it('every scan publishes the card state', async () => {

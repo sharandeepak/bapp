@@ -3,7 +3,7 @@
  */
 import { sql } from 'drizzle-orm';
 
-import { bankSms, entries, merchantMemory, merchantNames, settings, wallets } from '@/repositories/db/schema';
+import { paymentSignals, entries, merchantMemory, merchantNames, settings, wallets } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 
 import { createTestDb } from '../test-db';
@@ -56,7 +56,7 @@ function seedAll(db: Db) {
   db.insert(entries).values([entry('e2', 'w1', '2026-11-20T00:00:00.000Z'), entry('e1', 'w2', '2026-11-10T00:00:00.000Z')]).run();
   db.insert(merchantMemory).values({ upiId: 'shop@upi', walletId: 'w1', lastName: 'Shop', ...stamps }).run();
   db.insert(merchantNames).values({ nameKey: 'sharma tea stall', walletId: 'w1', lastName: 'Sharma Tea Stall', ...stamps }).run();
-  db.insert(bankSms)
+  db.insert(paymentSignals)
     .values({ id: 's1', receivedAt: NOW, sender: 'HDFCBK', amount: 2000, payeeUpiId: null, payeeName: null, upiRef: '1234', status: 'matched', entryId: 'e1', ...stamps })
     .run();
   db.insert(settings)
@@ -71,7 +71,7 @@ function seedAll(db: Db) {
 // SPEC.md section 8, Data > Export: all tables as JSON.
 describe('SqliteMaintenanceRepository.exportAll', () => {
   it.each<{ case: string; seed: boolean; expected: Record<string, unknown[]> | ((tables: Record<string, unknown[]>) => void) }>([
-    { case: 'empty database lists every table empty', seed: false, expected: { wallets: [], entries: [], merchant_memory: [], merchant_names: [], bank_sms: [], settings: [] } },
+    { case: 'empty database lists every table empty', seed: false, expected: { wallets: [], entries: [], merchant_memory: [], merchant_names: [], payment_signals: [], settings: [] } },
     {
       case: 'wallets in sort order, soft-deleted kept',
       seed: true,
@@ -91,7 +91,7 @@ describe('SqliteMaintenanceRepository.exportAll', () => {
       expected: (t) => expect(t.merchant_names).toEqual([{ nameKey: 'sharma tea stall', walletId: 'w1', lastName: 'Sharma Tea Stall', ...stamps }]),
     },
     { case: 'merchant memory rows', seed: true, expected: (t) => expect(t.merchant_memory).toEqual([{ upiId: 'shop@upi', walletId: 'w1', lastName: 'Shop', ...stamps }]) },
-    { case: 'bank SMS rows', seed: true, expected: (t) => expect(t.bank_sms).toMatchObject([{ id: 's1', upiRef: '1234', status: 'matched', entryId: 'e1' }]) },
+    { case: 'payment signal rows', seed: true, expected: (t) => expect(t.payment_signals).toMatchObject([{ id: 's1', upiRef: '1234', status: 'matched', entryId: 'e1' }]) },
     {
       case: 'settings by key with JSON values decoded',
       seed: true,
@@ -106,7 +106,7 @@ describe('SqliteMaintenanceRepository.exportAll', () => {
     const db = createTestDb();
     if (seed) seedAll(db);
     const tables = await new SqliteMaintenanceRepository(db).exportAll();
-    expect(Object.keys(tables)).toEqual(['wallets', 'entries', 'merchant_memory', 'merchant_names', 'bank_sms', 'settings']);
+    expect(Object.keys(tables)).toEqual(['wallets', 'entries', 'merchant_memory', 'merchant_names', 'payment_signals', 'settings']);
     if (typeof expected === 'function') expected(tables);
     else expect(tables).toEqual(expected);
   });
@@ -131,7 +131,7 @@ describe('SqliteMaintenanceRepository.resetAll', () => {
 
     await repo.resetAll();
 
-    await expect(repo.exportAll()).resolves.toEqual({ wallets: [], entries: [], merchant_memory: [], merchant_names: [], bank_sms: [], settings: [] });
+    await expect(repo.exportAll()).resolves.toEqual({ wallets: [], entries: [], merchant_memory: [], merchant_names: [], payment_signals: [], settings: [] });
   });
 
   it('a delete that fails part way rolls every table back (SPEC.md section 12: never drop data silently)', async () => {

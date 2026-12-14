@@ -42,9 +42,14 @@ export type GmailToken = { status: 'granted'; token: string; scopes: string[] } 
 /** Android's Google authorization client (modules/gmail-auth). */
 export interface GmailAuth {
   /**
-   * A `gmail.readonly` token for `email` (null: Google picks or asks). `interactive` may show the
-   * account picker and consent screen, so only a foreground tap passes it. Otherwise a needed
-   * consent comes back as `needs-consent`, with no UI.
+   * Android's Google account picker, in the foreground: the chosen account's email, or null when
+   * the person backed out. It always opens, even for an account that granted access before.
+   */
+  pickAccount(): Promise<string | null>;
+  /**
+   * A `gmail.readonly` token for `email` (null: Google picks). `interactive` may show the consent
+   * screen, so only a foreground tap passes it. Otherwise a needed consent comes back as
+   * `needs-consent`, with no UI.
    */
   authorize(email: string | null, interactive: boolean): Promise<GmailToken>;
   /** Drops a token from the phone's cache, so the next `authorize` asks Google for a new one. */
@@ -78,6 +83,14 @@ export class MailReadAccessMissingError extends Error {
   constructor() {
     super('bapp needs permission to read Gmail. Connect again and allow it.');
     this.name = 'MailReadAccessMissingError';
+  }
+}
+
+/** Connect: Google's token belongs to another account than the one picked. Nothing is saved. */
+export class PickedAccountMismatchError extends Error {
+  constructor() {
+    super('Google answered for a different account than the one you picked. Try again.');
+    this.name = 'PickedAccountMismatchError';
   }
 }
 
@@ -126,9 +139,17 @@ export class GmailMailRepository implements MailRepository {
     return this.deps.store.load();
   }
 
+  /**
+   * The account picker first, then consent for the picked account. Authorizing with no account
+   * lets Google hand back a token for an account that granted access before, with no UI, so the
+   * person could never pick another account (spike 06 saw this).
+   */
   async connect(): Promise<Mailbox> {
-    const token = await this.consent(null);
+    const picked = await this.deps.auth.pickAccount();
+    if (picked === null) throw new MailConnectCancelledError();
+    const token = await this.consent(picked);
     const address = await this.profileAddress(token);
+    if (address !== picked.trim().toLowerCase()) throw new PickedAccountMismatchError();
     return this.update((list) => {
       const existing = list.find((m) => m.address === address);
       const now = this.deps.now();
@@ -245,7 +266,7 @@ export class GmailMailRepository implements MailRepository {
     return null;
   }
 
-  /** Google's picker and consent, in the foreground. */
+  /** Google's consent screen for one account, in the foreground. */
   private async consent(email: string | null): Promise<string> {
     const result = await this.deps.auth.authorize(email, true);
     if (result.status === 'cancelled') throw new MailConnectCancelledError();

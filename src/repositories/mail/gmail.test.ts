@@ -1,6 +1,6 @@
 import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
 
-import { GMAIL_READONLY, GmailMailRepository, type GmailAuth, type GmailToken, type Http } from './gmail';
+import { GMAIL_READONLY, GmailMailRepository, PickedAccountMismatchError, type GmailAuth, type GmailToken, type Http } from './gmail';
 import type { GmailMessageJson } from './gmail-message';
 import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from './index';
 import { MemoryMailboxStore } from './mailbox-store';
@@ -35,14 +35,23 @@ class FakeGoogle {
   readonly requests: { method: string; url: string; auth: string | null; body: string | null }[] = [];
   /** What the next authorize calls answer, in order; then `grant`. */
   authReplies: (GmailToken | Error)[] = [];
-  /** The account Google's picker returns. */
-  picked = ME;
+  /** The account Android's account picker returns; null: backed out of the picker; an Error: the picker failed. */
+  picked: string | null | Error = ME;
+  /** How many times the account picker opened. */
+  picks = 0;
+  /** The address Gmail's profile reports for a token; defaults to the picked account. */
+  profile: string | null = null;
   /** The list pages each search answers, in order: ids and whether another page follows. */
   pages: string[][] = [];
   replies: [string, Reply | Error][] = [];
   private tokens = 0;
 
   readonly auth: GmailAuth = {
+    pickAccount: async () => {
+      this.picks += 1;
+      if (this.picked instanceof Error) throw this.picked;
+      return this.picked;
+    },
     authorize: async (email, interactive) => {
       this.authCalls.push({ email, interactive });
       const next = this.authReplies.shift();
@@ -65,7 +74,7 @@ class FakeGoogle {
       if (reply instanceof Error) throw reply;
       return { status: reply.status, json: async () => reply.body ?? {} };
     }
-    if (url === `${API}/profile`) return { status: 200, json: async () => ({ emailAddress: this.picked }) };
+    if (url === `${API}/profile`) return { status: 200, json: async () => ({ emailAddress: this.profile ?? this.picked }) };
     if (url.startsWith(`${API}/messages?`)) {
       const page = this.pages.shift() ?? [];
       const more = new URL(url).searchParams.get('pageToken') === null && this.pages.length > 0 && page.length > 0 && page[page.length - 1] === '…';
@@ -96,9 +105,14 @@ const gmailError = (status: number, reason: string, message = `${reason} ${SECRE
 // in the foreground only.
 describe('GmailMailRepository.connect', () => {
   it.each<{ case: string; mailboxes: Mailbox[]; arrange?: (g: FakeGoogle) => void; expected: Mailbox | ErrorClass; stored: Mailbox[] }>([
-    { case: 'first mailbox: Google picks the account, bapp reads its address', mailboxes: [], expected: { id: 'g1', address: ME, state: 'connected', connectedAt: NOW }, stored: [{ id: 'g1', address: ME, state: 'connected', connectedAt: NOW }] },
+    { case: 'first mailbox: the account picker always opens, consent is for the picked account', mailboxes: [], expected: { id: 'g1', address: ME, state: 'connected', connectedAt: NOW }, stored: [{ id: 'g1', address: ME, state: 'connected', connectedAt: NOW }] },
     { case: 'the address is kept in lower case', mailboxes: [], arrange: (g) => { g.picked = 'Me@Gmail.com'; }, expected: { id: 'g1', address: ME, state: 'connected', connectedAt: NOW }, stored: [{ id: 'g1', address: ME, state: 'connected', connectedAt: NOW }] },
-    { case: 'cancelled at the picker: nothing saved', mailboxes: [], arrange: (g) => { g.authReplies = [{ status: 'cancelled' }]; }, expected: MailConnectCancelledError, stored: [] },
+    { case: 'picked with spaces and capitals, profile in lower case: the same account, connected', mailboxes: [], arrange: (g) => { g.picked = ' Me@Gmail.com '; g.profile = ME; }, expected: { id: 'g1', address: ME, state: 'connected', connectedAt: NOW }, stored: [{ id: 'g1', address: ME, state: 'connected', connectedAt: NOW }] },
+    { case: 'backed out of the account picker: no consent asked, nothing saved', mailboxes: [], arrange: (g) => { g.picked = null; }, expected: MailConnectCancelledError, stored: [] },
+    { case: 'the account picker failed: the error, no consent asked, nothing saved', mailboxes: [], arrange: (g) => { g.picked = new Error('picker failed'); }, expected: Error, stored: [] },
+    { case: 'cancelled at the consent screen: nothing saved', mailboxes: [], arrange: (g) => { g.authReplies = [{ status: 'cancelled' }]; }, expected: MailConnectCancelledError, stored: [] },
+    { case: 'the token belongs to another account than the one picked: refused, nothing saved', mailboxes: [], arrange: (g) => { g.profile = 'other@gmail.com'; }, expected: PickedAccountMismatchError, stored: [] },
+    { case: 'a second account picked, the token for the connected one: refused, the list unchanged', mailboxes: [{ ...MB, state: 'needs-reconnect' }], arrange: (g) => { g.picked = 'other@gmail.com'; g.profile = ME; }, expected: PickedAccountMismatchError, stored: [{ ...MB, state: 'needs-reconnect' }] },
     { case: 'read access unticked on the consent screen: nothing saved', mailboxes: [], arrange: (g) => { g.authReplies = [{ status: 'granted', token: 't', scopes: ['email'] }]; }, expected: Error, stored: [] },
     { case: 'no network for the profile: nothing saved', mailboxes: [], arrange: (g) => { g.replies = [[`${API}/profile`, new TypeError('Network request failed')]]; }, expected: Error, stored: [] },
     { case: 'the account already connected: unchanged', mailboxes: [MB], expected: MB, stored: [MB] },
@@ -115,8 +129,24 @@ describe('GmailMailRepository.connect', () => {
     arrange?.(google);
     if (typeof expected === 'function') await expect(mail.connect()).rejects.toBeInstanceOf(expected);
     else await expect(mail.connect()).resolves.toEqual(expected);
-    expect(google.authCalls[0]).toEqual({ email: null, interactive: true });
+    // An account granted before (spike 06) returns a token with no UI, so the picker opens first, every time.
+    expect(google.picks).toBe(1);
+    expect(google.authCalls).toEqual(typeof google.picked === 'string' ? [{ email: google.picked, interactive: true }] : []);
     await expect(mail.listMailboxes()).resolves.toEqual(stored);
+  });
+});
+
+// SPEC.md section 5, bank email privacy: email text never leaves the phone, so a connect error names no address.
+describe('GmailMailRepository.connect error text', () => {
+  it.each<{ case: string; arrange: (g: FakeGoogle) => void }>([
+    { case: 'the token for another account than the one picked', arrange: (g) => { g.picked = 'picked.person@gmail.com'; g.profile = 'token.person@gmail.com'; } },
+    { case: 'backed out of the account picker', arrange: (g) => { g.picked = null; } },
+  ])('$case', async ({ arrange }) => {
+    const { google, mail } = setup([]);
+    arrange(google);
+    const error = await mail.connect().then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toMatch(/person|@/);
   });
 });
 
@@ -135,6 +165,8 @@ describe('GmailMailRepository.reconnect', () => {
     if (typeof expected === 'function') await expect(mail.reconnect(id)).rejects.toBeInstanceOf(expected);
     else await expect(mail.reconnect(id)).resolves.toEqual(expected);
     if (id === 'g1') expect(google.authCalls[0]).toEqual({ email: ME, interactive: true });
+    // Reconnect asks for the mailbox's own account: no picker.
+    expect(google.picks).toBe(0);
     await expect(mail.listMailboxes()).resolves.toEqual(stored);
   });
 });

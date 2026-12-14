@@ -7,12 +7,14 @@ import type { CardAccess } from '@/types/payments';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 import type { NotificationSample } from '@/types/signals';
 
+import { BANK_PROFILES } from './bank-profiles';
 import { appRows, detectionView, type AppRowView, type DetectionView } from './detection-view';
 import type { Repositories, ServiceDeps } from './index';
 import { canDetectOnDevice } from './onboarding-steps';
 import { UPI_APP_NAMES } from './payment-service';
 import { setupSummary, type SetupRow } from './setup-summary';
 import { configureListener, LISTENER_KEYS } from './signal-readers';
+import { unreadableSampleText, unreadableView } from './unreadable-emails';
 
 type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'walletCard' | 'files' | 'sharer'>;
 
@@ -20,6 +22,9 @@ type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'sms
 export type SamplesShareResult = { count: number; shared: boolean; fileName: string | null };
 
 const SAMPLES_MIME = 'text/plain';
+
+/** SPEC.md section 8, Payment detection: the unreadable bank emails row. */
+export type UnreadableEmailsView = { count: number; line: string };
 
 export class PaymentDetectionService {
   constructor(
@@ -79,6 +84,27 @@ export class PaymentDetectionService {
     const shared = await this.repos.sharer.isAvailable();
     if (shared) await this.repos.sharer.shareFile(uri, SAMPLES_MIME, 'Notification samples');
     return { count: samples.length, shared, fileName };
+  }
+
+  /** "3 bank emails couldn't be read" (story 58), or null when none were. */
+  async unreadableEmails(): Promise<UnreadableEmailsView | null> {
+    return unreadableView(await this.deps.settings.get('unreadableEmails'));
+  }
+
+  /**
+   * Story 59: writes the masked sample of each bank's newest unreadable alert to a text file and
+   * opens the share sheet (a download on web). Only this tap sends it anywhere.
+   */
+  async shareUnreadableSample(): Promise<SamplesShareResult> {
+    const store = await this.deps.settings.get('unreadableEmails');
+    const text = unreadableSampleText(store, BANK_PROFILES);
+    const view = unreadableView(store);
+    if (text === null || view === null) return { count: 0, shared: false, fileName: null };
+    const fileName = `bapp-bank-email-sample-${this.deps.clock.now().slice(0, 10)}.txt`;
+    const uri = await this.repos.files.writeText(fileName, text);
+    const shared = await this.repos.sharer.isAvailable();
+    if (shared) await this.repos.sharer.shareFile(uri, SAMPLES_MIME, 'Bank email sample');
+    return { count: view.count, shared, fileName };
   }
 
   /** True in the Android custom build, where onboarding steps 5 to 8 run. */

@@ -8,6 +8,7 @@ import type { InboxSms, MerchantMemory, PaymentSignal } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 import type { NotificationSignal } from '@/types/signals';
 
+import * as bankEmailParse from './bank-email-parse';
 import { movableClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
@@ -302,5 +303,59 @@ describe('MailSyncService: what is saved', () => {
       bankId: 'hdfc', accountLast4: '4321', mailboxId: 'mb1', messageId: 'm1', status: 'unassigned', entryId: null, pairedId: null,
     });
     expect(JSON.stringify(await repos.paymentSignals.listReceivedBetween(at(-60 * MIN), at(60 * MIN)))).not.toMatch(/authorize|Dear Customer|UPI txn/);
+  });
+});
+
+// .scratch/bank-email/spec.md, mail sync step 5, and stories 58 and 59: unreadable alerts are
+// counted per bank and kept as one masked sample, for the Payment detection screen.
+describe('MailSyncService: unreadable alerts are stored', () => {
+  const UNREADABLE = 'Your account 4321 has been debited for a UPI txn on 14-12-26.';
+  const MASKED = {
+    from: 'alerts@hdfcbank.bank.in',
+    subject: '❗  You have done a UPI txn. Check details!',
+    body: 'Dear Customer,\n\nYour account #### has been debited for a UPI txn on ##-##-##.\n\nIf you did not authorize this transaction, please report it immediately by calling ###########.\n\nWarm Regards,\nHDFC Bank',
+  };
+  it.each<{ case: string; steps: Step[]; expected: Settings['unreadableEmails'] }>([
+    { case: 'none: nothing stored', steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }], expected: {} },
+    {
+      case: 'one unreadable alert: counted, sample masked',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: UNREADABLE })] }],
+      expected: { hdfc: { count: 1, seen: ['mb1/m1'], sample: MASKED } },
+    },
+    {
+      case: 'a credit and a debit beside it: only the unreadable one counts',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: UNREADABLE }), hdfcEmail('m2', MIN, { sentence: 'Rs.500.00 is credited to your account **4321 on 14-12-26.' }), hdfcEmail('m3', MIN, { ref: '634800000009' })] }],
+      expected: { hdfc: { count: 1, seen: ['mb1/m1'], sample: MASKED } },
+    },
+    {
+      case: 'two Refreshes and a restart: the same alert is counted once',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: UNREADABLE })] }, { ms: 4 * MIN }, { ms: 5 * MIN, restart: true }],
+      expected: { hdfc: { count: 1, seen: ['mb1/m1'], sample: MASKED } },
+    },
+    {
+      case: 'a second unreadable alert later adds to the count',
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: UNREADABLE })] }, { ms: 30 * MIN, emails: [hdfcEmail('m2', 20 * MIN, { sentence: UNREADABLE })] }],
+      expected: { hdfc: { count: 2, seen: ['mb1/m1', 'mb1/m2'], sample: MASKED } },
+    },
+  ])('$case', async ({ steps, expected }) => {
+    const { repos } = await run({ steps });
+    await expect(repos.settings.get('unreadableEmails')).resolves.toEqual(Object.keys(expected).length ? expected : null);
+  });
+
+  it('a parser that throws counts the alert as unreadable, and the Refresh still places the other email', async () => {
+    const parse = jest.spyOn(bankEmailParse, 'parseBankEmail');
+    const real = parse.getMockImplementation() ?? jest.requireActual<typeof bankEmailParse>('./bank-email-parse').parseBankEmail;
+    parse.mockImplementation((bank, email) => {
+      if (email.body.includes('BROKEN')) throw new Error(`Cannot read ${email.body}`);
+      return real(bank, email);
+    });
+    try {
+      const { repos, results } = await run({ steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'BROKEN template' }), hdfcEmail('m2', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] });
+      expect(results[0].fetch.unreadable).toEqual({ hdfc: 1 });
+      expect((await repos.settings.get('unreadableEmails'))?.hdfc.count).toBe(1);
+      expect((await repos.paymentSignals.get('e-mb1-m2'))?.status).toBe('unassigned');
+    } finally {
+      parse.mockRestore();
+    }
   });
 });

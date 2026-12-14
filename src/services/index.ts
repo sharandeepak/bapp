@@ -99,6 +99,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const deps: ServiceDeps = { ...base, settings, haptics, events };
   const emailQueue = new EmailSignalQueue();
   const sms = new SmsService(repos, deps, emailQueue);
+  const mailSync = new MailSyncService(repos, deps, emailQueue, sms);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -111,8 +112,8 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     paymentDetection: new PaymentDetectionService(repos, deps),
     sms,
     review: new ReviewService(repos, deps),
-    mailSync: new MailSyncService(repos, deps, emailQueue, sms),
+    mailSync,
     simulator: new SignalSimulatorService(repos, deps, sms),
-    data: new DataService(repos, deps),
+    data: new DataService(repos, deps, mailSync),
   };
 }

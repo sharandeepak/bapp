@@ -75,3 +75,11 @@ _Avoid_: Hook, wake-up
 **Daily fuse**:
 The most mail-reading a device may do in one day. Reaching it stops fetches until local midnight. It guards against faults, not normal use.
 _Avoid_: Daily limit, quota, rate limit (that is Google's)
+
+**Unreadable alert**:
+An email from a supported bank's sender that looks like a debit alert, but whose fields the parser cannot find, usually because the bank changed its template. Counted per bank, never placed.
+_Avoid_: Failed email, parse error, broken email
+
+**Masked sample**:
+The one part of an unreadable alert bapp keeps: the bank's sender address, subject and body with every digit replaced by `#`. Shared only when the user taps Share sample.
+_Avoid_: Raw sample, email copy

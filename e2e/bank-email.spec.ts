@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from './fixtures';
 import { seedApp } from './seed';
 
@@ -43,5 +45,30 @@ test.describe('Bank email', () => {
     await expect(card).toContainText('RAVI KUMAR');
     await expect(card).toContainText('HDFC Bank · XX4321');
     await expect(card).toContainText('₹85');
+  });
+
+  // Stories 58 and 59: an alert the parser cannot read is counted, and Share sample downloads it
+  // with every digit masked, only when tapped.
+  test('an unreadable bank email is counted and its sample shared with digits masked', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate-unreadable').click();
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Bank email in the fake mailbox. Tap Refresh.');
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('unreadable-emails-row')).toContainText("1 bank email couldn't be read");
+
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('unreadable-share-row').click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^bapp-bank-email-sample-\d{4}-\d{2}-\d{2}\.txt$/);
+    const text = await readFile((await download.path())!, 'utf8');
+    expect(text).toContain("HDFC Bank: 1 couldn't be read");
+    expect(text).toContain('Your account #### has been debited for a UPI txn on ##-##-##.');
+    // Only the count carries a digit: nothing from the email does.
+    expect(text.replace("1 couldn't be read", '')).not.toMatch(/\d/);
   });
 });

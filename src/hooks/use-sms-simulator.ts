@@ -119,5 +119,16 @@ export function useEmailSimulator() {
     }
   };
 
-  return { available: simulator.canSimulateEmail(), state, send };
+  /** Drops an HDFC alert the parser cannot read: Refresh counts it on the Payment detection screen. */
+  const sendUnreadable = async () => {
+    setState({ status: 'loading' });
+    try {
+      await simulator.simulateUnreadableBankEmail();
+      setState({ status: 'sent' });
+    } catch (error) {
+      setState({ status: 'error', error: error as Error });
+    }
+  };
+
+  return { available: simulator.canSimulateEmail(), state, send, sendUnreadable };
 }

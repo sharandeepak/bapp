@@ -18,6 +18,7 @@ import { Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/par
 import { BellIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
+import { UnreadableEmailsSection } from './unreadable-emails';
 
 export function PaymentDetection() {
   const { colors, spacing } = useTheme();
@@ -97,6 +98,8 @@ export function PaymentDetection() {
                 testID="detection-card-row"
               />
             </Section>
+
+            <UnreadableEmailsSection />
 
             <Section title="UPI apps">
               {apps.length === 0 ? (

@@ -51,3 +51,19 @@ export type BankProfile = {
   subjectWords: readonly string[];
   parse?: (email: BankEmail) => BankEmailParse;
 };
+
+/**
+ * SPEC.md section 5, bank email privacy: the one part of an unreadable alert bapp keeps, for
+ * "Share sample". The sender is the bank's address only; subject and body have every digit masked.
+ */
+export type UnreadableSample = { from: string; subject: string; body: string };
+
+/**
+ * Unreadable alerts of one bank. `count` is every alert counted; `seen` holds the newest message keys
+ * (`<mailbox>/<message>`, no email text), so an email read again is not counted twice. `sample` is the
+ * newest one, masked.
+ */
+export type UnreadableBank = { count: number; seen: string[]; sample: UnreadableSample };
+
+/** Unreadable bank alerts per bank id. Device only (a setting), cleared by Reset app. */
+export type UnreadableEmails = Record<string, UnreadableBank>;

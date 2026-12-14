@@ -37,6 +37,8 @@ export interface MailRepository {
   connect(): Promise<Mailbox>;
   /** Revokes bapp's access and marks the mailbox removed. */
   disconnect(mailboxId: string): Promise<void>;
+  /** Reset app: revokes bapp's access to every mailbox and forgets them all. */
+  disconnectAll(): Promise<void>;
   /** Authorizes without UI. Never shows UI: lost consent marks the mailbox `needs-reconnect` and says so. */
   authorize(mailboxId: string): Promise<MailAuthorization>;
   /** Throws `MailRateLimitError` or `MailboxNotConnectedError`. */

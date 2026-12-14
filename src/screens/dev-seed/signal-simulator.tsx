@@ -81,6 +81,13 @@ function Panel() {
         onPress={() => void email.send(oldest?.id ?? null)}
         testID="email-simulate"
       />
+      <SecondaryPill
+        label="Simulate unreadable bank email"
+        surface="card"
+        disabled={busy || !email.available || email.state.status === 'loading'}
+        onPress={() => void email.sendUnreadable()}
+        testID="email-simulate-unreadable"
+      />
       {email.state.status === 'sent' || email.state.status === 'error' ? (
         <AppText variant="label" testID="email-simulator-status" style={{ color: email.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
           {email.state.status === 'error' ? email.state.error.message : 'Bank email in the fake mailbox. Tap Refresh.'}

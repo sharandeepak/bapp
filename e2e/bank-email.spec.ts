@@ -67,6 +67,38 @@ test.describe('Bank email', () => {
     await expect(page.getByTestId('tracked-accounts-pick-row')).toHaveCount(0);
   });
 
+  // SPEC.md section 5, new account found (stories 18, 19 and 21): web posts no notification, so the
+  // question waits in Settings. The held debit shows nowhere until Track places it.
+  test('a bank email from a new account waits for Track in Settings, then lands in To review', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate').click();
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+    await page.getByTestId('pick-accounts-open').click();
+    await page.getByTestId('pick-accounts-save').click();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate-new-account').click();
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Bank email in the fake mailbox. Tap Refresh.');
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+
+    await page.getByTestId('nav-settings').click();
+    const question = page.getByTestId('account-question-hdfc-5678');
+    await expect(question).toContainText('HDFC Bank XX5678');
+    await page.getByTestId('nav-review').click();
+    await page.getByTestId('review-refresh').click();
+    await expect(page.getByTestId(/^review-card-/).filter({ hasText: 'XX5678' })).toHaveCount(0);
+
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('question-track-hdfc-5678').click();
+    await expect(page.getByTestId('account-questions')).toHaveCount(0);
+    await page.getByTestId('nav-review').click();
+    await expect(page.getByTestId(/^review-card-/).filter({ hasText: 'XX5678' })).toContainText('₹85');
+  });
+
   // Stories 58 and 59: an alert the parser cannot read is counted, and Share sample downloads it
   // with every digit masked, only when tapped.
   test('an unreadable bank email is counted and its sample shared with digits masked', async ({ page }) => {

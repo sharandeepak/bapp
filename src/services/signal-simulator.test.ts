@@ -173,6 +173,21 @@ describe('SignalSimulatorService: bank email', () => {
     expect(await repos.paymentSignals.listByStatus('unassigned')).toEqual([]);
   });
 
+  // SPEC.md section 5, new account found, on web: after the pick, an alert from account XX5678 is
+  // held and asks "Track its debits?" in Settings.
+  it.each<{ case: string; account: string | undefined; expected: { review: number; held: number; questions: string[] } }>([
+    { case: 'the usual account XX4321, tracked: To review', account: undefined, expected: { review: 1, held: 0, questions: [] } },
+    { case: 'a new account XX5678: held, and Settings asks', account: '5678', expected: { review: 0, held: 1, questions: ['HDFC Bank XX5678'] } },
+  ])('after the pick, $case', async ({ account, expected }) => {
+    const { repos, services } = await emailSetup([]);
+    await services.trackedAccounts.pick([{ bankId: 'hdfc', last4: '4321' }], [{ bankId: 'hdfc', last4: '4321' }]);
+    await services.simulator.simulateBankEmail(null, account);
+    await services.mailSync.refresh();
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toHaveLength(expected.review);
+    expect(await repos.paymentSignals.listByStatus('held')).toHaveLength(expected.held);
+    expect((await services.trackedAccounts.undecided()).map((a) => a.label)).toEqual(expected.questions);
+  });
+
   it('unreadable email refuses with no connected mailbox', async () => {
     const { services } = await emailSetup([], []);
     await expect(services.simulator.simulateUnreadableBankEmail()).rejects.toBeInstanceOf(EmailSimulatorUnavailableError);

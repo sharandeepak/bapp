@@ -4,8 +4,9 @@
 // email" (.scratch/bank-email/spec.md story 66) drops an HDFC alert into the fake mailbox for the
 // same payment, or ₹85 to an unknown payee; Refresh on Home or To review fetches it. "Simulate
 // unreadable bank email" (stories 58 and 59) drops an alert the parser cannot read; after Refresh,
-// Settings > Payment detection counts it. Collapsed to a small pill so it never covers a screen.
-// Mount once beside the "Simulate bank SMS" panel.
+// Settings > Payment detection counts it. "Bank email from a new account" sends the ₹85 alert from
+// XX5678: after the pick it is held and Settings asks "Track its debits?". Collapsed to a small
+// pill so it never covers a screen. Mount once beside the "Simulate bank SMS" panel.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -82,6 +83,13 @@ function Panel() {
         disabled={busy || !email.available || email.state.status === 'loading'}
         onPress={() => void email.send(oldest?.id ?? null)}
         testID="email-simulate"
+      />
+      <SecondaryPill
+        label={email.state.status === 'loading' && email.lastKind === 'newAccount' ? 'Sending…' : 'Bank email from a new account (XX5678)'}
+        surface="card"
+        disabled={busy || !email.available || email.state.status === 'loading'}
+        onPress={() => void email.sendFromNewAccount()}
+        testID="email-simulate-new-account"
       />
       <SecondaryPill
         label={email.state.status === 'loading' && email.lastKind === 'unreadable' ? 'Sending…' : 'Simulate unreadable bank email'}

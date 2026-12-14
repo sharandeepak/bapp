@@ -1,11 +1,13 @@
 // SPEC.md section 5, tracked accounts: only debits from accounts you chose count, for every source
 // that names an account. .scratch/bank-email/spec.md, tracked accounts.
 import { periodKeyOf, periodStart } from '@/lib/period';
+import type { AccountAnswer, NotificationText } from '@/repositories/phone-notifications';
 import type { AccountKey, AccountVerdict, TrackedAccount, TrackedAccountState } from '@/types/accounts';
 import type { SignalOrigin } from '@/types/payments';
 
 import { accountLabel } from './banks';
 import type { Repositories, ServiceDeps } from './index';
+import type { SmsService } from './sms-service';
 import { parseBankSms, parseSmsAccount } from './sms-parse';
 
 /**
@@ -26,6 +28,8 @@ export function accountVerdict(signal: Pick<SignalOrigin, 'bankId' | 'accountLas
   if (account?.state === 'ignored') return 'drop';
   return 'hold';
 }
+
+export type { AccountAnswer } from '@/repositories/phone-notifications';
 
 /** An account as the pick list and Settings show it: "HDFC Bank XX1234". */
 export type AccountRow = TrackedAccount & { label: string };
@@ -63,6 +67,55 @@ export function trackedAccountsSection({ picked, accounts }: TrackedAccountsView
   };
 }
 
+/** SPEC.md section 5, new account found: the phone notification's words. */
+export function accountQuestionText(account: AccountKey): NotificationText {
+  return { title: `New account found: ${accountLabel(account)}`, body: 'Track its debits?' };
+}
+
+const accountKey = (a: AccountKey) => `${a.bankId}:${a.last4}`;
+
+/**
+ * SPEC.md section 5, new account found (story 17): after a scan, one phone notification per
+ * undecided account bapp has not asked about. The notification permission is asked the first time
+ * one is needed (SPEC.md section 10). Without it nothing is posted and the question waits in
+ * Settings. Before the first pick every account counts, so there is nothing to ask.
+ */
+export class AccountQuestions {
+  /** One ask at a time, so two scans in a row never post or prompt twice. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly repos: Pick<Repositories, 'trackedAccounts' | 'phoneNotifications'>,
+    private readonly deps: ServiceDeps,
+  ) {}
+
+  ask(): Promise<void> {
+    const next = this.queue.then(() => this.askNow(), () => this.askNow());
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async askNow(): Promise<void> {
+    const { settings } = this.deps;
+    if (!(await settings.get('trackedAccountsPicked'))) return;
+    const asked = await settings.get('accountsAsked');
+    const fresh = (await this.repos.trackedAccounts.list()).filter((a) => a.state === 'undecided' && !asked.includes(accountKey(a)));
+    if (fresh.length === 0) return;
+    const phone = this.repos.phoneNotifications;
+    let permission = await phone.permission();
+    if (permission === 'undetermined') permission = await phone.requestPermission();
+    if (permission === 'granted') {
+      for (const account of fresh) await phone.postAccountQuestion({ bankId: account.bankId, last4: account.last4 }, accountQuestionText(account));
+      // The ask runs outside the scan queue, so an answer can land while the prompt is open or a
+      // question posts. That answer's dismiss may have run first: remove what is answered now.
+      const now = await this.repos.trackedAccounts.list();
+      const answered = fresh.filter((a) => now.some((b) => sameAccount(a, b) && b.state !== 'undecided'));
+      for (const account of answered) await phone.dismissAccountQuestion({ bankId: account.bankId, last4: account.last4 });
+    }
+    await settings.set('accountsAsked', [...asked, ...fresh.map(accountKey)]);
+  }
+}
+
 const sameAccount = (a: AccountKey, b: AccountKey) => a.bankId === b.bankId && a.last4 === b.last4;
 const toRow = (a: TrackedAccount): AccountRow => ({ ...a, label: accountLabel(a) });
 
@@ -73,8 +126,9 @@ const toRow = (a: TrackedAccount): AccountRow => ({ ...a, label: accountLabel(a)
  */
 export class TrackedAccountsService {
   constructor(
-    private readonly repos: Pick<Repositories, 'trackedAccounts' | 'smsInbox'>,
+    private readonly repos: Pick<Repositories, 'trackedAccounts' | 'smsInbox' | 'phoneNotifications'>,
     private readonly deps: ServiceDeps,
+    private readonly scan: Pick<SmsService, 'settleHeld'>,
   ) {}
 
   /** Every account, with whether you have picked yet. */
@@ -121,10 +175,25 @@ export class TrackedAccountsService {
     this.deps.events.emit({ type: 'accounts-changed' });
   }
 
-  /** Settings: Track or Ignore one account. Debits held for it stay held (ticket 10 places or drops them). */
+  /**
+   * Track or Ignore one account, in Settings or on the new-account notification (stories 19 to 22).
+   * Debits held for it are placed (Track) or dropped (Ignore) first, then its notification is removed.
+   */
   async setState(account: AccountKey, state: 'tracked' | 'ignored'): Promise<void> {
-    await this.repos.trackedAccounts.setStates([{ bankId: account.bankId, last4: account.last4, state }], this.deps.clock.now());
-    this.deps.events.emit({ type: 'accounts-changed' });
+    const key = { bankId: account.bankId, last4: account.last4 };
+    await this.scan.settleHeld(key, state);
+    await this.repos.phoneNotifications.dismissAccountQuestion(key);
+  }
+
+  /**
+   * Answers Track or Ignore tapped on a new-account notification, including the tap that opened
+   * bapp. A failed answer goes to `onError` with the answer; the question then stays. Returns the
+   * unsubscribe function.
+   */
+  listenForAnswers(onError: (error: Error, answer: AccountAnswer) => void): () => void {
+    return this.repos.phoneNotifications.onAccountAnswer((answer) => {
+      this.setState({ bankId: answer.bankId, last4: answer.last4 }, answer.state).catch((error: unknown) => onError(error instanceof Error ? error : new Error(String(error)), answer));
+    });
   }
 
   private async readMonthOfSms(): Promise<void> {

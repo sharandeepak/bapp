@@ -98,7 +98,7 @@ export function useSignalSimulator() {
   };
 }
 
-export type EmailSimulatorKind = 'debit' | 'unreadable';
+export type EmailSimulatorKind = 'debit' | 'newAccount' | 'unreadable';
 export type EmailSimulatorState = { status: 'idle' } | { status: 'loading' } | { status: 'sent' } | { status: 'error'; error: Error };
 
 /**
@@ -128,6 +128,8 @@ export function useEmailSimulator() {
     state,
     lastKind,
     send: (entryId: string | null) => drop('debit', () => simulator.simulateBankEmail(entryId)),
+    /** The ₹85 alert from account XX5678: after the pick, Refresh holds it and Settings asks "Track its debits?". */
+    sendFromNewAccount: () => drop('newAccount', () => simulator.simulateBankEmail(null, '5678')),
     /** Drops an HDFC alert the parser cannot read: Refresh counts it on the Payment detection screen. */
     sendUnreadable: () => drop('unreadable', () => simulator.simulateUnreadableBankEmail()),
   };

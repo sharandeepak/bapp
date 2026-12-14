@@ -47,6 +47,11 @@ export type Settings = {
   unreadableEmails: UnreadableEmails;
   /** SPEC.md section 5, tracked accounts: you picked the accounts to track. Until then every account counts. */
   trackedAccountsPicked: boolean;
+  /**
+   * SPEC.md section 5, new account found: accounts (`bank:last4`) bapp already tried to ask about
+   * with a phone notification, so each is asked once. Device only.
+   */
+  accountsAsked: string[];
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

@@ -155,6 +155,19 @@ export function* planScan(input: ScanInput): Steps<ScanSummary> {
   return yield* new ScanPlan(input, input.pending.filter((e) => !claimed.has(e.id))).run();
 }
 
+/**
+ * SPEC.md section 5, new account found: Track places the held debits of that account. `signals` are
+ * the held rows (and their held partners) as signal readers would return them; `saved` leaves them
+ * out. Each is placed as a stale debit, oldest first: it confirms, raises or joins the bapp payment it
+ * belongs to, pairs with a signal from another source, else goes to merchant memory, then brand,
+ * then To review. It never takes a card choice. The first write for each replaces its held row.
+ */
+export function* planRelease(input: ScanInput): Steps<ScanSummary> {
+  const release = { ...input, choices: [], waiting: [] };
+  const claimed = new Set(drain(new ScanPlan(release, release.pending).release()).confirmed.map((e) => e.id));
+  return yield* new ScanPlan(release, release.pending.filter((e) => !claimed.has(e.id))).release();
+}
+
 type Steps<T> = Generator<ScanWrite, T, WriteOutcome>;
 
 /**
@@ -164,7 +177,11 @@ type Steps<T> = Generator<ScanWrite, T, WriteOutcome>;
  * with no payment claimed gives the answer.
  */
 function dryRun(input: ScanInput): ScanSummary {
-  const plan = new ScanPlan(input, input.pending).run();
+  return drain(new ScanPlan(input, input.pending).run());
+}
+
+/** Runs a plan with every write succeeding. */
+function drain(plan: Steps<ScanSummary>): ScanSummary {
   let step = plan.next();
   while (!step.done) {
     const write = step.value;
@@ -247,6 +264,15 @@ class ScanPlan {
       const patch = { status: 'confirmed', verification: 'auto', resolvedAt: now } as const;
       // Architecture review bug 1: a payment cancelled while the scan read stays cancelled.
       if ((yield { kind: 'auto-confirm', entryId: hold.id, patch }).kind === 'saved') this.summary.autoConfirmed.push({ ...hold, ...patch });
+    }
+    return this.summary;
+  }
+
+  /** `planRelease`: each released signal counts, oldest first. Nothing else runs. */
+  *release(): Steps<ScanSummary> {
+    for (const signal of [...this.input.signals].sort(byArrival)) {
+      const saved = yield* this.place(signal, false);
+      if (saved) this.handled.set(saved.id, saved);
     }
     return this.summary;
   }

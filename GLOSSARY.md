@@ -54,6 +54,10 @@ _Avoid_: Using it for the wallet card
 An outside payment whose signal time is more than 10 minutes old when bapp learns of it. It never opens a wallet card.
 _Avoid_: Late payment, old transaction
 
+**Held debit**:
+A debit from an account the user has not answered "Track its debits?" for. It is counted nowhere until Track places it as a stale debit or Ignore drops it.
+_Avoid_: Pending debit, parked signal
+
 **To review**:
 The list of outside payments bapp could not place in a wallet on its own.
 _Avoid_: Inbox, unassigned list

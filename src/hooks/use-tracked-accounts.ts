@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { AppEvent } from '@/services/events';
-import { trackedAccountsSection, type AccountRow, type TrackedAccountsSectionView } from '@/services/tracked-accounts';
+import { trackedAccountsSection, type AccountAnswer, type AccountRow, type TrackedAccountsSectionView } from '@/services/tracked-accounts';
 import type { AccountKey } from '@/types/accounts';
 
 import { useAction } from './use-action';
@@ -25,6 +25,41 @@ export function useTrackedAccounts() {
   });
   const save = useAction((account: AccountKey, state: 'tracked' | 'ignored') => trackedAccounts.setState(account, state));
   return { state: query.state, retry: query.retry, setState: save.run, saveState: save.state };
+}
+
+/**
+ * Settings: "New account found. Track its debits?" for each account waiting for an answer, until
+ * answered (story 21). `answer` places or drops its held debits; it resolves true, or undefined
+ * after a failure (kept in `answerState`) or while another answer runs (`isAnswering`).
+ */
+export function useAccountQuestions() {
+  const { trackedAccounts } = useServices();
+  const query = useServiceQuery<AccountRow[]>('account-questions', (services) => services.trackedAccounts.undecided(), {
+    events: onAccountsChange,
+    settingKeys: ['trackedAccountsPicked'],
+  });
+  const answer = useAction(async (account: AccountKey, state: 'tracked' | 'ignored') => {
+    await trackedAccounts.setState(account, state);
+    return true as const;
+  });
+  return { state: query.state, retry: query.retry, answer: answer.run, answerState: answer.state, isAnswering: answer.isRunning };
+}
+
+/**
+ * App-wide: answers Track or Ignore tapped on a new-account notification (story 17). `error` is
+ * set when an answer could not be saved; `retry` saves it again.
+ */
+export function useNotificationAnswers() {
+  const { trackedAccounts } = useServices();
+  const [failed, setFailed] = useState<{ error: Error; answer: AccountAnswer } | null>(null);
+  useEffect(() => trackedAccounts.listenForAnswers((error, answer) => setFailed({ error, answer })), [trackedAccounts]);
+  const retry = () => {
+    if (!failed) return;
+    const { bankId, last4, state } = failed.answer;
+    setFailed(null);
+    trackedAccounts.setState({ bankId, last4 }, state).catch((error: unknown) => setFailed({ error: error instanceof Error ? error : new Error(String(error)), answer: failed.answer }));
+  };
+  return { error: failed?.error ?? null, retry };
 }
 
 /** Home: ask "Pick the accounts to track" once, while you have not picked and an account was found. */

@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mailFetch: EMPTY_FETCH_STATE,
   unreadableEmails: {},
   trackedAccountsPicked: false,
+  accountsAsked: [],
 };
 
 type Listener = (key: SettingKey) => void;

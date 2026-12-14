@@ -19,7 +19,7 @@ data class CardedSignal(val signal: CardSignal, val paired: Boolean)
 
 /**
  * Kotlin copy of src/services/signal-dedup.ts (.scratch/payment-signals/spec.md, duplicate rule):
- * one payment opens the card once. signal-dedup-kotlin.test.ts checks the window and the rule
+ * one payment opens the card once. notification-parse-kotlin.test.ts checks the window and the rule
  * lines; the case table in signal-dedup.test.ts is the behaviour both follow.
  */
 object SignalDedup {

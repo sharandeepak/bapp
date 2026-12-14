@@ -25,13 +25,17 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D11 | The app should feel like a polished iOS app: soft spring transitions, small animations, haptics on key actions. See section 9. |
 | D12 | Wallet detail lists that wallet's entries, filterable by money in or out and by date range. |
 | D13 | UPI app notifications are a payment signal beside bank SMS. A native listener reads only the UPI apps picked in Settings, parses on the phone and keeps the parsed fields. |
-| D14 | One payment makes one entry. A notification and an SMS for the same payment pair one to one (section 5, duplicate rule), and the outside-payment card opens once. |
+| D14 | One payment makes one entry. A notification, an SMS and a bank email for the same payment pair one to one (section 5, duplicate rule), and the wallet card opens once. |
+| D15 | Published on Google Play for about 10,000 users (ADR 0001). |
+| D16 | Bank email is an optional third payment signal. The phone searches up to two connected Gmail mailboxes for supported banks' alert emails with the read-only scope. No server, no Pub/Sub, no Gmail labels or filters. Email text never leaves the phone. See section 5, bank email. |
+| D17 | A tracked account (bank plus last four digits) decides which debits count, for every source that carries an account number. |
+| D18 | The wallet card opens only for a fresh outside payment: signal time within 10 minutes of now. Older debits go to merchant memory, brand, or To review. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
 
 | # | Default |
 |---|---------|
-| A1 | For you only. Installed as an APK, no Play Store release. |
+| A1 | Superseded by D15: published on Google Play. |
 | A2 | Virtual ledger. A "hold" is a pending debit, not money moved. |
 | A3 | No login, no backend in the MVP. JSON export in settings. |
 | A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
@@ -69,11 +73,18 @@ type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping
 
 type EntryKind = 'credit' | 'expire' | 'debit' | 'adjust';
 type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
-type Verification = 'sms' | 'notification' | 'auto' | 'manual';
-// sms: matched a bank SMS. notification: matched a UPI app notification.
+type Verification = 'sms' | 'email' | 'notification' | 'auto' | 'manual';
+// sms: matched a bank SMS. email: matched a bank email. notification: matched a UPI app notification.
 // auto: no signal within 30 min, confirmed anyway. manual: added or marked paid by hand.
-// Strength, weakest first: auto, manual, notification, sms. A later signal only raises it.
-type SignalSource = 'sms' | 'notification';
+// Strength, weakest first: auto, manual, notification, then email and sms (equal: both come from the bank). A later signal only raises it.
+type SignalSource = 'sms' | 'notification' | 'email';
+
+type TrackedAccount = {
+  bankId: string;              // supported bank id, e.g. "hdfc"
+  last4: string;               // account's last four digits
+  state: 'tracked' | 'ignored' | 'undecided';
+  firstSeenAt: string;
+};
 
 type Entry = {
   id: string;
@@ -84,7 +95,7 @@ type Entry = {
   periodKey: string;           // "2026-12"
   occurredAt: string;          // when the spend happened (manual entries can be earlier)
   resolvedAt: string | null;
-  source: 'cycle' | 'qr' | 'manual' | 'sms' | 'notification';
+  source: 'cycle' | 'qr' | 'manual' | 'sms' | 'notification' | 'email';
   verification: Verification | null;
   merchantUpiId: string | null;
   merchantName: string | null;
@@ -188,11 +199,11 @@ merchant_names                       -- merchant memory for signals with a payee
   last_name   text not null
   created_at, updated_at, deleted_at
 
-bank_sms                             -- every payment signal, SMS or notification. Device only.
+bank_sms                             -- every payment signal: SMS, notification or bank email. Device only.
   id              text pk          -- Android SMS id, or "n-<app>-<unique>" for a notification
   received_at     text not null
   sender          text not null    -- bank sender ID, or the UPI app's name ("GPay")
-  source          text not null    default 'sms'  check in (sms, notification)
+  source          text not null    default 'sms'  check in (sms, notification, email)
   app             text null        check in (gpay, phonepe, paytm, cred, bhim)   -- notifications only
   amount          integer not null check > 0
   payee_upi_id    text null
@@ -201,11 +212,23 @@ bank_sms                             -- every payment signal, SMS or notificatio
   status          text not null    check in (matched, unassigned, assigned, ignored)
   entry_id        text null        -- no foreign key, so entries can be rebuilt in a migration
   paired_id       text null        -- the other source's signal for the same payment
+  bank_id         text null        -- supported bank, when known
+  account_last4   text null        -- when the signal names the account
+  mailbox_id      text null        -- bank email only
+  message_id      text null        -- bank email only: the provider's message id
   created_at, updated_at, deleted_at
 
   index (status, received_at)
   index (received_at)              -- signals within 10 minutes, for the duplicate rule
   -- Only parsed fields are stored. The SMS or notification text is never saved.
+
+tracked_accounts                     -- syncs with wallets later
+  bank_id        text not null
+  account_last4  text not null
+  state          text not null    check in (tracked, ignored, undecided)
+  first_seen_at  text not null
+  created_at, updated_at, deleted_at
+  primary key (bank_id, account_last4)
 
 settings
   key         text pk
@@ -213,9 +236,11 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off). `lastSmsScanAt` is the one scan cursor for both SMS and notifications.
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`.
+Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank.
+
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, then one migration for bank email (signal columns and `tracked_accounts`).
 
 The outside-payment card reads a small copy of wallets, merchant memory, brand words and pending payments that the app writes to Android shared preferences after each change, and leaves its choices there for the next scan. Neither is part of the database.
 
@@ -271,7 +296,9 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - When the app opens or returns to the foreground.
 - While the app is open and any payment is pending: every 5 seconds for up to 2 minutes, because the SMS often lands a few seconds after you return.
 - It reads bank SMS and UPI app notifications received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed), and handles them together, oldest first. The first run after onboarding reads from `onboardedAt`.
-- SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted.
+- SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted. Email signals queued by a fetch are read with them (bank email, below).
+- The scan reads every source through one signal reader shape, so matching, pairing, the card and To review run once for all sources. A new source is a new reader.
+- Tracked accounts apply to every signal that names an account. A tracked account passes. An ignored one is dropped. A new one is held until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review. Until you first pick, every account counts.
 
 ### Parsing
 
@@ -369,6 +396,46 @@ While a payment is pending, Home and the wallet show a slim banner: "Waiting for
 | Android custom build (EAS) | Real SMS through the local Expo module `modules/sms-inbox` (Kotlin, reads `content://sms/inbox`) | Real notifications through `PaymentNotificationListener` in `modules/sms-inbox`. |
 | Expo Go, web, iOS | No SMS. A fake reader is used. On web, a dev panel "Simulate bank SMS" sends a sample SMS into the matcher. Every payment ends as "Not verified" after 30 minutes. | A fake reader. On web, the dev panel "Simulate UPI notification" sends a GPay notification (for the oldest pending payment, or ₹120 to Swiggy), then "Then its bank SMS" sends the SMS for the same payment. |
 
+### Bank email
+
+From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2026-27/167) but must email every transaction. Bank email covers that gap. It is optional: with it off, or with no Gmail connected, the rest of this section works as before.
+
+**Connected mailboxes.** You connect up to two Gmail accounts, in onboarding or Settings > Payment detection, each with its own Google consent for read-only access. Removing one revokes access; entries already made stay. When consent is lost, that mailbox shows "Gmail disconnected. Reconnect", one phone notification is posted, and other sources keep working.
+
+**Supported banks.** A bank is supported once masked real samples of its debit alert pass the parser tests. Each bank has its alert sender addresses (old and new `.bank.in` ones), loose subject words, and a parser. Parser fixes ship through EAS Update. A mailbox with no supported bank shows "Your bank's emails aren't supported yet". Coverage target: all 53 public sector, private sector, small finance, payments and retail foreign banks on RBI's list (table in `.scratch/bank-email/spec.md`), worked in NPCI UPI volume order. The daily discovery search also counts alerts from any `.bank.in` sender with no profile and offers "Not supported yet" with Share sample.
+
+**What a fetch reads.** One search per mailbox for emails from the senders of banks with tracked or undecided accounts, with the subject words, received after the last successful fetch minus 10 minutes. It reads only messages not read before. Once a day a discovery search covers every supported bank, so an account at a new bank is found. bapp never lists or opens other email.
+
+**Parsing.** `parseBankEmail(bank, email)` returns a debit (amount, account last four, payee UPI ID, payee name, UPI reference, printed time; each optional except amount), not a debit (credit, refund, OTP, statement, offer), or unreadable. Unreadable alerts are counted per bank for the Payment detection screen.
+
+**Signal time.** The transaction time printed in the email, else the email's sent-date header. Never the time bapp fetched it. Matching, pairing and freshness use signal time.
+
+**Same alert in both mailboxes.** Two bank emails are one signal when they have the same bank and UPI reference, or, with no reference, the same account, amount and a signal time within 2 minutes. This runs before the duplicate rule.
+
+**First sync.** After a mailbox connects, bapp reads the current budget month to list accounts and asks "Pick the accounts to track". Only debits with a signal time after the connection become signals; earlier ones are never imported.
+
+**Fetch triggers.**
+
+| Trigger | When | Rule |
+|---------|------|------|
+| Gmail notification | The Gmail app posts a notification whose sender is a supported bank | The notification listener reads only the sender name and asks for a fetch. Its text is never parsed. Needs "Faster email detection", which asks you to turn on Gmail notifications for Updates. |
+| Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h | Best effort. Android may hold background work for hours when bapp is rarely opened. |
+| App open | bapp opens or returns to the foreground | Only when the last successful fetch is more than 10 minutes old |
+| Refresh | You tap Refresh on Home or To review | Always fetches once |
+| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes |
+| Retry | A Gmail-notification fetch found nothing | Once, 60 s later. Gmail's search can lag a new email by a few seconds. |
+
+**Fetch limits.** Gmail's limits are per minute (6,000 units per user, 1.2M per project). A search costs 5 units, reading one email 60. A normal day is about 3,400 units per mailbox.
+
+- At most 3,000 units a minute per mailbox. A first sync is paced under it.
+- Daily fuse: 10,000 units per device per local day. At 75%, scheduled and pending-payment fetches stop; app open and Refresh still fetch. At 100%, every fetch stops until local midnight. The fuse guards against faults, not normal use.
+- A trigger within 2 minutes of the last fetch is skipped, except a Gmail notification, which runs when the 2 minutes end. Several triggers inside the gap make one fetch.
+- On a rate-limit error: wait 1 s, 2 s, 4 s and so on, up to 15 minutes. No trigger fetches meanwhile.
+
+**New account found.** A debit from an account not seen before is held. bapp posts "New account found: HDFC XX5678. Track its debits?" with Track and Ignore, and the question stays in Settings until answered. Track places the held debits as stale debits. Ignore drops them.
+
+**Privacy.** Email text is never stored, logged or sent anywhere, crash reports included. Only the parsed fields are kept. "Share sample" on an unreadable alert sends one sample with digits masked, only when you tap it.
+
 ### Payments made outside bapp
 
 You may pay straight from GPay, PhonePe, Paytm, CRED or any UPI app without starting in bapp. When the bank's debit SMS for that payment arrives, a small card shows over the screen you are on, the way Truecaller shows a card after a call. Credits never show a card.
@@ -379,6 +446,10 @@ The card shows when all of these hold:
 2. bapp is not on screen. When it is, the normal scan handles the SMS.
 3. The SMS passes the parsing rules above (bank sender, UPI debit, amount).
 4. No bapp payment is pending that started between 30 minutes before and 1 minute after the SMS. That SMS goes to the normal matcher, so a payment is never counted twice.
+5. The signal time is within 10 minutes of now (D18). A stale debit never opens a card: it goes to merchant memory, then brand, then To review. A fetch that finds several stale debits opens no cards.
+6. The account is tracked, or every account still counts because you have not picked yet.
+
+A bank email opens the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6. The header reads "Bank email · 3 min ago".
 
 The wallet comes from, in order: merchant memory (by payee UPI ID, or by normalised payee name when the signal has no UPI ID, as in the scan), then the payee's brand (below) to the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
 
@@ -564,6 +635,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Payments | UPI apps | Select, reorder, set preferred |
 | Payments | Payment detection | "Notifications, SMS and wallet card". Opens the Payment detection screen. |
 | Payments | Read bank SMS | On or off. Shows permission state. Android custom build only. |
+| Payments | Bank email | Connected mailboxes and tracked accounts. Opens the Payment detection screen's Bank email part. |
 | Payments | Payment cards | Shows whether the outside-payment card can show (section 5). Tap to allow SMS, then "Display over other apps". Android custom build only. |
 | Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
 | Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
@@ -577,6 +649,10 @@ Every screen handles loading, empty and error (database error: message plus retr
 - Sources:
   - UPI app notifications: On with "Last payment seen 12 min ago" (or "No payment seen yet"), or Off with a tap that opens Notification access.
   - Bank SMS: the Read bank SMS toggle.
+  - Bank email: one row per connected mailbox with "Last fetched 4 min ago", or "Gmail disconnected" with Reconnect, and Remove. "Add Gmail account" while fewer than two are connected. When fetching is paused: "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down".
+  - Tracked accounts: each account with Track or Ignore, and any unanswered "Track its debits?" question.
+  - Faster email detection: On or Off, with the steps to turn on Gmail notifications for Updates.
+  - Unreadable bank emails: "3 bank emails couldn't be read" with Share sample, when the count is above zero.
   - Wallet card: On, or Off with a tap that opens "Display over other apps".
   - Off Android each source says "Android app only".
 - UPI apps: one row per saved app. Working with "Seen a payment 2 h ago", "Notifications on. No payment seen yet" with Open, "Not checked" or "Notifications off" with Open settings. Open settings asks "Are <app> notifications on now?" on return, as in onboarding step 6.
@@ -683,6 +759,8 @@ Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoj
 | `READ_SMS` | Android custom build | Onboarding, or turning on "Read bank SMS" | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
 | `RECEIVE_SMS` | Android custom build | With `READ_SMS`, or tapping Payment cards | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
 | Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Onboarding step 5, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
+| Google consent, read-only Gmail (`gmail.readonly`) | Android custom build | Connect Gmail in onboarding or Settings, once per mailbox | No bank email. SMS and notifications still work. Restricted scope: needs Google verification, repeated yearly. |
+| Post notifications (`POST_NOTIFICATIONS`) | Android 13+ | The first time bapp needs to post a "New account found" or "Gmail disconnected" notification | The question waits in Settings instead. |
 | Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Tapping Payment cards opens the system page | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
 | Quick Settings tile and app-icon shortcut | Android custom build | Never asked. Add the tile from the Quick Settings edit panel; the shortcut shows on long-press of the icon. | Nothing to deny. Without the tile, the shortcut and "Add expense" still work. |
@@ -790,6 +868,16 @@ src/
 - A UPI app updates its notification ("Processing", then "Paid"): one signal, from the version that parses.
 - Notification listener disconnected (force stop): no notifications until bapp opens, which asks Android to reconnect it. SMS still work.
 - A notification with no UPI ID and a name you assigned before: memory by name places it.
+- Bank email arrives 2 hours after a payment started in bapp: the payment auto-confirmed at 30 minutes as Not verified. The email matches by signal time and raises verification to `email`.
+- Bank email found by the night schedule, signal time 90 minutes ago: stale debit, no card. Merchant memory or brand places it, else To review.
+- Same bank alert in both connected mailboxes: one signal.
+- Gmail notification arrives 1 minute after a scheduled fetch: the fetch runs when the 2-minute gap ends.
+- bapp opened and closed five times in 3 minutes: at most one fetch, and none if the last fetch was under 10 minutes ago.
+- Debit from an account you ignored: dropped, no card, not in To review.
+- Debit with no account number and two tracked accounts at that bank: To review.
+- Gmail consent revoked: that mailbox stops; the other mailbox and SMS keep working.
+- Daily fuse reached: no fetch until midnight. SMS and notifications still work.
+- A bank changes its email format: those alerts count as unreadable and the Payment detection screen shows the count.
 
 ## 13. Build order
 
@@ -800,10 +888,13 @@ src/
 | P2 | Scan (camera, gallery, UPI link field), Pay, not-enough sheet, launch UPI app, share QR, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: enter a UPI link, pay, simulate an SMS, see it confirm with a toast. |
 | P3 | Settings, export, reset, archive and restore. | All settings rows work. |
 | P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
-| Later | Supabase sync, widgets, analytics, quarterly and half-yearly periods, iOS. | |
+| P5 | Bank email: connected mailboxes, supported-bank parsers, tracked accounts, fetch triggers and limits, wallet card freshness (`.scratch/bank-email/spec.md`). Google verification. | On a phone: a ₹100 GPay payment with no SMS reaches the right wallet from its bank email. |
+| Later | Supabase sync, widgets, analytics, quarterly and half-yearly periods, iOS, Outlook. | |
 
 ## 14. Open questions
 
 1. Confirm or change assumed defaults A1 to A12.
 2. Send 3 or 4 of your bank's UPI debit SMS (account digits masked) for parser tests.
 3. P4 needs Expo's cloud build (EAS). That needs a free Expo account that you create, and an Android phone.
+4. Can Android's authorization client get a Gmail token for a chosen Google account when two are connected, and from a background worker with no Activity? Check before building P5.
+5. Send masked debit alert emails from each bank you use, for parser tests.

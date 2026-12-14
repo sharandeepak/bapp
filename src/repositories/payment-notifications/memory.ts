@@ -1,6 +1,8 @@
+import { senderMatches } from '@/lib/sender-match';
 import type { PermissionState } from '@/types/device';
 import {
   NO_LISTENER_STATUS,
+  type GmailTriggerConfig,
   type NotificationListenerStatus,
   type NotificationReaderConfig,
   type NotificationSample,
@@ -18,6 +20,11 @@ export class MemoryPaymentNotificationsRepository implements PaymentNotification
   opened = 0;
   /** The last config the app sent. */
   config: NotificationReaderConfig | null = null;
+  /** The last Gmail config the app sent (ticket 17). */
+  gmailConfig: GmailTriggerConfig = { enabled: false, senderNames: [] };
+  /** Plays the listener asking Android for a wake now. Tests wire it to the background jobs fake. */
+  onGmailAsk: ((at: string) => void) | null = null;
+  private gmailAskedAt: string | null = null;
   private signals: NotificationSignal[] = [];
   private samples: NotificationSample[] = [];
 
@@ -56,6 +63,27 @@ export class MemoryPaymentNotificationsRepository implements PaymentNotification
 
   async clearSamples(): Promise<void> {
     this.samples = [];
+  }
+
+  async configureGmail(config: GmailTriggerConfig): Promise<void> {
+    this.gmailConfig = { enabled: config.enabled, senderNames: [...config.senderNames] };
+  }
+
+  async takeGmailRequest(): Promise<string | null> {
+    const asked = this.gmailAskedAt;
+    this.gmailAskedAt = null;
+    return asked;
+  }
+
+  /**
+   * Plays the Gmail app posting a notification whose sender name is `title`, as the native listener
+   * sees it: while watching, a matching sender saves the time and asks for a wake. True when it asked.
+   */
+  postGmail(title: string | null, at: string): boolean {
+    if (!this.gmailConfig.enabled || !senderMatches(title, this.gmailConfig.senderNames)) return false;
+    this.gmailAskedAt = at;
+    this.onGmailAsk?.(at);
+    return true;
   }
 
   simulate(signal: NotificationSignal | null, sample: NotificationSample | null): void {

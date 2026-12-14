@@ -36,7 +36,7 @@ class BackgroundJobsWorker(context: Context, params: WorkerParameters) : Corouti
       // The class only: a message could name the mailbox.
       Log.w(TAG, "Wake failed: ${e.javaClass.simpleName}")
     } finally {
-      BackgroundJobsScheduler.running.decrementAndGet()
+      BackgroundJobsScheduler.wakeEnded(applicationContext)
     }
     return Result.success()
   }

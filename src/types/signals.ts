@@ -40,6 +40,12 @@ export type NotificationSample = { app: UpiAppId; postedAt: string; title: strin
 /** What the listener keeps: payments from `apps` when `enabled`, and samples when `samples`. */
 export type NotificationReaderConfig = { enabled: boolean; apps: UpiAppId[]; samples: boolean };
 
+/**
+ * Ticket 17, faster email detection: whether the listener watches the Gmail app, and the supported
+ * banks' sender names (as `senderKey` keys) whose notifications ask for a fetch.
+ */
+export type GmailTriggerConfig = { enabled: boolean; senderNames: string[] };
+
 /** Merchant memory by payee name, for signals with no payee UPI ID. `nameKey` is normalised. */
 export type MerchantNameMemory = { nameKey: string; walletId: string; lastName: string };
 

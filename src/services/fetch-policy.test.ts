@@ -1,7 +1,7 @@
 // Runs with TZ=Asia/Kolkata (jest setup): local midnight is 18:30 UTC.
 import type { BackgroundFetchState, FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 
-import { backoffActive, backoffMs, callGate, decideFetch, EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, nextScheduleAt, nextWake, paceUnits, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
+import { backoffActive, emptyRetryAt, backoffMs, callGate, decideFetch, EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, nextScheduleAt, nextWake, paceUnits, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
 
 const T0 = Date.parse('2026-12-14T05:00:00.000Z'); // 10:30 in India
 const SEC = 1000;
@@ -19,10 +19,11 @@ const state = (mb: Partial<MailboxFetchState> = {}, dayUnits: number | null = nu
 
 const FETCH: FetchDecision = { kind: 'fetch' };
 const skip = (reason: string, until: string) => ({ kind: 'skip', reason, until });
+const wait = (reason: string, until: string) => ({ kind: 'wait', reason, until });
 
 // .scratch/bank-email/spec.md, "Fetch policy" and "Fetch triggers"; SPEC.md section 5, fetch limits.
 describe('decideFetch', () => {
-  it.each<{ case: string; trigger: FetchTrigger; now?: string; state: MailFetchState; unitsPerMinute?: number; expected: unknown }>([
+  it.each<{ case: string; trigger: FetchTrigger; now?: string; state: MailFetchState; unitsPerMinute?: number; since?: string; expected: unknown }>([
     { case: 'refresh, never fetched: fetch', trigger: 'refresh', state: EMPTY_FETCH_STATE, expected: FETCH },
     { case: 'app open, never fetched: fetch', trigger: 'app-open', state: EMPTY_FETCH_STATE, expected: FETCH },
     { case: 'a mailbox with no state yet: fetch', trigger: 'follow-up', state: { mailboxes: {}, day: null }, expected: FETCH },
@@ -42,6 +43,34 @@ describe('decideFetch', () => {
     { case: 'refresh one second after the last fetch: always fetches once', trigger: 'refresh', state: state({ lastSuccessAt: at(-SEC) }), expected: FETCH },
     { case: 'refresh at the same instant as the last fetch: fetch', trigger: 'refresh', state: state({ lastSuccessAt: at(0) }), expected: FETCH },
     { case: 'follow-up at the same instant as the last fetch: skip, merge gap', trigger: 'follow-up', state: state({ lastSuccessAt: at(0) }), expected: skip('merge-gap', at(2 * MIN)) },
+
+    // Ticket 17, Gmail notification: inside the merge gap it waits for the gap to end, never dropped.
+    { case: 'gmail, never fetched: fetch', trigger: 'gmail', state: EMPTY_FETCH_STATE, expected: FETCH },
+    { case: 'gmail one second inside the merge gap: wait one second', trigger: 'gmail', state: state({ lastSuccessAt: at(-2 * MIN + SEC) }), expected: wait('merge-gap', at(SEC)) },
+    { case: 'gmail at the same instant as the last fetch: wait the whole gap', trigger: 'gmail', state: state({ lastSuccessAt: at(0) }), expected: wait('merge-gap', at(2 * MIN)) },
+    { case: 'gmail exactly 2 minutes after: fetch', trigger: 'gmail', state: state({ lastSuccessAt: at(-2 * MIN) }), expected: FETCH },
+    { case: 'gmail one second outside the merge gap: fetch', trigger: 'gmail', state: state({ lastSuccessAt: at(-2 * MIN - SEC) }), expected: FETCH },
+    { case: 'gmail 3 minutes after: fetch, no minimum age beyond the gap', trigger: 'gmail', state: state({ lastSuccessAt: at(-3 * MIN) }), expected: FETCH },
+    { case: 'gmail at 7,499 units: fetch', trigger: 'gmail', state: state({}, 7499), expected: FETCH },
+    { case: 'gmail at exactly 75%: skip until midnight, like the other automatic triggers', trigger: 'gmail', state: state({}, 7500), expected: skip('fuse-soft', MIDNIGHT) },
+    { case: 'gmail at 100%: skip until midnight', trigger: 'gmail', state: state({}, 10000), expected: skip('fuse', MIDNIGHT) },
+    { case: 'gmail during back-off: skip, back-off stops every trigger', trigger: 'gmail', state: state({ backoff: { step: 1, until: at(SEC) } }), expected: skip('backoff', at(SEC)) },
+    { case: 'gmail inside the gap and at the pace: the gap wait comes first', trigger: 'gmail', state: state({ lastSuccessAt: at(-MIN), minute: { start: at(-30 * SEC), units: 3000 } }), expected: wait('merge-gap', at(MIN)) },
+    { case: 'gmail at the pace: wait for the minute to end', trigger: 'gmail', state: state({ minute: { start: at(-30 * SEC), units: 3000 } }), expected: wait('pace', at(30 * SEC)) },
+    { case: 'clock moved back: gmail with the last fetch an hour ahead fetches', trigger: 'gmail', state: state({ lastSuccessAt: at(60 * MIN) }), expected: FETCH },
+    // A mailbox fetched in full since the notification asked (`since`) was fetched for it: no second fetch.
+    { case: 'gmail inside the gap of a fetch that started after it asked: skip, already fetched', trigger: 'gmail', since: at(-90 * SEC), state: state({ lastSuccessAt: at(-MIN) }), expected: skip('merge-gap', at(MIN)) },
+    { case: 'gmail inside the gap of a fetch that started as it asked: skip', trigger: 'gmail', since: at(-MIN), state: state({ lastSuccessAt: at(-MIN) }), expected: skip('merge-gap', at(MIN)) },
+    { case: 'gmail inside the gap of a fetch one second before it asked: wait', trigger: 'gmail', since: at(-MIN + SEC), state: state({ lastSuccessAt: at(-MIN) }), expected: wait('merge-gap', at(MIN)) },
+    { case: 'gmail asked after the gap ended: fetch', trigger: 'gmail', since: at(0), state: state({ lastSuccessAt: at(-3 * MIN) }), expected: FETCH },
+    { case: 'clock moved back: gmail asked an hour ahead, inside the gap: wait', trigger: 'gmail', since: at(60 * MIN), state: state({ lastSuccessAt: at(-MIN) }), expected: wait('merge-gap', at(MIN)) },
+    { case: 'clock moved back: gmail asked and last fetched ahead: fetch', trigger: 'gmail', since: at(60 * MIN), state: state({ lastSuccessAt: at(61 * MIN) }), expected: FETCH },
+    { case: 'follow-up ignores since: skip as before', trigger: 'follow-up', since: at(-90 * SEC), state: state({ lastSuccessAt: at(-MIN) }), expected: skip('merge-gap', at(MIN)) },
+
+    // Ticket 17, retry: one fetch 60 s after an empty Gmail-notification fetch, inside that fetch's own gap.
+    { case: 'retry 60 s after the Gmail fetch: inside its gap, still fetches', trigger: 'retry', state: state({ lastSuccessAt: at(-MIN) }), expected: FETCH },
+    { case: 'retry at exactly 75%: skip until midnight', trigger: 'retry', state: state({}, 7500), expected: skip('fuse-soft', MIDNIGHT) },
+    { case: 'retry during back-off: skip', trigger: 'retry', state: state({ backoff: { step: 1, until: at(SEC) } }), expected: skip('backoff', at(SEC)) },
 
     // Daily fuse: 10,000 units per device per local day. 75% stops scheduled and follow-up fetches.
     { case: 'follow-up at 7,499 units: fetch', trigger: 'follow-up', state: state({}, 7499), expected: FETCH },
@@ -88,8 +117,8 @@ describe('decideFetch', () => {
     { case: 'clock moved back: last fetch an hour ahead, follow-up fetches', trigger: 'follow-up', state: state({ lastSuccessAt: at(60 * MIN) }), expected: FETCH },
     { case: 'clock moved back: pace window started an hour ahead does not hold', trigger: 'refresh', state: state({ minute: { start: at(60 * MIN), units: 3000 } }), expected: FETCH },
     { case: 'clock moved back: back-off ends 2 hours ahead, past the 15-minute cap: fetch', trigger: 'refresh', state: state({ backoff: { step: 3, until: at(120 * MIN) } }), expected: FETCH },
-  ])('$case', ({ trigger, now = at(0), state: s, unitsPerMinute = GMAIL, expected }) => {
-    expect(decideFetch({ trigger, now, state: s, mailboxId: 'mb1', unitsPerMinute })).toEqual(expected);
+  ])('$case', ({ trigger, now = at(0), state: s, unitsPerMinute = GMAIL, since, expected }) => {
+    expect(decideFetch({ trigger, now, state: s, mailboxId: 'mb1', unitsPerMinute, since })).toEqual(expected);
   });
 });
 
@@ -268,5 +297,24 @@ describe('nextWake', () => {
     { case: 'clock moved back, schedule 5 hours ahead: 30 minutes from now', state: { followUps: [], waits: {}, nextScheduleAt: at(300 * MIN) }, expected: at(30 * MIN) },
   ])('$case', ({ state, expected }) => {
     expect(nextWake(state, at(0))).toBe(expected);
+  });
+});
+
+// Ticket 17, fetch triggers: "Retry: a Gmail-notification fetch found nothing. One fetch 60 s later.
+// No other trigger retries an empty result." Found nothing: it searched and read no new email.
+describe('emptyRetryAt', () => {
+  it.each<{ case: string; trigger: FetchTrigger; searched: boolean; read: number; fetchedBefore?: boolean; expected: string | null }>([
+    { case: 'gmail searched and read nothing: retry 60 s later', trigger: 'gmail', searched: true, read: 0, expected: at(MIN) },
+    { case: 'gmail read one email: no retry', trigger: 'gmail', searched: true, read: 1, expected: null },
+    { case: 'gmail did not search (skipped or waiting): no retry', trigger: 'gmail', searched: false, read: 0, expected: null },
+    { case: 'the retry itself found nothing: never a second retry', trigger: 'retry', searched: true, read: 0, expected: null },
+    { case: 'schedule found nothing: no retry', trigger: 'schedule', searched: true, read: 0, expected: null },
+    { case: 'refresh found nothing: no retry', trigger: 'refresh', searched: true, read: 0, expected: null },
+    { case: 'app open found nothing: no retry', trigger: 'app-open', searched: true, read: 0, expected: null },
+    { case: 'follow-up found nothing: no retry', trigger: 'follow-up', searched: true, read: 0, expected: null },
+    // A mailbox was fetched for this notification by an earlier run, which already decided the retry.
+    { case: 'gmail read nothing, another mailbox fetched for it before: no retry', trigger: 'gmail', searched: true, read: 0, fetchedBefore: true, expected: null },
+  ])('$case', ({ trigger, searched, read, fetchedBefore = false, expected }) => {
+    expect(emptyRetryAt(trigger, { searched, read, fetchedBefore }, at(0))).toEqual(expected);
   });
 });

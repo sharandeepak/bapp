@@ -1,1 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Ticket 17: the notification listener asks for a wake now after a bank's Gmail notification. -->
+    <receiver
+      android:name="expo.modules.backgroundjobs.BackgroundJobsWakeReceiver"
+      android:exported="false" />
+  </application>
+</manifest>

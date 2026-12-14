@@ -2,7 +2,7 @@ import { NO_LISTENER_STATUS, type NotificationListenerStatus, type NotificationS
 import type { PermissionState } from '@/types/device';
 
 import { MemoryPaymentNotificationsRepository } from './memory';
-import { configJson, NativePaymentNotificationsRepository, parseSamples, parseSignals, parseStatus, type NativeSignal, type PaymentNotificationsModule } from './native';
+import { configJson, NativePaymentNotificationsRepository, parseGmailRequest, parseSamples, parseSignals, parseStatus, type NativeSignal, type PaymentNotificationsModule } from './native';
 
 const T0 = Date.parse('2026-12-20T04:30:00.000Z');
 const ISO = new Date(T0).toISOString();
@@ -109,6 +109,36 @@ describe('NativePaymentNotificationsRepository', () => {
   });
 });
 
+// Ticket 17: the Gmail request is only a time. 0 means none; anything else that is not a time is none.
+describe('parseGmailRequest', () => {
+  it.each<{ case: string; ms: unknown; expected: string | null }>([
+    { case: 'a time', ms: T0, expected: ISO },
+    { case: 'none asked', ms: 0, expected: null },
+    { case: 'negative', ms: -1, expected: null },
+    { case: 'not a number', ms: 'x', expected: null },
+    { case: 'infinite', ms: Infinity, expected: null },
+  ])('$case', ({ ms, expected }) => {
+    expect(parseGmailRequest(ms)).toBe(expected);
+  });
+});
+
+describe('NativePaymentNotificationsRepository: Gmail watch (ticket 17)', () => {
+  it('sends the config as JSON and reads the request', async () => {
+    const sent: string[] = [];
+    const { module } = fakeModule({ configureGmailAsync: async (json) => void sent.push(json), takeGmailRequestAsync: async () => T0 });
+    const repo = new NativePaymentNotificationsRepository(module);
+    await repo.configureGmail({ enabled: true, senderNames: ['hdfc bank'] });
+    expect(sent.map((j) => JSON.parse(j) as unknown)).toEqual([{ enabled: true, senderNames: ['hdfc bank'] }]);
+    await expect(repo.takeGmailRequest()).resolves.toBe(ISO);
+  });
+
+  it('a build made before ticket 17: configuring does nothing and no request is ever there', async () => {
+    const repo = new NativePaymentNotificationsRepository(fakeModule().module);
+    await expect(repo.configureGmail({ enabled: true, senderNames: ['hdfc bank'] })).resolves.toBeUndefined();
+    await expect(repo.takeGmailRequest()).resolves.toBeNull();
+  });
+});
+
 // The fake behaves like the listener for the web dev panel.
 describe('MemoryPaymentNotificationsRepository', () => {
   it('keeps the last 20 samples, newest first, and clears them when samples turn off', async () => {
@@ -125,5 +155,22 @@ describe('MemoryPaymentNotificationsRepository', () => {
     const repo = new MemoryPaymentNotificationsRepository();
     repo.simulate(signal({ app: 'phonepe' }), null);
     await expect(repo.status()).resolves.toEqual({ ...NO_LISTENER_STATUS, lastPaymentAt: ISO, lastPaymentByApp: { phonepe: ISO } });
+  });
+
+  it.each<{ case: string; enabled: boolean; posts: { title: string | null; at: string }[]; expected: string | null }>([
+    { case: 'watching, a bank sender: the time it asked', enabled: true, posts: [{ title: 'HDFC Bank InstaAlerts', at: ISO }], expected: ISO },
+    { case: 'watching, two bank senders: the newest', enabled: true, posts: [{ title: 'HDFC Bank', at: ISO }, { title: 'HDFC Bank', at: '2026-12-20T04:31:00.000Z' }], expected: '2026-12-20T04:31:00.000Z' },
+    { case: 'clock moved back between two: the one asked last', enabled: true, posts: [{ title: 'HDFC Bank', at: '2026-12-20T04:31:00.000Z' }, { title: 'HDFC Bank', at: ISO }], expected: ISO },
+    { case: 'watching, a person: nothing', enabled: true, posts: [{ title: 'Ravi Kumar', at: ISO }], expected: null },
+    { case: 'not watching, a bank sender: nothing', enabled: false, posts: [{ title: 'HDFC Bank', at: ISO }], expected: null },
+  ])('Gmail watch: $case', async ({ enabled, posts, expected }) => {
+    const repo = new MemoryPaymentNotificationsRepository();
+    const asked: string[] = [];
+    repo.onGmailAsk = (at) => void asked.push(at);
+    await repo.configureGmail({ enabled, senderNames: ['hdfc bank'] });
+    for (const post of posts) repo.postGmail(post.title, post.at);
+    await expect(repo.takeGmailRequest()).resolves.toBe(expected);
+    await expect(repo.takeGmailRequest()).resolves.toBeNull();
+    expect(asked.length > 0).toBe(expected !== null);
   });
 });

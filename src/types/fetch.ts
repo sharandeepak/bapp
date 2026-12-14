@@ -5,10 +5,11 @@ import type { ReadSignal } from './signals';
 /**
  * What asked for a fetch. `app-open`: bapp opened or came back to the foreground. `refresh`: the
  * Refresh button. `follow-up`: a pending payment's return, +2, +5 and +10 minute fetches.
- * `schedule`: the background schedule (ticket 15). A new trigger is a new kind and a new row in
- * the fetch policy's trigger rules.
+ * `schedule`: the background schedule (ticket 15). `gmail`: the Gmail app posted a notification
+ * from a supported bank's sender name (ticket 17). `retry`: one fetch 60 s after a `gmail` fetch
+ * that found nothing. A new trigger is a new kind and a new row in the fetch policy's trigger rules.
  */
-export type FetchTrigger = 'app-open' | 'refresh' | 'follow-up' | 'schedule';
+export type FetchTrigger = 'app-open' | 'refresh' | 'follow-up' | 'schedule' | 'gmail' | 'retry';
 
 /** Units spent in one pace window: the window starts at the first call that cost units. */
 export type UnitWindow = { start: string; units: number };
@@ -49,10 +50,17 @@ export type MailFetchState = {
  */
 export type FetchSkipReason = 'fuse' | 'fuse-soft' | 'backoff' | 'merge-gap' | 'recent';
 
+/**
+ * Why a trigger waits before it fetches. `pace`: the mailbox spent its share of the provider's
+ * per-minute limit. `merge-gap`: a Gmail-notification trigger inside the 2-minute merge gap runs
+ * when the gap ends (ticket 17).
+ */
+export type FetchWaitReason = 'pace' | 'merge-gap';
+
 /** Fetch now; wait until a time, then ask again; or skip this trigger. `until` says when the reason ends. */
 export type FetchDecision =
   | { kind: 'fetch' }
-  | { kind: 'wait'; reason: 'pace'; until: string }
+  | { kind: 'wait'; reason: FetchWaitReason; until: string }
   | { kind: 'skip'; reason: FetchSkipReason; until: string };
 
 /**
@@ -65,6 +73,11 @@ export type BackgroundFetchState = {
   followUps: string[];
   waits: Partial<Record<FetchTrigger, string>>;
   nextScheduleAt: string | null;
+  /**
+   * Ticket 17: when the newest Gmail notification the `gmail` wait runs for asked. A mailbox fetched
+   * since then is not fetched again for it. Missing before the first, and in state saved before it.
+   */
+  gmailAt?: string;
 };
 
 /** Ticket 15: a bank email debit waiting for the scan, with the time it was queued (the scan's cursor reads by it). */

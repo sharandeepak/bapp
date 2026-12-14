@@ -4,6 +4,7 @@ import type { PermissionState } from '@/types/device';
 import { UPI_APP_IDS, type UpiAppId } from '@/types/settings';
 import {
   NO_LISTENER_STATUS,
+  type GmailTriggerConfig,
   type NotificationListenerStatus,
   type NotificationReaderConfig,
   type NotificationSample,
@@ -31,6 +32,10 @@ export type PaymentNotificationsModule = {
   /** `NativeSample[]`, newest first. */
   listSamplesAsync(): Promise<string>;
   clearSamplesAsync(): Promise<void>;
+  /** Ticket 17: `{ enabled, senderNames }`. Missing in builds made before it. */
+  configureGmailAsync?(json: string): Promise<void>;
+  /** Ticket 17: epoch ms of the newest Gmail request not yet taken, 0 for none. Clears it. Missing in builds made before it. */
+  takeGmailRequestAsync?(): Promise<number>;
 };
 
 /** A queue row as NotificationSignalStore.kt saves it. Amount in paise. */
@@ -120,6 +125,11 @@ export function configJson(config: NotificationReaderConfig): string {
   return JSON.stringify({ enabled: config.enabled, samples: config.samples, packages });
 }
 
+/** The time the listener asked for a fetch, or null for 0 or anything that is not a time. */
+export function parseGmailRequest(ms: unknown): string | null {
+  return isTime(ms) ? iso(ms) : null;
+}
+
 const native = requireOptionalNativeModule<PaymentNotificationsModule>('PaymentNotifications');
 
 /** The native listener. Text never crosses the bridge except opt-in masked samples. */
@@ -157,6 +167,17 @@ export class NativePaymentNotificationsRepository implements PaymentNotification
 
   clearSamples(): Promise<void> {
     return this.module.clearSamplesAsync();
+  }
+
+  /** A build made before ticket 17 has no Gmail watch: nothing to tell it. */
+  async configureGmail(config: GmailTriggerConfig): Promise<void> {
+    if (!this.module.configureGmailAsync) return;
+    await this.module.configureGmailAsync(JSON.stringify({ enabled: config.enabled, senderNames: config.senderNames }));
+  }
+
+  async takeGmailRequest(): Promise<string | null> {
+    if (!this.module.takeGmailRequestAsync) return null;
+    return parseGmailRequest(await this.module.takeGmailRequestAsync());
   }
 }
 

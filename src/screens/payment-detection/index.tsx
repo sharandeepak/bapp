@@ -4,7 +4,8 @@
 // or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" or "Add Gmail account" while
 // fewer than two are listed; and a note at the top when fetching is paused. A line on how bank
 // email is checked with bapp closed, and that a force-stop stops it (ticket 15). Tracked accounts:
-// each with Track or Ignore (SPEC.md section 5).
+// each with Track or Ignore (SPEC.md section 5). Faster email detection (ticket 17): a toggle and how to
+// let the Gmail app notify for bank emails, while a mailbox is connected.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -27,6 +28,7 @@ import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '../on
 import { BellIcon, CardIcon, DownloadIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
+import { FasterEmailSection } from './faster-email';
 import { UnreadableEmailsSection } from './unreadable-emails';
 
 export function PaymentDetection() {
@@ -137,8 +139,10 @@ export function PaymentDetection() {
               />
             </Section>
 
-            {/* SPEC.md section 8 lists tracked accounts before unreadable bank emails. */}
+            {/* SPEC.md section 8 lists tracked accounts, then faster email detection, then unreadable bank emails. */}
             <TrackedAccountsSection />
+
+            <FasterEmailSection />
 
             <UnreadableEmailsSection />
 

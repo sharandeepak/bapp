@@ -64,5 +64,15 @@ class PaymentNotificationsModule : Module() {
     AsyncFunction("clearSamplesAsync") {
       NotificationSignalStore.clearSamples(context)
     }
+
+    // Ticket 17: `{ enabled, senderNames }` for the Gmail watch.
+    AsyncFunction("configureGmailAsync") { json: String ->
+      NotificationSignalStore.writeGmailConfig(context, json)
+    }
+
+    // Ticket 17: epoch ms of the newest Gmail request not yet taken, 0 for none. Clears it.
+    AsyncFunction("takeGmailRequestAsync") {
+      NotificationSignalStore.takeGmailRequest(context).toDouble()
+    }
   }
 }

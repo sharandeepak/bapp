@@ -2,7 +2,7 @@
 // in a wallet. The scan and To review both add signals this way.
 import { periodKeyOf } from '@/lib/period';
 import type { Entry, Wallet } from '@/types/ledger';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 import type { Repositories, ServiceDeps } from './index';
 import type { LedgerWrites } from './ledger-writes';
@@ -11,7 +11,7 @@ import { signalVerification, strongerVerification } from './signal-dedup';
 
 export class SignalAssigner {
   constructor(
-    private readonly repos: Pick<Repositories, 'bankSms' | 'merchants'>,
+    private readonly repos: Pick<Repositories, 'paymentSignals' | 'merchants'>,
     private readonly writes: LedgerWrites,
     private readonly deps: Pick<ServiceDeps, 'clock'>,
   ) {}
@@ -23,11 +23,11 @@ export class SignalAssigner {
    * write failing keeps the entry and returns `learned: false`. Throws `SignalNotUnassignedError`
    * when the signal left To review, and `DuplicateUpiRefError` when its reference is on another entry.
    */
-  async assign(sms: BankSms, wallet: Wallet, learn: boolean): Promise<{ entry: Entry; learned: boolean }> {
+  async assign(sms: PaymentSignal, wallet: Wallet, learn: boolean): Promise<{ entry: Entry; learned: boolean }> {
     const now = this.deps.clock.now();
     const periodKey = periodKeyOf(sms.receivedAt);
     const { overspend } = await this.writes.checkSpend(wallet, sms.amount, periodKey);
-    const pair = sms.pairedId ? await this.repos.bankSms.get(sms.pairedId) : null;
+    const pair = sms.pairedId ? await this.repos.paymentSignals.get(sms.pairedId) : null;
     const payeeUpiId = sms.payeeUpiId ?? pair?.payeeUpiId ?? null;
     const payeeName = sms.payeeName ?? pair?.payeeName ?? null;
     const entry = await this.writes.assignSignal(sms.id, {

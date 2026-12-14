@@ -38,7 +38,7 @@ export class SignalNotFoundError extends Error {
 
 export class SignalSimulatorService {
   constructor(
-    private readonly repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications' | 'entries' | 'bankSms'>,
+    private readonly repos: Pick<Repositories, 'smsInbox' | 'paymentNotifications' | 'entries' | 'paymentSignals'>,
     private readonly deps: ServiceDeps,
     private readonly scanner: Pick<SmsService, 'scanAndMatch'>,
   ) {}
@@ -114,7 +114,7 @@ export class SignalSimulatorService {
 
   /** The bank SMS for the payment a saved signal describes, received now, then a scan. */
   async simulateSmsFor(signalId: string): Promise<ScanResult> {
-    const signal = await this.repos.bankSms.get(signalId);
+    const signal = await this.repos.paymentSignals.get(signalId);
     if (!signal) throw new SignalNotFoundError(signalId);
     const id = `sim-${this.deps.ids.next()}`;
     const rupees = formatINR(signal.amount).replace('₹', '');

@@ -23,7 +23,7 @@ export type MerchantMemory = {
   lastName: string;
 };
 
-export type BankSmsStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored';
+export type PaymentSignalStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored';
 
 /** A raw message from the SMS inbox. Never stored: only parsed fields are saved. */
 export type InboxSms = {
@@ -41,14 +41,14 @@ export type ParsedDebitSms = {
   upiRef: string | null;
 };
 
-/** Row of the `bank_sms` table: a payment signal, from a bank SMS or a UPI app notification. */
-export type BankSms = ParsedDebitSms & {
+/** Row of the `payment_signals` table: a payment signal, from a bank SMS or a UPI app notification. */
+export type PaymentSignal = ParsedDebitSms & {
   id: string;
   /** When the SMS arrived or the notification was posted. */
   receivedAt: string;
   /** The bank sender ID, or the UPI app's name for a notification. */
   sender: string;
-  status: BankSmsStatus;
+  status: PaymentSignalStatus;
   entryId: string | null;
   source: SignalSource;
   /** The UPI app for a notification. Null for an SMS. */

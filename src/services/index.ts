@@ -1,7 +1,7 @@
 // Service registry. Every repository and service is listed here once, in PR1, so parallel PRs
 // only edit their own service and repository files. Add a field here only through the coordinator.
 import type { AuthRepository } from '@/repositories/auth';
-import type { BankSmsRepository } from '@/repositories/bank-sms';
+import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
@@ -39,7 +39,7 @@ export type Repositories = {
   wallets: WalletsRepository;
   entries: EntriesRepository;
   merchants: MerchantsRepository;
-  bankSms: BankSmsRepository;
+  paymentSignals: PaymentSignalsRepository;
   maintenance: MaintenanceRepository;
   smsInbox: SmsInboxRepository;
   paymentNotifications: PaymentNotificationsRepository;

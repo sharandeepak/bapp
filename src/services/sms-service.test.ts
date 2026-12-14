@@ -3,7 +3,7 @@ import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry } from '@/types/ledger';
-import type { BankSms, InboxSms } from '@/types/payments';
+import type { PaymentSignal, InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 
 import { fixedClock } from './clock';
@@ -30,7 +30,7 @@ function inbox(id: string, over: { at?: string; amount?: string; upi?: string; r
   return { id, sender, receivedAt: at, body: `Rs.${amount} debited from a/c **1234 on 20-12-26 to VPA ${upi}(UPI Ref No ${ref}). Not you? Call 18002586161` };
 }
 
-function savedSms(id: string, over: Partial<BankSms> = {}): BankSms {
+function savedSms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, status: 'unassigned', entryId: null,
@@ -44,7 +44,7 @@ type Setup = {
   settings?: Partial<Settings>;
   entries?: Entry[];
   inbox?: InboxSms[];
-  saved?: BankSms[];
+  saved?: PaymentSignal[];
 };
 
 async function setup(s: Setup = {}) {
@@ -56,7 +56,7 @@ async function setup(s: Setup = {}) {
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, now);
   for (const w of WALLETS) await repos.wallets.insert(w, now);
   for (const e of s.entries ?? []) await repos.entries.insert(e, now);
-  for (const b of s.saved ?? []) await repos.bankSms.insert(b, now);
+  for (const b of s.saved ?? []) await repos.paymentSignals.insert(b, now);
   for (const m of s.inbox ?? []) smsInbox.simulate(m);
   const events: AppEvent[] = [];
   services.events.subscribe((e) => events.push(e));
@@ -117,7 +117,7 @@ describe('SmsService.scanAndMatch reading', () => {
     const { services, repos } = await setup(s);
     const result = await services.sms.scanAndMatch();
     expect(result.read).toBe(read);
-    expect((await repos.bankSms.listByStatus('unassigned')).map((b) => b.id)).toEqual(unassigned);
+    expect((await repos.paymentSignals.listByStatus('unassigned')).map((b) => b.id)).toEqual(unassigned);
     expect(await repos.settings.get('lastSmsScanAt')).toBe(lastSmsScanAt);
   });
 });
@@ -128,7 +128,7 @@ describe('SmsService.scanAndMatch outcomes', () => {
     case: string;
     setup: Setup;
     entries: Record<string, Partial<Entry> | null>;
-    sms: Record<string, Pick<BankSms, 'status' | 'entryId'> | null>;
+    sms: Record<string, Pick<PaymentSignal, 'status' | 'entryId'> | null>;
     confirmed: string[];
     autoConfirmed: string[];
     events: AppEvent['type'][];
@@ -268,7 +268,7 @@ describe('SmsService.scanAndMatch outcomes', () => {
     const result = await services.sms.scanAndMatch();
     for (const [id, expected] of Object.entries(entries)) expect(await repos.entries.get(id)).toEqual(expected);
     for (const [id, expected] of Object.entries(sms)) {
-      const row = await repos.bankSms.get(id);
+      const row = await repos.paymentSignals.get(id);
       expect(row && { status: row.status, entryId: row.entryId }).toEqual(expected);
     }
     expect(result.confirmed.map((e) => e.id)).toEqual(confirmed);
@@ -306,7 +306,7 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
     confirmed: string[];
     upgraded: string[];
     autoConfirmed: string[];
-    sms: Record<string, Pick<BankSms, 'status' | 'entryId'>>;
+    sms: Record<string, Pick<PaymentSignal, 'status' | 'entryId'>>;
   }>([
     {
       case: 'payment past 30 minutes cancelled mid-scan is not auto-confirmed',
@@ -345,7 +345,7 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
     expect(result.confirmed.map((e) => e.id)).toEqual(confirmed);
     expect(result.upgraded.map((e) => e.id)).toEqual(upgraded);
     expect(result.autoConfirmed.map((e) => e.id)).toEqual(autoConfirmed);
-    for (const [id, expected] of Object.entries(sms)) expect(await repos.bankSms.get(id)).toMatchObject(expected);
+    for (const [id, expected] of Object.entries(sms)) expect(await repos.paymentSignals.get(id)).toMatchObject(expected);
   });
 });
 
@@ -353,7 +353,7 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
 // 2 minutes. Only signals not saved before load the signals and debits around them, and no query
 // runs per signal or wallet the planner already has.
 describe('SmsService.scanAndMatch loads', () => {
-  const notif = (over: Partial<BankSms>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
+  const notif = (over: Partial<PaymentSignal>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
   const added = hold('p9', { status: 'confirmed', verification: 'notification', source: 'notification', amount: 50000, merchantUpiId: null, resolvedAt: T0 });
   it.each<{ case: string; setup: Setup; memory?: boolean; nearby: number; debits: number; entryReads: number; walletReads: number }>([
     {
@@ -385,7 +385,7 @@ describe('SmsService.scanAndMatch loads', () => {
     const { services, repos } = await setup(s);
     if (memory) await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, NOW);
     const spies = {
-      nearby: jest.spyOn(repos.bankSms, 'listReceivedBetween'),
+      nearby: jest.spyOn(repos.paymentSignals, 'listReceivedBetween'),
       debits: jest.spyOn(repos.entries, 'list'),
       entryReads: jest.spyOn(repos.entries, 'get'),
       walletReads: jest.spyOn(repos.wallets, 'get'),

@@ -1,5 +1,5 @@
 import type { Entry } from '@/types/ledger';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 import { onReviewChange, useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
@@ -11,7 +11,7 @@ import { useServices } from './use-services';
  */
 export function useReview() {
   const { review } = useServices();
-  const { state, retry } = useServiceQuery<BankSms[]>('review', (s) => s.review.listUnassigned(), { events: onReviewChange });
+  const { state, retry } = useServiceQuery<PaymentSignal[]>('review', (s) => s.review.listUnassigned(), { events: onReviewChange });
 
   /** Creates a confirmed debit with `verification: 'sms'` in the wallet. */
   const assign = (smsId: string, walletId: string): Promise<Entry> => review.assign(smsId, walletId);

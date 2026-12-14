@@ -4,7 +4,7 @@
 //
 // Sync scope for a later cloud move:
 // - wallets, entries, merchant_memory, merchant_names: synced. Rows newer than the last sync push up by updated_at.
-// - bank_sms, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
+// - payment_signals, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
@@ -111,8 +111,8 @@ export const merchantNames = sqliteTable('merchant_names', {
  * Payment signals: bank debit SMS and UPI app notifications. Only parsed fields are stored, never
  * the text. Device only. Notification ids start with `n-`, so they never clash with Android SMS ids.
  */
-export const bankSms = sqliteTable(
-  'bank_sms',
+export const paymentSignals = sqliteTable(
+  'payment_signals',
   {
     id: text('id').primaryKey(), // Android SMS id, or "n-<app>-<unique>" for a notification
     receivedAt: text('received_at').notNull(),
@@ -131,13 +131,15 @@ export const bankSms = sqliteTable(
     ...timestamps,
   },
   (t) => [
-    check('bank_sms_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
-    check('bank_sms_amount', sql`${t.amount} > 0`),
-    check('bank_sms_source', sql`${t.source} in ('sms', 'notification')`),
-    check('bank_sms_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
-    index('bank_sms_status_received').on(t.status, t.receivedAt),
+    check('payment_signals_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
+    check('payment_signals_amount', sql`${t.amount} > 0`),
+    check('payment_signals_source', sql`${t.source} in ('sms', 'notification')`),
+    check('payment_signals_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
+    index('payment_signals_status_received').on(t.status, t.receivedAt),
     // Duplicate rule: signals that arrived within 10 minutes of a new one.
-    index('bank_sms_received').on(t.receivedAt),
+    index('payment_signals_received').on(t.receivedAt),
+    // Same signal read twice: one lookup by UPI reference per read.
+    index('payment_signals_upi_ref').on(t.upiRef),
   ],
 );
 

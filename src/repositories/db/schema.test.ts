@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { createTestDb } from '../test-db';
 
-import { bankSms, entries, wallets } from './schema';
+import { paymentSignals, entries, wallets } from './schema';
 
 const NOW = '2026-12-01T04:30:00.000Z';
 const stamps = { createdAt: NOW, updatedAt: NOW };
@@ -67,13 +67,13 @@ describe('checks', () => {
     { case: 'unknown category tag fails', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: 'fuel' })).run(), throws: true },
     { case: 'null category tag is allowed', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: null })).run(), throws: false },
     { case: 'entry for a missing wallet fails', insert: (db) => db.insert(entries).values(entryRow('x', { walletId: 'nope' })).run(), throws: true },
-    { case: 'unknown SMS status fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'new', ...stamps }).run(), throws: true },
+    { case: 'unknown SMS status fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'new', ...stamps }).run(), throws: true },
     // .scratch/payment-signals/spec.md: notification signals and entries.
     { case: 'notification entry source and verification are allowed', insert: (db) => db.insert(entries).values(entryRow('x', { source: 'notification', verification: 'notification' })).run(), throws: false },
-    { case: 'SMS signal defaults to source sms', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'unassigned', ...stamps }).run(), throws: false },
-    { case: 'notification signal with a UPI app is allowed', insert: (db) => db.insert(bankSms).values({ id: 'n-1', receivedAt: NOW, sender: 'GPay', amount: 100, status: 'unassigned', source: 'notification', app: 'gpay', ...stamps }).run(), throws: false },
-    { case: 'unknown signal source fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'email', ...stamps }).run(), throws: true },
-    { case: 'unknown UPI app fails', insert: (db) => db.insert(bankSms).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'notification', app: 'amazonpay', ...stamps }).run(), throws: true },
+    { case: 'SMS signal defaults to source sms', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'unassigned', ...stamps }).run(), throws: false },
+    { case: 'notification signal with a UPI app is allowed', insert: (db) => db.insert(paymentSignals).values({ id: 'n-1', receivedAt: NOW, sender: 'GPay', amount: 100, status: 'unassigned', source: 'notification', app: 'gpay', ...stamps }).run(), throws: false },
+    { case: 'unknown signal source fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'email', ...stamps }).run(), throws: true },
+    { case: 'unknown UPI app fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'x', amount: 100, status: 'unassigned', source: 'notification', app: 'amazonpay', ...stamps }).run(), throws: true },
   ])('$case', ({ insert, throws }) => {
     const db = seeded();
     if (throws) expect(() => insert(db)).toThrow();
@@ -99,28 +99,91 @@ describe('entries list query plan', () => {
 
 // .scratch/payment-signals/spec.md: the signal migrations rebuild `entries` and `bank_sms` on a phone
 // that already has matched SMS. Every row must survive, with SMS as the source.
+const DRIZZLE_DIR = join(__dirname, '../../../drizzle');
+
+/** A database with only the migrations whose tag sorts before `before`, as on a phone with an older app. */
+function migratedUpTo(before: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'bapp-migrations-'));
+  cpSync(DRIZZLE_DIR, dir, { recursive: true });
+  const journalPath = join(dir, 'meta/_journal.json');
+  const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
+  writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.tag < before) }));
+  const sqlite = new Database(':memory:');
+  sqlite.pragma('foreign_keys = ON');
+  const db = drizzle(sqlite);
+  migrate(db, { migrationsFolder: dir });
+  return { sqlite, db };
+}
+
 describe('payment signal migrations on existing data', () => {
   it('keeps entries and bank SMS rows and marks old signals as SMS', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'bapp-migrations-'));
-    const drizzleDir = join(__dirname, '../../../drizzle');
-    cpSync(drizzleDir, dir, { recursive: true });
-    const journalPath = join(dir, 'meta/_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
-    writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.tag < '0002') }));
-
-    const sqlite = new Database(':memory:');
-    sqlite.pragma('foreign_keys = ON');
-    const db = drizzle(sqlite);
-    migrate(db, { migrationsFolder: dir });
+    const { sqlite, db } = migratedUpTo('0002');
     sqlite.exec(`
       insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');
       insert into entries (id, wallet_id, kind, status, amount, period_key, occurred_at, source, verification, upi_ref, sms_id, created_at, updated_at) values ('e1', 'food', 'debit', 'confirmed', 100, '2026-12', '${NOW}', 'qr', 'sms', '612345678901', 's1', '${NOW}', '${NOW}');
       insert into bank_sms (id, received_at, sender, amount, status, entry_id, upi_ref, created_at, updated_at) values ('s1', '${NOW}', 'AX-HDFCBK', 100, 'matched', 'e1', '612345678901', '${NOW}', '${NOW}');
     `);
-    migrate(db, { migrationsFolder: drizzleDir });
+    migrate(db, { migrationsFolder: DRIZZLE_DIR });
 
     expect(sqlite.prepare('select id, upi_ref from entries').all()).toEqual([{ id: 'e1', upi_ref: '612345678901' }]);
-    expect(sqlite.prepare('select id, entry_id, source, app, paired_id from bank_sms').all()).toEqual([{ id: 's1', entry_id: 'e1', source: 'sms', app: null, paired_id: null }]);
+    expect(sqlite.prepare('select id, entry_id, source, app, paired_id from payment_signals').all()).toEqual([{ id: 's1', entry_id: 'e1', source: 'sms', app: null, paired_id: null }]);
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+});
+
+// Ticket 03: `bank_sms` becomes `payment_signals`. A phone with signals from the older app keeps
+// every row and every column, and the old table is gone.
+describe('payment_signals rename on existing data', () => {
+  const OLD = [
+    { id: 's1', received_at: NOW, sender: 'AX-HDFCBK', amount: 100, payee_upi_id: 'tea@okaxis', payee_name: 'Sharma Tea', upi_ref: '612345678901', status: 'matched', entry_id: 'e1', source: 'sms', app: null, paired_id: 'n-gpay-1', created_at: NOW, updated_at: NOW, deleted_at: null },
+    { id: 'n-gpay-1', received_at: NOW, sender: 'GPay', amount: 100, payee_upi_id: null, payee_name: 'Sharma Tea', upi_ref: null, status: 'matched', entry_id: 'e1', source: 'notification', app: 'gpay', paired_id: 's1', created_at: NOW, updated_at: NOW, deleted_at: null },
+    { id: 's2', received_at: '2026-12-02T04:30:00.000Z', sender: 'VM-SBIINB', amount: 2500, payee_upi_id: 'x@ybl', payee_name: null, upi_ref: '699999999999', status: 'ignored', entry_id: null, source: 'sms', app: null, paired_id: null, created_at: NOW, updated_at: NOW, deleted_at: NOW },
+  ];
+
+  function oldPhone() {
+    const { sqlite, db } = migratedUpTo('0005');
+    sqlite.exec(`
+      insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');
+      insert into entries (id, wallet_id, kind, status, amount, period_key, occurred_at, source, verification, upi_ref, sms_id, created_at, updated_at) values ('e1', 'food', 'debit', 'confirmed', 100, '2026-12', '${NOW}', 'qr', 'sms', '612345678901', 's1', '${NOW}', '${NOW}');
+    `);
+    const insert = sqlite.prepare(`insert into bank_sms (${Object.keys(OLD[0]).join(', ')}) values (${Object.keys(OLD[0]).map((k) => '@' + k).join(', ')})`);
+    for (const row of OLD) insert.run(row);
+    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    return sqlite;
+  }
+
+  it('keeps every row and column under the new name', () => {
+    const sqlite = oldPhone();
+    expect(sqlite.prepare(`select ${Object.keys(OLD[0]).join(', ')} from payment_signals order by id`).all()).toEqual([...OLD].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    expect(sqlite.prepare('select id from entries').all()).toEqual([{ id: 'e1' }]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('drops the old table name', () => {
+    const sqlite = oldPhone();
+    expect(sqlite.prepare("select name from sqlite_master where name like '%bank_sms%'").all()).toEqual([]);
+  });
+
+  it.each<{ case: string; row: Record<string, unknown> }>([
+    { case: 'unknown status still fails', row: { status: 'new' } },
+    { case: 'zero amount still fails', row: { amount: 0 } },
+    { case: 'unknown source still fails', row: { source: 'fax' } },
+  ])('$case after the rename', ({ row }) => {
+    const sqlite = oldPhone();
+    const values = { ...OLD[2], id: 'x', ...row };
+    expect(() => sqlite.prepare(`insert into payment_signals (${Object.keys(values).join(', ')}) values (${Object.keys(values).map((k) => '@' + k).join(', ')})`).run(values)).toThrow(/CHECK/);
+  });
+});
+
+// Architecture review, Database: lookups by UPI reference (same signal read twice) use an index,
+// not a scan of a table that grows with every signal.
+describe('payment_signals indexes', () => {
+  it.each<{ case: string; where: ReturnType<typeof sql>; index: string }>([
+    { case: 'by UPI reference', where: sql`upi_ref in ('612345678901', '699999999999')`, index: 'payment_signals_upi_ref' },
+    { case: 'by status, newest first', where: sql`status = 'unassigned'`, index: 'payment_signals_status_received' },
+    { case: 'by time window', where: sql`received_at between ${NOW} and ${NOW}`, index: 'payment_signals_received' },
+  ])('$case', ({ where, index }) => {
+    const plan = seeded().all<{ detail: string }>(sql`explain query plan select id from payment_signals where ${where} and deleted_at is null`);
+    expect(plan.map((p) => p.detail).join('\n')).toContain(index);
   });
 });

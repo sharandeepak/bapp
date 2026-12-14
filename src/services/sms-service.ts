@@ -1,5 +1,5 @@
 import { DuplicateUpiRefError, type EntriesRepository } from '@/repositories/entries';
-import { SignalNotUnassignedError } from '@/repositories/bank-sms';
+import { SignalNotUnassignedError } from '@/repositories/payment-signals';
 import { ENTRY_PAGE_SIZE, type Entry } from '@/types/ledger';
 import type { ReadSignal, SignalSource } from '@/types/signals';
 
@@ -71,7 +71,7 @@ export class SmsService {
   }
 
   private async scan(force: readonly SignalSource[]): Promise<ScanResult> {
-    const { entries, bankSms, smsInbox, wallets, merchants } = this.repos;
+    const { entries, paymentSignals, smsInbox, wallets, merchants } = this.repos;
     const now = this.deps.clock.now();
     // Read before the signals, so a payment you cancel or mark paid while they are read is caught by the guarded writes.
     const pending = await entries.listPending();
@@ -81,8 +81,8 @@ export class SmsService {
       // Read after the signals: a choice for a signal this read missed waits for the next scan.
       const choices = await smsInbox.listCardChoices();
       const [seen, waiting, active, memory, names] = await Promise.all([
-        read.length > 0 ? bankSms.listSeen(read.map((s) => s.id), read.flatMap((s) => s.upiRef ?? [])) : [],
-        choices.length > 0 ? bankSms.listByStatus('unassigned') : [],
+        read.length > 0 ? paymentSignals.listSeen(read.map((s) => s.id), read.flatMap((s) => s.upiRef ?? [])) : [],
+        choices.length > 0 ? paymentSignals.listByStatus('unassigned') : [],
         wallets.list({ includeArchived: false }),
         merchants.list(),
         merchants.listNames(),
@@ -90,7 +90,7 @@ export class SmsService {
       // Only signals not saved before pair, match or join, so a read of repeats (most polls) loads nothing more.
       const windows = scanWindows(freshSignals(read, seen));
       const [nearby, confirmed] = windows
-        ? await Promise.all([bankSms.listReceivedBetween(windows.saved.from, windows.saved.to), debitsBetween(entries, windows.confirmed)])
+        ? await Promise.all([paymentSignals.listReceivedBetween(windows.saved.from, windows.saved.to), debitsBetween(entries, windows.confirmed)])
         : [[], []];
       const saved = [...new Map([...seen, ...nearby].map((s) => [s.id, s])).values()];
       // The planner reads an entry only through an unpaired partner (duplicate rule); a paired signal pairs no more.
@@ -131,11 +131,11 @@ export class SmsService {
   }
 
   private async apply(write: ScanWrite): Promise<WriteOutcome> {
-    const { bankSms, smsInbox } = this.repos;
+    const { paymentSignals, smsInbox } = this.repos;
     const now = this.deps.clock.now();
     switch (write.kind) {
       case 'save':
-        return (await bankSms.insert(write.signal, now)) ? { kind: 'saved' } : { kind: 'seen' };
+        return (await paymentSignals.insert(write.signal, now)) ? { kind: 'saved' } : { kind: 'seen' };
       case 'match':
         return this.signalWrite(write.signal.entryId, await this.writes.matchSignal(write.signal, write.patch, write.expected));
       case 'pair':
@@ -150,7 +150,7 @@ export class SmsService {
         }
       }
       case 'ignore':
-        await bankSms.update(write.signalId, { status: 'ignored' }, now);
+        await paymentSignals.update(write.signalId, { status: 'ignored' }, now);
         return { kind: 'saved' };
       case 'auto-confirm':
         return (await this.writes.updateIf(write.entryId, 'pending', write.patch)) ? { kind: 'saved' } : { kind: 'changed', current: await this.repos.entries.get(write.entryId) };

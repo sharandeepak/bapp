@@ -1,4 +1,4 @@
-import { bankSms, entries, merchantMemory, merchantNames, settings, wallets } from '@/repositories/db/schema';
+import { paymentSignals, entries, merchantMemory, merchantNames, settings, wallets } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 
 import type { MaintenanceRepository } from './index';
@@ -17,7 +17,7 @@ export class SqliteMaintenanceRepository implements MaintenanceRepository {
       entries: tx.select().from(entries).orderBy(entries.occurredAt, entries.id).all(),
       merchant_memory: tx.select().from(merchantMemory).orderBy(merchantMemory.upiId).all(),
       merchant_names: tx.select().from(merchantNames).orderBy(merchantNames.nameKey).all(),
-      bank_sms: tx.select().from(bankSms).orderBy(bankSms.receivedAt, bankSms.id).all(),
+      payment_signals: tx.select().from(paymentSignals).orderBy(paymentSignals.receivedAt, paymentSignals.id).all(),
       settings: tx
         .select()
         .from(settings)
@@ -30,7 +30,7 @@ export class SqliteMaintenanceRepository implements MaintenanceRepository {
   async resetAll(): Promise<void> {
     // Children before parents, for the foreign keys. One transaction: all or nothing.
     this.db.transaction((tx) => {
-      tx.delete(bankSms).run();
+      tx.delete(paymentSignals).run();
       tx.delete(merchantMemory).run();
       tx.delete(merchantNames).run();
       tx.delete(entries).run();

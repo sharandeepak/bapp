@@ -1,7 +1,7 @@
 // SPEC.md section 5, matching a pending payment, and the 30-minute auto-confirm. Pure rules the
 // scan planner applies (scan-planner.ts).
 import type { Entry, Verification } from '@/types/ledger';
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 import { strongerVerification } from './signal-dedup';
 
@@ -11,7 +11,7 @@ export const MATCH_BEFORE_MS = 60_000;
 export const MATCH_AFTER_MS = 30 * 60_000;
 
 /** A parsed signal as these rules see it. */
-export type SmsDebit = Pick<BankSms, 'id' | 'receivedAt' | 'amount' | 'payeeUpiId' | 'payeeName' | 'upiRef'>;
+export type SmsDebit = Pick<PaymentSignal, 'id' | 'receivedAt' | 'amount' | 'payeeUpiId' | 'payeeName' | 'upiRef'>;
 
 const ms = (iso: string) => Date.parse(iso);
 

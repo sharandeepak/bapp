@@ -38,6 +38,10 @@ export class SqliteTrackedAccountsRepository implements TrackedAccountsRepositor
       });
   }
 
+  async clear(): Promise<void> {
+    await this.db.delete(trackedAccounts).run();
+  }
+
   /** One transaction. `first_seen_at` is kept for a saved account. */
   async setStates(changes: AccountStateChange[], now: string): Promise<void> {
     if (changes.length === 0) return;

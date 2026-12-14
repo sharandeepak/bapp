@@ -6,13 +6,14 @@
 // apply in the scan (scan-planner.ts); a first sync lists the accounts of the budget month.
 import { periodKeyOf, periodStart } from '@/lib/period';
 import type { AccountKey } from '@/types/accounts';
-import type { Mailbox, MailQuery } from '@/types/mail';
+import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
 import { BANK_PROFILES } from './bank-profiles';
 import type { Repositories, ServiceDeps } from './index';
 import type { ScanResult, SmsService } from './sms-service';
+import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 
 /** Spec, mail sync step 3: each search starts 10 minutes before the last successful fetch, so a slow email is not missed. */
 export const FETCH_OVERLAP_MS = 10 * 60_000;
@@ -42,6 +43,11 @@ export class EmailSignalQueue {
   /** Signals queued at or after `from`. */
   since(from: string): ReadSignal[] {
     return this.items.filter((i) => i.queuedAt >= from).map((i) => ({ ...i.signal }));
+  }
+
+  /** Reset app: drops every queued signal. */
+  clear(): void {
+    this.items = [];
   }
 
   get size(): number {
@@ -92,6 +98,21 @@ export class MailSyncService {
     return this.running;
   }
 
+  /** Reset app: waits for a running fetch to end. Its result or error stays with its caller. */
+  async settle(): Promise<void> {
+    await this.running?.catch(() => undefined);
+  }
+
+  /**
+   * Reset app: waits for a running fetch to end, then forgets every mailbox's fetch state and the
+   * queued signals no scan has read.
+   */
+  async forget(): Promise<void> {
+    await this.settle();
+    this.state.clear();
+    this.queue.clear();
+  }
+
   private async fetchAll(): Promise<MailFetchResult> {
     const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [] };
     for (const mailbox of await this.repos.mail.listMailboxes()) {
@@ -130,6 +151,7 @@ export class MailSyncService {
 
     const read = new Map([...(previous?.read ?? new Map<string, string>())].filter(([, receivedAt]) => receivedAt >= query.receivedAfter));
     const signals: ReadSignal[] = [];
+    const unreadable: UnreadableFound[] = [];
     for (const messageId of search.messageIds) {
       if (read.has(messageId)) continue;
       const { message, units } = await mail.read(mailbox.id, messageId);
@@ -138,8 +160,11 @@ export class MailSyncService {
       read.set(messageId, message.receivedAt);
       const bank = bankForSender(message.from, BANK_PROFILES);
       if (!bank) continue;
-      const parsed = parseBankEmail(bank, message);
-      if (parsed.kind === 'unreadable') result.unreadable[bank.id] = (result.unreadable[bank.id] ?? 0) + 1;
+      const parsed = safeParse(bank, message);
+      if (parsed.kind === 'unreadable') {
+        result.unreadable[bank.id] = (result.unreadable[bank.id] ?? 0) + 1;
+        unreadable.push({ bankId: bank.id, key: `${mailbox.id}/${message.id}`, sample: maskedSample(message) });
+      }
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
@@ -162,6 +187,10 @@ export class MailSyncService {
         messageId: message.id,
       });
     }
+    if (unreadable.length > 0) {
+      const { settings } = this.deps;
+      await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), unreadable));
+    }
     // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
     // moved the cursor past the start, and would never read these.
     if (accounts.length > 0) {
@@ -171,5 +200,17 @@ export class MailSyncService {
     this.queue.push(signals, this.deps.clock.now());
     result.queued += signals.length;
     this.state.set(mailbox.id, { lastFetchAt: startedAt, read });
+  }
+}
+
+/**
+ * SPEC.md section 5, bank email privacy: a bank parse function that throws is an unreadable alert.
+ * Its error is dropped, never rethrown or logged, because a parser's message can quote the email.
+ */
+function safeParse(bank: BankProfile, message: MailMessage): BankEmailParse {
+  try {
+    return parseBankEmail(bank, message);
+  } catch {
+    return { kind: 'unreadable' };
   }
 }

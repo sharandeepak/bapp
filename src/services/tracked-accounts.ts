@@ -1,7 +1,7 @@
 // SPEC.md section 5, tracked accounts: only debits from accounts you chose count, for every source
 // that names an account. .scratch/bank-email/spec.md, tracked accounts.
 import { periodKeyOf, periodStart } from '@/lib/period';
-import type { AccountKey, AccountVerdict, TrackedAccount } from '@/types/accounts';
+import type { AccountKey, AccountVerdict, TrackedAccount, TrackedAccountState } from '@/types/accounts';
 import type { SignalOrigin } from '@/types/payments';
 
 import { accountLabel } from './banks';
@@ -33,6 +33,36 @@ export type AccountRow = TrackedAccount & { label: string };
 /** Settings > Payment detection, tracked accounts. */
 export type TrackedAccountsView = { picked: boolean; accounts: AccountRow[] };
 
+/** The line under an account in Settings, after the pick. */
+const STATE_LINE: Record<TrackedAccountState, string> = {
+  tracked: 'Tracked: its debits count',
+  ignored: 'Ignored: its debits are dropped',
+  undecided: 'Not answered: its debits wait',
+};
+
+/** One account in Settings: its line, and the states you can move it to (none before the pick). */
+export type TrackedAccountRowView = AccountRow & { line: string; actions: ('tracked' | 'ignored')[] };
+
+/** Settings > Payment detection, tracked accounts. `askPick`: the pick row shows. `empty`: picked, no account seen. */
+export type TrackedAccountsSectionView = { askPick: boolean; empty: boolean; accounts: TrackedAccountRowView[] };
+
+/**
+ * Settings > Payment detection, tracked accounts (story 22). Before the first pick every account
+ * counts, so the rows offer no Track or Ignore: the pick row asks instead. After it, each account
+ * offers the states it is not in.
+ */
+export function trackedAccountsSection({ picked, accounts }: TrackedAccountsView): TrackedAccountsSectionView {
+  return {
+    askPick: !picked,
+    empty: picked && accounts.length === 0,
+    accounts: accounts.map((a) => ({
+      ...a,
+      line: picked ? STATE_LINE[a.state] : 'Counts until you pick',
+      actions: picked ? (['tracked', 'ignored'] as const).filter((s) => s !== a.state) : [],
+    })),
+  };
+}
+
 const sameAccount = (a: AccountKey, b: AccountKey) => a.bankId === b.bankId && a.last4 === b.last4;
 const toRow = (a: TrackedAccount): AccountRow => ({ ...a, label: accountLabel(a) });
 
@@ -42,9 +72,6 @@ const toRow = (a: TrackedAccount): AccountRow => ({ ...a, label: accountLabel(a)
  * every account they see.
  */
 export class TrackedAccountsService {
-  /** The current month of SMS is read for the pick once per app run; scans note later accounts. */
-  private smsRead = false;
-
   constructor(
     private readonly repos: Pick<Repositories, 'trackedAccounts' | 'smsInbox'>,
     private readonly deps: ServiceDeps,
@@ -101,7 +128,6 @@ export class TrackedAccountsService {
   }
 
   private async readMonthOfSms(): Promise<void> {
-    if (this.smsRead) return;
     if (!(await this.deps.settings.get('smsEnabled')) || (await this.repos.smsInbox.permission()) !== 'granted') return;
     const now = this.deps.clock.now();
     const inbox = await this.repos.smsInbox.readSince(periodStart(periodKeyOf(now)));
@@ -111,6 +137,5 @@ export class TrackedAccountsService {
       return bankId !== null && accountLast4 !== null ? [{ bankId, last4: accountLast4 }] : [];
     });
     await this.repos.trackedAccounts.noteSeen(seen, now);
-    this.smsRead = true;
   }
 }

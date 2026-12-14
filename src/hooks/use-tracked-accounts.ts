@@ -1,8 +1,8 @@
 import { useState } from 'react';
 
 import type { AppEvent } from '@/services/events';
-import type { AccountRow, TrackedAccountsView } from '@/services/tracked-accounts';
-import type { AccountKey, TrackedAccountState } from '@/types/accounts';
+import { trackedAccountsSection, type AccountRow, type TrackedAccountsSectionView } from '@/services/tracked-accounts';
+import type { AccountKey } from '@/types/accounts';
 
 import { useAction } from './use-action';
 import { useServiceQuery } from './use-service-query';
@@ -11,30 +11,7 @@ import { useServices } from './use-services';
 const onAccountsChange = (event: AppEvent) => event.type === 'accounts-changed';
 const keyOf = (a: AccountKey) => `${a.bankId}:${a.last4}`;
 
-/** The line under an account in Settings, after the pick. */
-const STATE_LINE: Record<TrackedAccountState, string> = {
-  tracked: 'Tracked: its debits count',
-  ignored: 'Ignored: its debits are dropped',
-  undecided: 'Not answered: its debits wait',
-};
-
-/** One account in Settings: its line, and the states you can move it to (none before the pick). */
-export type TrackedAccountRowView = AccountRow & { line: string; actions: ('tracked' | 'ignored')[] };
-
-/** Settings > Payment detection, tracked accounts. `askPick`: the pick row shows. `empty`: picked, no account seen. */
-export type TrackedAccountsSectionView = { askPick: boolean; empty: boolean; accounts: TrackedAccountRowView[] };
-
-function sectionView({ picked, accounts }: TrackedAccountsView): TrackedAccountsSectionView {
-  return {
-    askPick: !picked,
-    empty: picked && accounts.length === 0,
-    accounts: accounts.map((a) => ({
-      ...a,
-      line: picked ? STATE_LINE[a.state] : 'Counts until you pick',
-      actions: picked ? (['tracked', 'ignored'] as const).filter((s) => s !== a.state) : [],
-    })),
-  };
-}
+export type { TrackedAccountRowView, TrackedAccountsSectionView } from '@/services/tracked-accounts';
 
 /**
  * Settings > Payment detection, tracked accounts (story 22): every account with Track or Ignore.
@@ -42,7 +19,7 @@ function sectionView({ picked, accounts }: TrackedAccountsView): TrackedAccounts
  */
 export function useTrackedAccounts() {
   const { trackedAccounts } = useServices();
-  const query = useServiceQuery<TrackedAccountsSectionView>('tracked-accounts', async (services) => sectionView(await services.trackedAccounts.view()), {
+  const query = useServiceQuery<TrackedAccountsSectionView>('tracked-accounts', async (services) => trackedAccountsSection(await services.trackedAccounts.view()), {
     events: onAccountsChange,
     settingKeys: ['trackedAccountsPicked'],
   });

@@ -10,6 +10,16 @@ type Write = { kind: 'seen'; accounts: { bankId: string; last4: string }[]; at: 
 
 export function describeTrackedAccountsContract(name: string, make: () => Promise<TrackedAccountsRepository>) {
   describe(name, () => {
+    // SPEC.md section 8, Reset app: every account is deleted, and a seen account comes back undecided.
+    it('clear deletes every account', async () => {
+      const repo = await make();
+      await repo.setStates([{ bankId: 'hdfc', last4: '1234', state: 'tracked' }, { bankId: 'sbi', last4: '1111', state: 'ignored' }], T1);
+      await repo.clear();
+      expect(await repo.list()).toEqual([]);
+      await repo.noteSeen([{ bankId: 'hdfc', last4: '1234' }], T2);
+      expect(await repo.list()).toEqual([{ bankId: 'hdfc', last4: '1234', state: 'undecided', firstSeenAt: T2 }]);
+    });
+
     it.each<{ case: string; writes: Write[]; expected: TrackedAccount[] }>([
       { case: 'empty', writes: [], expected: [] },
       {

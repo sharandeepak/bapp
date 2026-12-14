@@ -4,6 +4,7 @@ import { dayKeyOf } from '@/lib/period';
 import type { SettingKey, Settings } from '@/types/settings';
 
 import type { Repositories, ServiceDeps } from './index';
+import type { MailSyncService } from './mail-sync';
 import { DEFAULT_SETTINGS } from './settings-service';
 
 /** Bumped when the export layout changes, so a later import can tell versions apart. */
@@ -24,9 +25,18 @@ export type ExportResult = {
   shared: boolean;
 };
 
+/**
+ * Settings that never leave the phone in an export. `unreadableEmails` holds masked email text,
+ * which only Share sample sends (SPEC.md section 5, bank email privacy).
+ */
+const NOT_EXPORTED: readonly string[] = ['unreadableEmails'] satisfies SettingKey[];
+
+const exported = (row: unknown) => !NOT_EXPORTED.includes((row as { key?: string }).key ?? '');
+
 /** The JSON document an export writes. Pretty printed so a person can read it. */
 export function buildExport(tables: Record<string, unknown[]>, exportedAt: string): string {
-  const file: ExportFile = { app: 'bapp', format: EXPORT_FORMAT, exportedAt, tables };
+  const kept = tables.settings ? { ...tables, settings: tables.settings.filter(exported) } : tables;
+  const file: ExportFile = { app: 'bapp', format: EXPORT_FORMAT, exportedAt, tables: kept };
   return JSON.stringify(file, null, 2);
 }
 
@@ -57,6 +67,7 @@ export class DataService {
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
+    private readonly mailSync: Pick<MailSyncService, 'settle' | 'forget'>,
   ) {}
 
   /** Writes every table to a JSON file and opens the share sheet. On web the file is downloaded instead. */
@@ -71,17 +82,30 @@ export class DataService {
   }
 
   /**
-   * Deletes every wallet, entry, merchant memory, bank SMS and setting, then writes each setting's
-   * default so open screens (theme, haptics, the root layout's onboarding guard) re-read at once.
-   * The app lands on onboarding because `onboardedAt` is null again.
+   * Deletes every wallet, entry, merchant memory, payment signal and setting, then writes each
+   * setting's default so open screens (theme, haptics, the root layout's onboarding guard) re-read at
+   * once. The app lands on onboarding because `onboardedAt` is null again.
+   *
+   * Device stores outside the database go too (architecture review bug 5): connected mailboxes and
+   * their access, fetch state and queued email signals, and notification samples. Unreadable-email
+   * counts are a setting. Revoking runs first: if it fails, nothing is deleted.
    */
   async reset(): Promise<void> {
+    // A fetch already running ends first, so it never writes after the reset.
+    await this.mailSync.settle();
+    await this.repos.mail.disconnectAll();
+    await this.repos.paymentNotifications.clearSamples();
+    // A fetch started while the mailboxes were being revoked ends here, before the defaults are written.
+    await this.mailSync.forget();
     await this.repos.maintenance.resetAll();
+    // Ticket 09: the SQLite reset already deletes `tracked_accounts`; this clears any other store.
+    await this.repos.trackedAccounts.clear();
     for (const key of RESET_ORDER) {
       await this.deps.settings.set(key, DEFAULT_SETTINGS[key] as Settings[typeof key]);
     }
     this.deps.events.emit({ type: 'wallets-changed' });
     this.deps.events.emit({ type: 'entries-changed', walletIds: [] });
     this.deps.events.emit({ type: 'review-changed' });
+    this.deps.events.emit({ type: 'accounts-changed' });
   }
 }

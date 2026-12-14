@@ -20,6 +20,7 @@ import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '../on
 import { BellIcon, CardIcon, DownloadIcon, LayersIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';
+import { UnreadableEmailsSection } from './unreadable-emails';
 
 export function PaymentDetection() {
   const { colors, spacing } = useTheme();
@@ -100,6 +101,11 @@ export function PaymentDetection() {
               />
             </Section>
 
+            {/* SPEC.md section 8 lists tracked accounts before unreadable bank emails. */}
+            <TrackedAccountsSection />
+
+            <UnreadableEmailsSection />
+
             <Section title="UPI apps">
               {apps.length === 0 ? (
                 <AppText variant="body" style={[styles.empty, { color: muted }]} testID="detection-apps-empty">
@@ -109,8 +115,6 @@ export function PaymentDetection() {
                 apps.map((app, i) => <AppRow key={app.id} app={app} last={i === apps.length - 1} onOpen={() => void check.open(app.id)} />)
               )}
             </Section>
-
-            <TrackedAccountsSection />
 
             {state.data.notifications.pill !== null ? <SamplesSection /> : null}
           </>
@@ -200,8 +204,10 @@ function TrackedAccountsSection() {
             <Row
               icon={CardIcon}
               label="Pick the accounts to track"
-              status={{ text: 'Until you pick, debits from every account count', color: muted }}
+              status={{ text: PICK_HINT, color: muted }}
               onPress={() => router.push('/settings/tracked-accounts')}
+              // A pressable row reads only its label by default; include the second line.
+              accessibilityLabel={`Pick the accounts to track. ${PICK_HINT}`}
               divider={state.data.accounts.length > 0}
               testID="tracked-accounts-pick-row"
             />
@@ -233,6 +239,8 @@ function TrackedAccountsSection() {
     </Section>
   );
 }
+
+const PICK_HINT = 'Until you pick, debits from every account count';
 
 const ACCOUNT_ACTIONS = [
   { state: 'tracked', label: 'Track', id: 'track' },

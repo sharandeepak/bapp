@@ -237,9 +237,9 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
-Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank.
+Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting).
 
 Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
@@ -437,7 +437,7 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 **New account found.** A debit from an account not seen before is held. bapp posts "New account found: HDFC XX5678. Track its debits?" with Track and Ignore, and the question stays in Settings until answered. Track places the held debits as stale debits. Ignore drops them.
 
-**Privacy.** Email text is never stored, logged or sent anywhere, crash reports included. Only the parsed fields are kept. "Share sample" on an unreadable alert sends one sample with digits masked, only when you tap it.
+**Privacy.** Email text is never stored, logged or sent anywhere, crash reports included. Only the parsed fields are kept. The one exception is the newest unreadable alert per bank, kept as its sender address, subject and body with every digit masked as `#`, so "Share sample" can send it when you tap it and only then. A bank parser that throws counts as unreadable, and its error is dropped, because a parser's message can quote the email. App code has no console calls (Android keeps console output in the system log); lint enforces it, and `src/services/email-privacy.test.ts` fails if email text reaches a repository call, a console call or a thrown error.
 
 ### Payments made outside bapp
 
@@ -645,8 +645,8 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
 | Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
 | Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
-| Data | Export | All tables as JSON, opens the share sheet |
-| Data | Reset app | Two-step confirm. Deletes the database and returns to onboarding. |
+| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. |
+| Data | Reset app | Two-step confirm. Revokes and forgets every connected mailbox, forgets fetch state and queued email signals, clears notification samples, deletes the database (unreadable-email counts and tracked accounts included) and returns to onboarding. If revoking a mailbox fails, nothing is deleted. |
 | About | Version, "This app holds no money" | |
 
 ### Payment detection screen
@@ -657,7 +657,7 @@ Every screen handles loading, empty and error (database error: message plus retr
   - Bank email: one row per connected mailbox with "Last fetched 4 min ago", or "Gmail disconnected" with Reconnect, and Remove. "Add Gmail account" while fewer than two are connected. When fetching is paused: "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down".
   - Tracked accounts: each account with Track or Ignore, and any unanswered "Track its debits?" question.
   - Faster email detection: On or Off, with the steps to turn on Gmail notifications for Updates.
-  - Unreadable bank emails: "3 bank emails couldn't be read" with Share sample, when the count is above zero.
+  - Unreadable bank emails: "3 bank emails couldn't be read" with Share sample, when the count is above zero. Share sample writes `bapp-bank-email-sample-<date>.txt` (per bank: name, count and the masked sample) and opens the share sheet; web downloads it. The count stays until Reset app.
   - Wallet card: On, or Off with a tap that opens "Display over other apps".
   - Off Android each source says "Android app only".
 - UPI apps: one row per saved app. Working with "Seen a payment 2 h ago", "Notifications on. No payment seen yet" with Open, "Not checked" or "Notifications off" with Open settings. Open settings asks "Are <app> notifications on now?" on return, as in onboarding step 6.
@@ -883,6 +883,8 @@ src/
 - Gmail consent revoked: that mailbox stops; the other mailbox and SMS keep working.
 - Daily fuse reached: no fetch until midnight. SMS and notifications still work.
 - A bank changes its email format: those alerts count as unreadable and the Payment detection screen shows the count.
+- The same unreadable alert read again (the overlap window, or a restart that lost fetch state): counted once, by its mailbox and message id.
+- Reset app while a fetch is running: the fetch ends first, then the reset clears what it found.
 
 ## 13. Build order
 

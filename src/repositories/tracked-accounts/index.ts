@@ -14,4 +14,6 @@ export interface TrackedAccountsRepository {
   noteSeen(accounts: AccountKey[], now: string): Promise<void>;
   /** Sets each account's state. One not saved before is saved, first seen `now`. One transaction. */
   setStates(changes: AccountStateChange[], now: string): Promise<void>;
+  /** SPEC.md section 8, Reset app: deletes every account. One write. */
+  clear(): Promise<void>;
 }

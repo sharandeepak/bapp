@@ -7,7 +7,7 @@ import type { InboxSms } from '@/types/payments';
 import { movableClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
-import { accountVerdict } from './tracked-accounts';
+import { accountVerdict, trackedAccountsSection, type TrackedAccountsSectionView } from './tracked-accounts';
 
 const SEEN = '2026-12-01T04:30:00.000Z';
 const account = (bankId: string, last4: string, state: TrackedAccountState): TrackedAccount => ({ bankId, last4, state, firstSeenAt: SEEN });
@@ -40,6 +40,49 @@ describe('accountVerdict', () => {
     { case: 'before the pick, no account with two tracked counts', bankId: 'hdfc', last4: null, accounts: [MINE, SECOND], picked: false, expected: 'count' },
   ])('$case', ({ bankId, last4, accounts, picked, expected }) => {
     expect(accountVerdict({ bankId, accountLast4: last4 }, accounts, picked)).toBe(expected);
+  });
+});
+
+// SPEC.md section 8, Payment detection screen: tracked accounts, each with Track or Ignore. Section 5:
+// until you first pick, every account counts, so the section asks for the pick instead.
+describe('trackedAccountsSection', () => {
+  const row = (state: TrackedAccountState) => ({ ...account('hdfc', '1234', state), label: 'HDFC Bank XX1234' });
+
+  it.each<{ case: string; picked: boolean; states: TrackedAccountState[]; expected: TrackedAccountsSectionView }>([
+    { case: 'not picked, no account: asks, not empty', picked: false, states: [], expected: { askPick: true, empty: false, accounts: [] } },
+    {
+      case: 'not picked, an account: asks, the row counts with no actions',
+      picked: false,
+      states: ['undecided'],
+      expected: { askPick: true, empty: false, accounts: [{ ...row('undecided'), line: 'Counts until you pick', actions: [] }] },
+    },
+    {
+      case: 'not picked, an ignored account still counts',
+      picked: false,
+      states: ['ignored'],
+      expected: { askPick: true, empty: false, accounts: [{ ...row('ignored'), line: 'Counts until you pick', actions: [] }] },
+    },
+    { case: 'picked, no account: empty', picked: true, states: [], expected: { askPick: false, empty: true, accounts: [] } },
+    {
+      case: 'picked, tracked: offers Ignore',
+      picked: true,
+      states: ['tracked'],
+      expected: { askPick: false, empty: false, accounts: [{ ...row('tracked'), line: 'Tracked: its debits count', actions: ['ignored'] }] },
+    },
+    {
+      case: 'picked, ignored: offers Track',
+      picked: true,
+      states: ['ignored'],
+      expected: { askPick: false, empty: false, accounts: [{ ...row('ignored'), line: 'Ignored: its debits are dropped', actions: ['tracked'] }] },
+    },
+    {
+      case: 'picked, undecided: offers Track and Ignore',
+      picked: true,
+      states: ['undecided'],
+      expected: { askPick: false, empty: false, accounts: [{ ...row('undecided'), line: 'Not answered: its debits wait', actions: ['tracked', 'ignored'] }] },
+    },
+  ])('$case', ({ picked, states, expected }) => {
+    expect(trackedAccountsSection({ picked, accounts: states.map(row) })).toEqual(expected);
   });
 });
 
@@ -117,6 +160,17 @@ describe('TrackedAccountsService: the first pick on an existing install', () => 
     expect(after.added.map((e) => e.smsId)).toEqual(['s3']);
     expect(await statuses(repos, ['s1', 's2', 's3', 's4', 's5'])).toEqual(['s1 assigned', 's2 assigned', 's3 assigned', 's4 ignored', 's5 held']);
     expect(labels(await services.trackedAccounts.undecided())).toEqual(['HDFC Bank XX4444 undecided']);
+  });
+
+  // SPEC.md section 8, Reset app: tracked accounts are deleted, so the next pick lists this month again.
+  it('after Reset app, the pick reads this month of SMS again', async () => {
+    const { repos, services } = await existingInstall([hdfcSms('s1', -MIN, '1234', '600000000001')]);
+    expect(labels(await services.trackedAccounts.pickList())).toEqual(['HDFC Bank XX1234 undecided']);
+    await services.data.reset();
+    // Onboarding again turns "Read bank SMS" back on.
+    await repos.settings.set('smsEnabled', true, at(0));
+    expect(await services.trackedAccounts.pickNeeded()).toBe(true);
+    expect(labels(await services.trackedAccounts.pickList())).toEqual(['HDFC Bank XX1234 undecided']);
   });
 
   it('the pick leaves an account found after the list was shown undecided', async () => {

@@ -158,6 +158,28 @@ export class SignalSimulatorService {
     return message;
   }
 
+  /**
+   * Drops an HDFC alert, sent now, whose amount the parser cannot find into the first connected fake
+   * mailbox: Refresh counts it as unreadable, for the Payment detection row and Share sample.
+   */
+  async simulateUnreadableBankEmail(): Promise<MailMessage> {
+    const { mail } = this.repos;
+    const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
+    if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
+    const id = `sim-${this.deps.ids.next()}`;
+    const now = this.deps.clock.now();
+    const message: MailMessage = {
+      id,
+      from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>',
+      subject: '❗  You have done a UPI txn. Check details!',
+      body: `Dear Customer,\n\nYour account 4321 has been debited for a UPI txn on ${istDate(now)}. Reference ${sampleRef(id)}.\n\nIf you did not authorize this transaction, please report it immediately by calling 18002586161.\n\nWarm Regards,\nHDFC Bank`,
+      receivedAt: now,
+      sentAt: now,
+    };
+    mail.deliver(mailbox.id, message);
+    return message;
+  }
+
   /** The bank SMS for the payment a saved signal describes, received now, then a scan. */
   async simulateSmsFor(signalId: string): Promise<ScanResult> {
     const signal = await this.repos.paymentSignals.get(signalId);

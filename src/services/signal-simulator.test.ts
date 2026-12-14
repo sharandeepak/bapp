@@ -161,4 +161,20 @@ describe('SignalSimulatorService: bank email', () => {
     const { services } = await emailSetup(entries, mailboxes);
     await expect(services.simulator.simulateBankEmail(entryId)).rejects.toBeInstanceOf(error);
   });
+
+  // Stories 58 and 59 on web: "Simulate unreadable bank email" drops an HDFC alert whose amount
+  // cannot be read, so the count and Share sample can be seen.
+  it('unreadable email: Refresh counts it as unreadable and nothing reaches To review', async () => {
+    const { repos, services } = await emailSetup([]);
+    await services.simulator.simulateUnreadableBankEmail();
+    await expect(services.paymentDetection.unreadableEmails()).resolves.toBeNull();
+    await services.mailSync.refresh();
+    await expect(services.paymentDetection.unreadableEmails()).resolves.toEqual({ count: 1, line: "1 bank email couldn't be read" });
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toEqual([]);
+  });
+
+  it('unreadable email refuses with no connected mailbox', async () => {
+    const { services } = await emailSetup([], []);
+    await expect(services.simulator.simulateUnreadableBankEmail()).rejects.toBeInstanceOf(EmailSimulatorUnavailableError);
+  });
 });

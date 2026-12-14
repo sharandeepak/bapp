@@ -18,6 +18,10 @@ export class MemoryTrackedAccountsRepository implements TrackedAccountsRepositor
     }
   }
 
+  async clear(): Promise<void> {
+    this.rows.clear();
+  }
+
   async setStates(changes: AccountStateChange[], now: string): Promise<void> {
     for (const { bankId, last4, state } of changes) {
       const saved = this.rows.get(keyOf({ bankId, last4 }));

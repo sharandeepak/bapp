@@ -45,6 +45,8 @@ export type Settings = {
    * "3 bank emails couldn't be read" and Share sample. Device only.
    */
   unreadableEmails: UnreadableEmails;
+  /** SPEC.md section 5, tracked accounts: you picked the accounts to track. Until then every account counts. */
+  trackedAccountsPicked: boolean;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

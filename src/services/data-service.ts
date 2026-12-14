@@ -98,11 +98,14 @@ export class DataService {
     // A fetch started while the mailboxes were being revoked ends here, before the defaults are written.
     await this.mailSync.forget();
     await this.repos.maintenance.resetAll();
+    // Ticket 09: the SQLite reset already deletes `tracked_accounts`; this clears any other store.
+    await this.repos.trackedAccounts.clear();
     for (const key of RESET_ORDER) {
       await this.deps.settings.set(key, DEFAULT_SETTINGS[key] as Settings[typeof key]);
     }
     this.deps.events.emit({ type: 'wallets-changed' });
     this.deps.events.emit({ type: 'entries-changed', walletIds: [] });
     this.deps.events.emit({ type: 'review-changed' });
+    this.deps.events.emit({ type: 'accounts-changed' });
   }
 }

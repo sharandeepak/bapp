@@ -10,6 +10,8 @@ import { sequentialIds } from './ids';
 import { createServices } from './index';
 
 const CONNECTED = '2026-12-01T00:00:00.000Z';
+/** Ticket 09: a mailbox's first sync searches from the start of the budget month (1 December, India time). */
+const MONTH_START = '2026-11-30T18:30:00.000Z';
 const T0 = Date.parse('2026-12-14T05:00:00.000Z'); // 10:30 in India
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -220,7 +222,7 @@ describe('MailSyncService: fetch state', () => {
     s.clock.set(at(40 * MIN));
     await s.build().mailSync.refresh();
     expect(s.calls.map((c) => `${c.kind} ${c.at}`)).toEqual([`search ${at(0)}`, `read ${at(0)}`, `search ${at(40 * MIN)}`]);
-    expect(s.mail.calls.filter((c) => c.kind === 'search').map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([CONNECTED, at(-10 * MIN)]);
+    expect(s.mail.calls.filter((c) => c.kind === 'search').map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([MONTH_START, at(-10 * MIN)]);
   });
 
   it('clock moved back an hour: the search starts 10 minutes before now, not before the last fetch ahead of it', async () => {

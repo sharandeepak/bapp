@@ -59,7 +59,8 @@ async function setup(s: Setup = {}) {
   for (const b of s.saved ?? []) await repos.paymentSignals.insert(b, now);
   for (const m of s.inbox ?? []) smsInbox.simulate(m);
   const events: AppEvent[] = [];
-  services.events.subscribe((e) => events.push(e));
+  // A sample SMS names an account, so a scan also emits `accounts-changed`; tracked-accounts.test.ts covers it.
+  services.events.subscribe((e) => e.type !== 'accounts-changed' && events.push(e));
   return { now, repos, services, events, smsInbox };
 }
 

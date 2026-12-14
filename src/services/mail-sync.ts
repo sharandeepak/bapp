@@ -4,8 +4,11 @@
 //
 // Each fetch asks the fetch policy first (fetch-policy.ts). Foreground triggers: app open, Refresh
 // and a pending payment's follow-ups. The schedule (ticket 15) and Gmail notifications (ticket 17)
-// come later. Fetch state is kept in the `mailFetch` setting, on the device.
+// come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
+// the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month.
+import { periodKeyOf, periodStart } from '@/lib/period';
 import { MailRateLimitError } from '@/repositories/mail';
+import type { AccountKey } from '@/types/accounts';
 import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
@@ -91,7 +94,7 @@ export class MailSyncService {
   private readonly dueListeners = new Set<() => void>();
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending'>,
@@ -268,9 +271,14 @@ class MailboxFetch {
   private readonly unreadable: UnreadableFound[] = [];
   private readonly read: Map<string, string>;
   private readonly receivedAfter: string;
+  /** Spec, first sync: the mailbox has never been fetched in full. Its search starts at the budget month. */
+  private readonly firstSync: boolean;
+  private readonly monthStart: string;
+  /** Accounts the first sync found, for "Pick the accounts to track". */
+  private readonly accounts: AccountKey[] = [];
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
     private readonly deps: ServiceDeps,
     private readonly mailbox: Mailbox,
     private state: MailFetchState,
@@ -283,40 +291,61 @@ class MailboxFetch {
     // the window never starts after the emails it should find.
     const last = this.previous.lastSuccessAt && this.previous.lastSuccessAt < askedAt ? this.previous.lastSuccessAt : askedAt;
     const from = this.previous.lastSuccessAt ? shift(last, -FETCH_LIMITS.searchOverlapMs) : mailbox.connectedAt;
-    this.receivedAfter = from > mailbox.connectedAt ? from : mailbox.connectedAt;
+    this.firstSync = !this.previous.lastSuccessAt;
+    this.monthStart = periodStart(periodKeyOf(askedAt));
+    const after = from > mailbox.connectedAt ? from : mailbox.connectedAt;
+    this.receivedAfter = this.firstSync && this.monthStart < after ? this.monthStart : after;
     this.read = new Map(Object.entries(this.previous.read).filter(([, receivedAt]) => receivedAt >= this.receivedAfter));
   }
 
   async run(queue: EmailSignalQueue): Promise<void> {
     let done = false;
     let backoff: MailboxFetchState['backoff'] = this.previous.backoff;
+    let failure: { error: unknown } | null = null;
     try {
       done = await this.fetch();
       if (done) backoff = null;
     } catch (error) {
-      if (!(error instanceof MailRateLimitError)) throw error;
-      backoff = nextBackoff(this.previous.backoff, this.deps.clock.now());
-      this.result.skipped[this.mailbox.id] = 'backoff';
-    } finally {
-      // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
-      // moved the cursor past the start, and would never read these.
-      queue.push(this.signals, this.deps.clock.now());
-      this.result.queued += this.signals.length;
-      const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
-      const mailboxState: MailboxFetchState = {
-        ...current,
-        lastSuccessAt: done ? this.askedAt : this.previous.lastSuccessAt,
-        read: Object.fromEntries(this.read),
-        backoff,
-      };
-      // Units first: the daily fuse depends on them, whatever fails next.
-      await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
-      // Counted with the ids read, so an alert read in a fetch that stopped partway is still counted once.
-      if (this.unreadable.length > 0) {
-        const { settings } = this.deps;
-        await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), this.unreadable));
+      if (error instanceof MailRateLimitError) {
+        backoff = nextBackoff(this.previous.backoff, this.deps.clock.now());
+        this.result.skipped[this.mailbox.id] = 'backoff';
+      } else {
+        failure = { error };
       }
     }
+    // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
+    // moved the cursor past the start, and would never read these.
+    queue.push(this.signals, this.deps.clock.now());
+    this.result.queued += this.signals.length;
+    const accountsFailure = await this.saveAccounts();
+    const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
+    // Ids read are saved only with the accounts they listed: when those failed to save, the next
+    // fetch is still a first sync and reads them again.
+    const mailboxState: MailboxFetchState = accountsFailure
+      ? { ...current, lastSuccessAt: this.previous.lastSuccessAt, read: this.previous.read, backoff }
+      : { ...current, lastSuccessAt: done ? this.askedAt : this.previous.lastSuccessAt, read: Object.fromEntries(this.read), backoff };
+    // Units first: the daily fuse depends on them, whatever fails next.
+    await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
+    // Counted with the ids read, so an alert read in a fetch that stopped partway is still counted once.
+    if (this.unreadable.length > 0) {
+      const { settings } = this.deps;
+      await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), this.unreadable));
+    }
+    // The fetch's own error first: it is why the accounts and ids are partial.
+    if (failure) throw failure.error;
+    if (accountsFailure) throw accountsFailure.error;
+  }
+
+  /** Saves the accounts a first sync found. Returns the error, so the fetch state is saved before it is thrown. */
+  private async saveAccounts(): Promise<{ error: unknown } | null> {
+    if (this.accounts.length === 0) return null;
+    try {
+      await this.repos.trackedAccounts.noteSeen(this.accounts, this.deps.clock.now());
+    } catch (error) {
+      return { error };
+    }
+    this.deps.events.emit({ type: 'accounts-changed' });
+    return null;
   }
 
   /** True when the search and every read it needed ran; false when the call gate stopped it. */
@@ -348,6 +377,7 @@ class MailboxFetch {
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
+      if (this.firstSync && debit.accountLast4 !== null && receivedAt >= this.monthStart) this.accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
       // Spec, first sync: only debits after the connection become signals.
       if (receivedAt < this.mailbox.connectedAt) continue;
       this.signals.push({

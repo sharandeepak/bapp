@@ -215,6 +215,44 @@ describe('bank email migration on existing data', () => {
   });
 });
 
+// .scratch/bank-email/spec.md, data: the tracked accounts migration adds `tracked_accounts` and the
+// signal status `held` (a debit from an account you have not answered for). Old rows keep every value.
+describe('tracked accounts migration on existing data', () => {
+  const OLD_SIGNAL = { id: 'e-mb1-m1', received_at: NOW, sender: 'HDFC Bank', amount: 100, payee_upi_id: null, payee_name: 'Sharma Tea', upi_ref: '634812345678', status: 'unassigned', entry_id: null, source: 'email', app: null, paired_id: null, bank_id: 'hdfc', account_last4: '4321', mailbox_id: 'mb1', message_id: 'm1', created_at: NOW, updated_at: NOW, deleted_at: null };
+  const OLD_ENTRY = { id: 'e1', wallet_id: 'food', kind: 'debit', status: 'confirmed', amount: 100, period_key: '2026-12', occurred_at: NOW, source: 'email', verification: 'email', upi_ref: null, sms_id: 's2' };
+
+  function oldPhone() {
+    const { sqlite, db } = migratedUpTo('0008');
+    sqlite.exec(`insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');`);
+    const insert = (table: string, row: Record<string, unknown>) =>
+      sqlite.prepare(`insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row);
+    insert('entries', { ...OLD_ENTRY, created_at: NOW, updated_at: NOW });
+    insert('payment_signals', OLD_SIGNAL);
+    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    return { sqlite, insert };
+  }
+
+  it('keeps old signal and entry rows, and starts with no tracked accounts', () => {
+    const { sqlite } = oldPhone();
+    expect(sqlite.prepare('select * from payment_signals').all()).toEqual([OLD_SIGNAL]);
+    expect(sqlite.prepare(`select ${Object.keys(OLD_ENTRY).join(', ')} from entries`).all()).toEqual([OLD_ENTRY]);
+    expect(sqlite.prepare('select * from tracked_accounts').all()).toEqual([]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it.each<{ case: string; table: 'payment_signals' | 'tracked_accounts'; row: Record<string, unknown>; throws: boolean }>([
+    { case: 'a held signal', table: 'payment_signals', row: { ...OLD_SIGNAL, id: 'e-mb1-m2', status: 'held' }, throws: false },
+    { case: 'an unknown signal status still fails', table: 'payment_signals', row: { ...OLD_SIGNAL, id: 'e-mb1-m2', status: 'waiting' }, throws: true },
+    { case: 'a tracked account', table: 'tracked_accounts', row: { bank_id: 'hdfc', account_last4: '4321', state: 'tracked', first_seen_at: NOW, created_at: NOW, updated_at: NOW }, throws: false },
+    { case: 'an unknown account state fails', table: 'tracked_accounts', row: { bank_id: 'hdfc', account_last4: '4321', state: 'maybe', first_seen_at: NOW, created_at: NOW, updated_at: NOW }, throws: true },
+  ])('$case', ({ table, row, throws }) => {
+    const { insert } = oldPhone();
+    const run = () => insert(table, row);
+    if (throws) expect(run).toThrow(/CHECK/);
+    else expect(run).not.toThrow();
+  });
+});
+
 // Architecture review, Database: lookups by UPI reference (same signal read twice) use an index,
 // not a scan of a table that grows with every signal.
 describe('payment_signals indexes', () => {

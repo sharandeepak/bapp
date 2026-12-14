@@ -120,7 +120,7 @@ describe('DataService.reset', () => {
     expect(changedKeys).toHaveLength(Object.keys(DEFAULT_SETTINGS).length);
     expect(changedKeys.at(-1)).toBe('onboardedAt');
     await expect(services.settings.isOnboarded()).resolves.toBe(false);
-    expect(events).toEqual(['wallets-changed', 'entries-changed', 'review-changed']);
+    expect(events).toEqual(['wallets-changed', 'entries-changed', 'review-changed', 'accounts-changed']);
   });
 
   it('a failed delete throws and leaves the settings untouched', async () => {
@@ -156,7 +156,7 @@ describe('DataService.reset: device stores', () => {
     return { clock, mail, paymentNotifications, repos, services };
   }
 
-  it('clears notification samples, connected mailboxes, fetch state and unreadable counts', async () => {
+  it('clears notification samples, connected mailboxes, fetch state, unreadable counts and tracked accounts', async () => {
     const { mail, paymentNotifications, repos, services } = setup();
     await services.settings.set('onboardedAt', MAILBOX.connectedAt);
     paymentNotifications.simulate(null, { app: 'gpay', postedAt: T, title: '₹### paid to Swiggy', body: 'Ref ####', parsed: true });
@@ -165,6 +165,9 @@ describe('DataService.reset: device stores', () => {
     // Fetched, so the debit waits in the queue for a scan, and the unreadable alert is counted.
     await services.mailSync.fetch('refresh');
     expect((await services.settings.get('unreadableEmails')).hdfc.count).toBe(1);
+    // The first sync noted the alert's account; you then picked it.
+    await services.trackedAccounts.pick([{ bankId: 'hdfc', last4: '4321' }]);
+    expect((await services.trackedAccounts.view()).accounts.map((a) => a.state)).toEqual(['tracked']);
 
     await services.data.reset();
 
@@ -173,6 +176,9 @@ describe('DataService.reset: device stores', () => {
     await expect(services.settings.get('unreadableEmails')).resolves.toEqual({});
     await expect(services.paymentDetection.unreadableEmails()).resolves.toBeNull();
     await expect(services.settings.get('mailFetch')).resolves.toEqual(EMPTY_FETCH_STATE);
+    // Ticket 09: tracked accounts and the pick are gone, so the next install asks again.
+    await expect(repos.trackedAccounts.list()).resolves.toEqual([]);
+    await expect(services.trackedAccounts.view()).resolves.toEqual({ picked: false, accounts: [] });
     // The queued debit from before the reset never reaches a scan.
     await services.sms.scanAndMatch();
     await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.toBeNull();

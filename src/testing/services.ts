@@ -14,6 +14,7 @@ import { MemoryQrImageRepository } from '@/repositories/qr-image/memory';
 import { MemorySettingsRepository } from '@/repositories/settings/memory';
 import { MemorySharerRepository } from '@/repositories/sharer/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryTrackedAccountsRepository } from '@/repositories/tracked-accounts/memory';
 import { MemoryUpiAppsRepository } from '@/repositories/upi-apps/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { MemoryWalletsRepository } from '@/repositories/wallets/memory';
@@ -43,6 +44,7 @@ export function memoryRepositories() {
     files: new MemoryFilesRepository(),
     haptics: new MemoryHapticsRepository(),
     mail: new MemoryMailRepository(),
+    trackedAccounts: new MemoryTrackedAccountsRepository(),
   };
 }
 

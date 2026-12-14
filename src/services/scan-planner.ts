@@ -1,6 +1,7 @@
 // SPEC.md section 5: what one scan does with the payment signals it read. Pure.
 // Architecture review "One Signal pipeline module": every matching rule runs here, once for all sources.
 import type { AttachPatch, PaymentSignalPatch } from '@/repositories/payment-signals';
+import type { AccountKey, AccountVerdict, TrackedAccount } from '@/types/accounts';
 import type { Entry, EntryStatus, Wallet } from '@/types/ledger';
 import type { PaymentSignal, CardChoice, MerchantMemory } from '@/types/payments';
 import type { MerchantNameMemory, ReadSignal } from '@/types/signals';
@@ -10,6 +11,7 @@ import { payeeNameKey } from './notification-parse';
 import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
+import { accountVerdict } from './tracked-accounts';
 
 /** Everything one scan decides from. The scan service loads it; nothing here reads a repository. */
 export type ScanInput = {
@@ -32,15 +34,19 @@ export type ScanInput = {
   wallets: Wallet[];
   memory: MerchantMemory[];
   names: MerchantNameMemory[];
+  /** Every bank account seen in a signal, and whether its debits count. */
+  accounts: TrackedAccount[];
+  /** You picked the accounts to track. Until then every account counts. */
+  picked: boolean;
 };
 
 /** One write the scan service applies, in order. Its outcome steers the next decision. */
 export type ScanWrite =
-  /** Save a signal that touches no entry: `unassigned` for To review, or `ignored`. */
+  /** Save a signal that touches no entry: `unassigned` for To review, `ignored`, or `held`. */
   | { kind: 'save'; signal: PaymentSignal }
   /** Save `signal` as `matched` and patch its entry, only while the entry still has `expected` status. */
   | { kind: 'match'; signal: PaymentSignal; patch: AttachPatch; expected: EntryStatus }
-  /** Duplicate rule: save `signal` paired with its partner, and raise their entry while it is still `expected`. */
+  /** Duplicate rule: save `signal` paired with its partner (patched with `partnerPatch`), and raise their entry while it is still `expected`. */
   | { kind: 'pair'; signal: PaymentSignal; partnerPatch: PaymentSignalPatch; entry: { id: string; patch: AttachPatch; expected: EntryStatus } | null }
   /** Add a saved signal to `wallet`, an active wallet from the input, as a confirmed debit. With `learn`, remember the payee for that wallet. */
   | { kind: 'assign'; signal: PaymentSignal; wallet: Wallet; learn: boolean }
@@ -49,7 +55,9 @@ export type ScanWrite =
   /** A pending payment with no signal after 30 minutes, confirmed while it is still pending. */
   | { kind: 'auto-confirm'; entryId: string; patch: { status: 'confirmed'; verification: 'auto'; resolvedAt: string } }
   /** Card choices used up, or matched nothing for a day: remove them from the phone. */
-  | { kind: 'drop-choices'; ids: string[] };
+  | { kind: 'drop-choices'; ids: string[] }
+  /** A signal named an account not seen before: save it as undecided, before the signal. */
+  | { kind: 'note-account'; account: AccountKey };
 
 export type WriteOutcome =
   | { kind: 'saved' }
@@ -79,6 +87,10 @@ export type ScanSummary = {
   skipped: PaymentSignal[];
   /** Entries a second signal for the same payment joined, with their new verification. */
   attached: Entry[];
+  /** Signals from an undecided account, saved as `held` until you answer "Track its debits?". */
+  held: PaymentSignal[];
+  /** Signals from an ignored account, saved as `ignored`. */
+  dropped: PaymentSignal[];
 };
 
 /** A time range, both ends inclusive. */
@@ -129,7 +141,9 @@ export function freshSignals(signals: ReadSignal[], seen: Pick<PaymentSignal, 'i
  * answers with its outcome, because a write can find the world changed (a payment cancelled while
  * the scan read, a reference already used) and the next decision depends on that.
  *
- * Per signal: a repeat (same id, or same source and reference) is skipped; the same payment as a
+ * First, tracked accounts: a signal from an ignored account is saved `ignored` and one from an
+ * undecided account `held`, linked to a saved signal from another source for the same payment.
+ * Then per counting signal: a repeat (same id, or same source and reference) is skipped; the same payment as a
  * saved signal from another source pairs with it (duplicate rule); else it confirms a pending
  * payment, raises a confirmed bapp payment, or joins an expense added by hand; else it is an
  * outside payment: a card choice, then merchant memory or brand, then To review. Then card choices
@@ -175,7 +189,7 @@ const toKey = (s: Pick<PaymentSignal, 'id' | 'source' | 'amount' | 'upiRef' | 'p
 
 /** One scan's state. Kept current as writes land, so a later signal sees what an earlier one did, as the next scan would. */
 class ScanPlan {
-  private readonly summary: ScanSummary = { confirmed: [], upgraded: [], unassigned: [], autoConfirmed: [], duplicates: 0, added: [], skipped: [], attached: [] };
+  private readonly summary: ScanSummary = { confirmed: [], upgraded: [], unassigned: [], autoConfirmed: [], duplicates: 0, added: [], skipped: [], attached: [], held: [], dropped: [] };
   /** Pending payments, oldest first. */
   private pending: Entry[];
   /** Confirmed debits a signal may raise or join, oldest first. */
@@ -189,6 +203,8 @@ class ScanPlan {
   private readonly used = new Set<string>();
   private readonly memory: Map<string, MerchantMemory>;
   private readonly names: Map<string, MerchantNameMemory>;
+  /** Every account the scan knows, with accounts this scan noted as undecided. */
+  private readonly accounts: TrackedAccount[];
 
   constructor(
     private readonly input: ScanInput,
@@ -203,12 +219,25 @@ class ScanPlan {
     this.free = [...input.choices];
     this.memory = new Map(input.memory.map((m) => [m.upiId.toLowerCase(), m]));
     this.names = new Map(input.names.map((m) => [m.nameKey, m]));
+    this.accounts = [...input.accounts];
   }
 
   *run(): Steps<ScanSummary> {
     const { now, choices } = this.input;
+    // Tracked accounts run before any other rule: held and dropped signals are saved first, so a
+    // signal from another source for the same payment pairs with them even when it arrived earlier.
+    const counting: { signal: ReadSignal; review: boolean }[] = [];
     for (const signal of this.fresh()) {
-      const saved = yield* this.handle(signal);
+      const verdict = yield* this.verdict(signal);
+      if (verdict === 'count' || verdict === 'review') {
+        counting.push({ signal, review: verdict === 'review' });
+        continue;
+      }
+      const saved = yield* this.setAside(signal, verdict);
+      if (saved) this.handled.set(saved.id, saved);
+    }
+    for (const { signal, review } of counting) {
+      const saved = yield* this.place(signal, review);
       if (saved) this.handled.set(saved.id, saved);
     }
     yield* this.applyToWaiting();
@@ -229,12 +258,49 @@ class ScanPlan {
     return fresh;
   }
 
-  /** One fresh signal. Returns the row as saved, or null when it was a duplicate. */
-  private *handle(signal: ReadSignal): Steps<PaymentSignal | null> {
+  /**
+   * SPEC.md section 5, tracked accounts, before any other rule. An account not seen before is noted
+   * as undecided. A signal with no account and no single tracked account at its bank is `review`:
+   * never placed by memory or brand.
+   */
+  private *verdict(signal: ReadSignal): Steps<AccountVerdict> {
+    const { bankId, accountLast4 } = signal;
+    if (bankId !== null && accountLast4 !== null && !this.accounts.some((a) => a.bankId === bankId && a.last4 === accountLast4)) {
+      yield { kind: 'note-account', account: { bankId, last4: accountLast4 } };
+      this.accounts.push({ bankId, last4: accountLast4, state: 'undecided', firstSeenAt: this.input.now });
+    }
+    return accountVerdict(signal, this.accounts, this.input.picked);
+  }
+
+  /**
+   * A signal from an ignored account is saved `ignored`, one from an undecided account `held`. Its
+   * card choice is used up, so no other payment takes it. A saved signal from another source for
+   * the same payment is linked to it, and leaves To review with it: it is not counted either. A
+   * partner already placed keeps its entry.
+   */
+  private *setAside(signal: ReadSignal, verdict: 'drop' | 'hold'): Steps<PaymentSignal | null> {
+    const status = verdict === 'drop' ? 'ignored' : 'held';
+    const row: PaymentSignal = { ...signal, status, entryId: null, pairedId: null };
+    this.take(row);
+    const partner = this.partnerFor(row);
+    const partnerPatch: PaymentSignalPatch = partner?.status === 'unassigned' ? { status } : {};
+    const saved: PaymentSignal = partner ? { ...row, pairedId: partner.id } : row;
+    const outcome = yield partner ? { kind: 'pair', signal: saved, partnerPatch, entry: null } : { kind: 'save', signal: saved };
+    if (outcome.kind === 'seen') {
+      this.summary.duplicates += 1;
+      return null;
+    }
+    if (partner) this.handled.set(partner.id, { ...partner, ...partnerPatch, pairedId: row.id });
+    (verdict === 'drop' ? this.summary.dropped : this.summary.held).push(saved);
+    return saved;
+  }
+
+  /** One fresh signal that counts. `review`: no memory or brand. Returns the row as saved, or null when it was a duplicate. */
+  private *place(signal: ReadSignal, review: boolean): Steps<PaymentSignal | null> {
     const row: PaymentSignal = { ...signal, status: 'unassigned', entryId: null, pairedId: null };
     const key = toKey(row);
-    const partner = pairFor(key, [...this.handled.values()].map((s) => ({ ...toKey(s), paired: s.pairedId !== null, row: s })));
-    if (partner) return yield* this.pair(row, partner.row);
+    const partner = this.partnerFor(row);
+    if (partner) return yield* this.pair(row, partner);
 
     const verification = signalVerification(signal.source);
     // One signal per source and entry: an entry it already raised or joined is not raised again by the same source.
@@ -242,7 +308,7 @@ class ScanPlan {
     const late = hold ? undefined : this.near.find((e) => upgradableBy(e, verification, signal.upiRef) && fitsPayment(signal, e));
     const manual = hold || late ? undefined : this.near.find((e) => attachesToManual(key, e));
     const entry = hold ?? late ?? manual;
-    if (!entry) return yield* this.placeOutside(row);
+    if (!entry) return yield* this.placeOutside(row, review);
 
     const patch: AttachPatch = hold
       ? { status: 'confirmed', verification, upiRef: signal.upiRef, smsId: signal.id, resolvedAt: this.input.now }
@@ -258,7 +324,7 @@ class ScanPlan {
       // You changed it while the scan read signals. Cancelled or refunded, it is not this signal's
       // payment any more. Marked as paid, the signal may still raise it (SPEC.md section 12).
       this.changed(entry.id, outcome.current);
-      return yield* this.handle(signal);
+      return yield* this.place(signal, review);
     }
     // A bapp payment or an expense you added wins over a card choice for the same signal; the choice is used up.
     this.take(row);
@@ -350,7 +416,7 @@ class ScanPlan {
    * choice, then memory or brand, then To review. Memory and brand are skipped while a bapp payment
    * near the signal is still pending (rule 4): that signal goes to To review, as in SPEC.md section 12.
    */
-  private *placeOutside(row: PaymentSignal): Steps<PaymentSignal | null> {
+  private *placeOutside(row: PaymentSignal, review: boolean): Steps<PaymentSignal | null> {
     const choice = this.take(row);
     if (choice && choice.walletId === null) {
       const ignored: PaymentSignal = { ...row, status: 'ignored' };
@@ -365,7 +431,7 @@ class ScanPlan {
       this.summary.duplicates += 1;
       return null;
     }
-    const entry = yield* this.placeSaved(row, choice, this.unclaimed);
+    const entry = yield* this.placeSaved(row, choice, this.unclaimed, review);
     if (!entry) {
       this.summary.unassigned.push(row);
       return row;
@@ -374,11 +440,14 @@ class ScanPlan {
     return { ...row, status: 'assigned', entryId: entry.id };
   }
 
-  /** A saved signal: the card choice's wallet, else memory or brand (skipped near a pending payment), else it stays in To review (null). */
-  private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[]): Steps<Entry | null> {
+  /**
+   * A saved signal: the card choice's wallet, else memory or brand (skipped near a pending payment,
+   * or with `review`: the account is unclear), else it stays in To review (null).
+   */
+  private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review = false): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
     const learn = wallet !== null && choice?.by === 'user';
-    if (!wallet && !nearPendingPayment(pending, row.receivedAt)) {
+    if (!wallet && !review && !nearPendingPayment(pending, row.receivedAt)) {
       const known = knownWallet({ wallets: this.input.wallets, memory: this.memoryFor(row), payeeName: row.payeeName, payeeUpiId: row.payeeUpiId });
       wallet = known ? this.activeWallet(known.walletId) : null;
     }
@@ -419,6 +488,17 @@ class ScanPlan {
       if (nameKey && entry.merchantName) this.names.set(nameKey, { nameKey, walletId, lastName: entry.merchantName });
     }
     return entry;
+  }
+
+  /**
+   * Duplicate rule: the saved signal from another source for the same payment as `row`. Two signals
+   * naming different accounts are two payments, so they never pair (tracked accounts).
+   */
+  private partnerFor(row: PaymentSignal): PaymentSignal | null {
+    const named = (s: PaymentSignal) => s.bankId !== null && s.accountLast4 !== null;
+    const other = (s: PaymentSignal) => named(row) && named(s) && (s.bankId !== row.bankId || s.accountLast4 !== row.accountLast4);
+    const candidates = [...this.handled.values()].filter((s) => !other(s));
+    return pairFor(toKey(row), candidates.map((s) => ({ ...toKey(s), paired: s.pairedId !== null, row: s })))?.row ?? null;
   }
 
   /** Takes the best free choice for `sms`. */

@@ -57,6 +57,13 @@
       "when": 1797261351163,
       "tag": "0007_bank_email_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797262733840,
+      "tag": "0008_tracked_accounts",
+      "breakpoints": true
     }
   ]
 }

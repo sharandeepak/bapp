@@ -1,13 +1,15 @@
 // Home (SPEC.md section 8, design `home` and `home-pending`): greeting, summary card with the
 // segmented ring and "Scan & pay", the pending banner, wallet tiles in the saved style with a
 // "New wallet" tile, and the Recent card with "View all". Refresh checks bank email (SPEC.md section 5).
+// Until you pick tracked accounts, a note asks once (SPEC.md section 5, tracked accounts).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
-import { IconButton, TextLink } from '@/components/button';
+import { IconButton, SecondaryPill, TextLink } from '@/components/button';
 import { EntryRow } from '@/components/entry-row';
 import { GearIcon, PlusIcon, RefreshIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
@@ -20,10 +22,12 @@ import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
 import { useRefresh } from '@/hooks/use-refresh';
+import { usePickPrompt } from '@/hooks/use-tracked-accounts';
 import { RiseIn } from '@/screens/activity/entry-list';
-import { navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
+import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 import type { TileStyle } from '@/types/settings';
 
+import { useCrossfadeIn, WarningNote } from '../onboarding/parts';
 import { PendingSlot } from './pending-slot';
 
 export function Home() {
@@ -109,11 +113,22 @@ function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing:
 type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void; onPaid: (id: string) => void; busy: boolean };
 
 function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyProps) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, reduceMotion } = useTheme();
   const haptics = useHaptics();
+  const askPick = usePickPrompt();
+  const fadeIn = useCrossfadeIn();
+  const fadeOut = FadeOut.duration(reduceMotion ? motion.duration.reducedFade : motion.duration.standard);
 
   return (
     <>
+      {/* The prompt's query can land after the summary card, so it fades in rather than popping. */}
+      {askPick ? (
+        <Animated.View entering={fadeIn} exiting={fadeOut}>
+          <WarningNote icon="info" text="Pick the accounts to track. Until you do, debits from every account in your SMS and email count." testID="pick-accounts-prompt">
+            <SecondaryPill label="Pick accounts" onPress={() => router.push('/settings/tracked-accounts')} testID="pick-accounts-open" />
+          </WarningNote>
+        </Animated.View>
+      ) : null}
       <View>
         <SummaryCard
           monthLabel={view.monthLabel}

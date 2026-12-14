@@ -47,6 +47,26 @@ test.describe('Bank email', () => {
     await expect(card).toContainText('₹85');
   });
 
+  // SPEC.md section 5, tracked accounts: the first sync lists the account; you pick it once.
+  test('the first sync asks to pick accounts, and Payment detection shows the pick', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate').click();
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+
+    await page.getByTestId('pick-accounts-open').click();
+    await expect(page.getByTestId('pick-accounts-screen')).toContainText('HDFC Bank XX4321');
+    await page.getByTestId('pick-accounts-save').click();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await expect(page.getByTestId('pick-accounts-prompt')).toHaveCount(0);
+
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('tracked-account-hdfc-4321')).toContainText('Tracked: its debits count');
+    await expect(page.getByTestId('tracked-accounts-pick-row')).toHaveCount(0);
+  });
+
   // Stories 58 and 59: an alert the parser cannot read is counted, and Share sample downloads it
   // with every digit masked, only when tapped.
   test('an unreadable bank email is counted and its sample shared with digits masked', async ({ page }) => {

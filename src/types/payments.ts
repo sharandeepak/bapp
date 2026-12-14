@@ -23,7 +23,8 @@ export type MerchantMemory = {
   lastName: string;
 };
 
-export type PaymentSignalStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored';
+/** held: a debit from an account you have not answered "Track its debits?" for (SPEC.md section 5, tracked accounts). */
+export type PaymentSignalStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored' | 'held';
 
 /** A raw message from the SMS inbox. Never stored: only parsed fields are saved. */
 export type InboxSms = {

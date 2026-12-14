@@ -15,6 +15,8 @@ import { createServices } from './index';
 import type { MailFetchResult } from './mail-sync';
 
 const CONNECTED = '2026-12-01T00:00:00.000Z';
+/** The budget month the tests run in starts at midnight on 1 December, India time. */
+const MONTH_START = '2026-11-30T18:30:00.000Z';
 const T0 = Date.parse('2026-12-14T05:00:00.000Z');
 const MIN = 60_000;
 const at = (ms: number) => new Date(T0 + ms).toISOString();
@@ -204,34 +206,40 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
 
 // Spec, mail sync steps 3 to 5 and 10, and what the fake mailbox was asked.
 describe('MailSyncService.fetch: searches, reads and units', () => {
-  it.each<{ case: string; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: MailFetchResult } }>([
+  it.each<{ case: string; settings?: Partial<Settings>; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: MailFetchResult } }>([
     {
-      case: 'first fetch searches HDFC from the connection time and reads the alert',
+      case: 'first sync searches HDFC from the start of the budget month and reads the alert',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'the next fetch searches from the last fetch minus 10 minutes and skips messages read before',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 40 * MIN }],
-      expected: { searches: [CONNECTED, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'an unreadable alert is counted for its bank',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'a credit is read but not queued and not unreadable',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Rs.500.00 is successfully credited to your account **4321 on 14-12-26.' })] }],
-      expected: { searches: [CONNECTED], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+    },
+    {
+      case: 'a new mailbox after the pick still reads the budget month, for the accounts it holds',
+      settings: { trackedAccountsPicked: true },
+      steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: SEARCH_UNITS + READ_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
     },
     {
       case: 'lost consent: no search, the mailbox is reported',
       steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)] }],
       expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'], skipped: {}, waitUntil: null } },
     },
-  ])('$case', async ({ steps, expected }) => {
-    const { mail, results } = await run({ steps });
+  ])('$case', async ({ settings, steps, expected }) => {
+    const { mail, results } = await run({ settings, steps });
     const searches = mail.calls.flatMap((c) => (c.kind === 'search' ? [c.query] : []));
     expect(searches.map((q) => q.receivedAfter)).toEqual(expected.searches);
     for (const q of searches) expect(q.senders).toEqual(['alerts@hdfcbank.bank.in', 'alerts@hdfcbank.net']);
@@ -251,6 +259,164 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
     clock.advance(MIN);
     await services.mailSync.refresh();
     expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+  });
+});
+
+// Spec, mail sync, first sync: read the current budget month to list accounts and ask "Pick the
+// accounts to track". Only debits with a signal time after the connection become signals (story 28).
+describe('MailSyncService: first sync lists accounts', () => {
+  /** An HDFC alert from account `last4` printed on `day` (no time), sent at `iso`. */
+  const alert = (id: string, iso: string, last4: string, day: string, ref: string) =>
+    hdfcEmail(id, Date.parse(iso) - T0, { sentence: `Rs.150.00 has been debited from account ${last4} to VPA ravi@okicici RAVI KUMAR on ${day}. Your UPI transaction reference number is ${ref}.` });
+
+  it('lists the accounts of the month, imports only debits after the connection', async () => {
+    const { repos, results } = await run({
+      steps: [{
+        ms: 3 * MIN,
+        emails: [
+          alert('last-month', '2026-11-30T18:29:00.000Z', '1111', '30-11-26', '634800000001'),
+          alert('before', '2026-11-30T20:00:00.000Z', '9876', '01-12-26', '634800000002'),
+          alert('after', at(MIN), '4321', '14-12-26', '634800000003'),
+        ],
+      }],
+    });
+    const services = createServices(repos, { clock: movableClock(at(4 * MIN)), ids: sequentialIds() });
+    expect((await services.trackedAccounts.pickList()).map((a) => `${a.label} ${a.state}`)).toEqual(['HDFC Bank XX4321 undecided', 'HDFC Bank XX9876 undecided']);
+    expect(results[0].fetch.queued).toBe(1);
+    expect(await repos.paymentSignals.get('e-mb1-before')).toBeNull();
+    expect(await repos.paymentSignals.get('e-mb1-last-month')).toBeNull();
+    expect((await repos.paymentSignals.get('e-mb1-after'))?.status).toBe('unassigned');
+    expect(await services.trackedAccounts.pickNeeded()).toBe(true);
+  });
+
+  it('an account seen only before the connection is listed, and ignored when the pick leaves it unticked', async () => {
+    const { repos } = await run({
+      steps: [{ ms: 3 * MIN, emails: [alert('before', '2026-11-30T20:00:00.000Z', '9876', '01-12-26', '634800000002')] }],
+    });
+    const clock = movableClock(at(4 * MIN));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    await services.trackedAccounts.pick([]);
+    expect((await services.trackedAccounts.view()).accounts.map((a) => `${a.label} ${a.state}`)).toEqual(['HDFC Bank XX9876 ignored']);
+  });
+
+  /**
+   * `count` alerts received on 1 December before the connection, newest first: the newest from
+   * 4321, the oldest from 9876, the rest from 5555.
+   */
+  const monthAlerts = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      alert(`m${i}`, new Date(Date.parse('2026-11-30T23:00:00.000Z') - i * MIN).toISOString(), i === 0 ? '4321' : i === count - 1 ? '9876' : '5555', '01-12-26', String(634800000100 + i)),
+    );
+
+  /** Two Refreshes on a first sync: the first at `at(3 * MIN)`, the second at `secondAt`. */
+  async function twoRefreshes(over: { alerts: MailMessage[]; fetchState?: Settings['mailFetch']; secondAt: string; disturb?: (mail: MemoryMailRepository) => void }) {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    if (over.fetchState) await repos.settings.set('mailFetch', over.fetchState, at(0));
+    for (const m of over.alerts) mail.deliver('mb1', m);
+    over.disturb?.(mail);
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    const accounts = async () => (await repos.trackedAccounts.list()).map((a) => a.last4);
+    const reads = () => mail.calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : []));
+    const first = await services.mailSync.refresh();
+    const after1 = { reads: reads().length, accounts: await accounts(), skipped: first.fetch.skipped };
+    clock.set(over.secondAt);
+    await services.mailSync.refresh();
+    return {
+      after1,
+      searches: mail.calls.flatMap((c) => (c.kind === 'search' ? [c.query.receivedAfter] : [])),
+      secondReads: reads().slice(after1.reads),
+      readTwice: reads().length - new Set(reads()).size,
+      accounts: await accounts(),
+      lastSuccessAt: (await repos.settings.get('mailFetch'))?.mailboxes.mb1.lastSuccessAt,
+    };
+  }
+
+  // Spec, fetch limits: a fetch the gate stops keeps what it read, and goes on later. A first sync
+  // stays a first sync until one reads everything: it searches the month again and reads only what is left.
+  it.each<{ case: string; alerts: number; fetchState?: Settings['mailFetch']; secondAt: string; disturb?: (mail: MemoryMailRepository) => void; expected: unknown }>([
+    {
+      case: 'the pace stops it after 50 reads: 4321 and 5555 kept, the next minute reads only the last alert',
+      alerts: 51,
+      secondAt: at(4 * MIN),
+      expected: {
+        after1: { reads: 50, accounts: ['4321', '5555'], skipped: {} },
+        searches: [MONTH_START, MONTH_START], secondReads: ['m50'], readTwice: 0, accounts: ['4321', '5555', '9876'], lastSuccessAt: at(4 * MIN),
+      },
+    },
+    {
+      case: 'the daily fuse stops it after one read: 4321 kept, after midnight the month is searched again',
+      alerts: 2,
+      fetchState: { mailboxes: {}, day: { key: '2026-12-14', units: 9_990 } },
+      secondAt: '2026-12-14T18:31:00.000Z',
+      expected: {
+        after1: { reads: 1, accounts: ['4321'], skipped: { mb1: 'fuse' } },
+        searches: [MONTH_START, MONTH_START], secondReads: ['m1'], readTwice: 0, accounts: ['4321', '9876'], lastSuccessAt: '2026-12-14T18:31:00.000Z',
+      },
+    },
+    {
+      case: 'a rate-limit error on the second read: 4321 kept, after back-off the month is searched again',
+      alerts: 2,
+      secondAt: at(4 * MIN),
+      disturb: (mail) => {
+        const read = mail.read.bind(mail);
+        mail.read = async (mailboxId, messageId) => {
+          const result = await read(mailboxId, messageId);
+          if (messageId === 'm0') mail.rateLimit(1);
+          return result;
+        };
+      },
+      expected: {
+        after1: { reads: 1, accounts: ['4321'], skipped: { mb1: 'backoff' } },
+        searches: [MONTH_START, MONTH_START], secondReads: ['m1'], readTwice: 0, accounts: ['4321', '9876'], lastSuccessAt: at(4 * MIN),
+      },
+    },
+  ])('stopped partway, $case', async ({ alerts, fetchState, secondAt, disturb, expected }) => {
+    await expect(twoRefreshes({ alerts: monthAlerts(alerts), fetchState, secondAt, disturb })).resolves.toEqual(expected);
+  });
+
+  it('saving the accounts fails: the error is thrown, units and the queued signal are kept, the next fetch reads the email again', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    mail.deliver('mb1', hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' }));
+    const noteSeen = repos.trackedAccounts.noteSeen.bind(repos.trackedAccounts);
+    repos.trackedAccounts.noteSeen = jest.fn().mockRejectedValueOnce(new Error('disk full')).mockImplementation(noteSeen);
+
+    await expect(services.mailSync.refresh()).rejects.toThrow('disk full');
+    const state = await services.settings.get('mailFetch');
+    expect({ units: state.day?.units, read: state.mailboxes.mb1?.read, lastSuccessAt: state.mailboxes.mb1?.lastSuccessAt }).toEqual({ units: SEARCH_UNITS + READ_UNITS, read: {}, lastSuccessAt: null });
+    // The scan reads the queue without a fetch.
+    await services.sms.scanAndMatch();
+    expect((await repos.paymentSignals.get(ID))?.status).toBe('unassigned');
+
+    clock.advance(MIN);
+    await services.mailSync.refresh();
+    expect(mail.calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : []))).toEqual(['m1', 'm1']);
+    expect((await repos.trackedAccounts.list()).map((a) => a.last4)).toEqual(['4321']);
+    expect((await repos.settings.get('mailFetch'))?.mailboxes.mb1.lastSuccessAt).toBe(at(4 * MIN));
+  });
+
+  it('a read fails and saving the accounts fails too: the read error is thrown, units are kept', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    const services = createServices(repos, { clock, ids: sequentialIds() });
+    for (const m of monthAlerts(2)) mail.deliver('mb1', m);
+    const read = mail.read.bind(mail);
+    mail.read = async (mailboxId, messageId) => {
+      if (messageId === 'm1') throw new Error('network');
+      return read(mailboxId, messageId);
+    };
+    repos.trackedAccounts.noteSeen = jest.fn().mockRejectedValue(new Error('disk full'));
+
+    await expect(services.mailSync.refresh()).rejects.toThrow('network');
+    expect((await services.settings.get('mailFetch')).day?.units).toBe(SEARCH_UNITS + READ_UNITS);
   });
 });
 

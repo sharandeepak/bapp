@@ -209,7 +209,7 @@ payment_signals                      -- every payment signal: SMS, notification 
   payee_upi_id    text null
   payee_name      text null
   upi_ref         text null
-  status          text not null    check in (matched, unassigned, assigned, ignored)
+  status          text not null    check in (matched, unassigned, assigned, ignored, held)   -- held: from an account you have not answered "Track its debits?" for
   entry_id        text null        -- no foreign key, so entries can be rebuilt in a migration; the repository checks the entry is live
   paired_id       text null        -- the other source's signal for the same payment
   bank_id         text null        -- supported bank, when known
@@ -241,7 +241,7 @@ Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (order
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting).
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), then `tracked_accounts`. Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
 The outside-payment card reads a small copy of wallets, merchant memory, brand words and pending payments that the app writes to Android shared preferences after each change, and leaves its choices there for the next scan. Neither is part of the database.
 
@@ -299,7 +299,8 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - It reads bank SMS and UPI app notifications received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed), and handles them together, oldest first. The first run after onboarding reads from `onboardedAt`.
 - SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted. Email signals queued by a fetch are read with them (bank email, below).
 - The scan reads every source through one signal reader shape, so matching, pairing, the card and To review run once for all sources. A new source is a new reader.
-- Tracked accounts apply to every signal that names an account. A tracked account passes. An ignored one is dropped. A new one is held until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review. Until you first pick, every account counts.
+- Tracked accounts apply to every signal that names an account, before any other rule. A tracked account passes. An ignored one is dropped: saved as `ignored`, no card, not in To review, and a notification for the same payment pairs with it and is not counted either. A new or undecided one is held: saved as `held` until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review: it still confirms a payment you started in bapp and takes your card choice, but memory and brand never place it. Held and dropped signals are set aside before the scan places anything, so a notification for the same payment pairs with them even when it arrived first, and a To review partner moves to the same status. A card choice for a held or dropped signal is used up. Two signals that name different accounts are never the same payment. A signal with no bank (a UPI notification, an unknown SMS header) counts. Until you first pick, every account counts, and each account seen is saved as undecided so the pick can list it.
+- "Pick the accounts to track" asks once. Home shows the note while you have not picked and an account was found. The list holds the accounts in the current budget month of bank SMS (when "Read bank SMS" is on) and in each connected mailbox's first sync, all ticked. Ticked accounts are tracked, the rest ignored. An account found after the list was shown stays undecided. Settings > Payment detection lists every account with Track and Ignore.
 
 ### Parsing
 
@@ -308,6 +309,7 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - The sender must look like a bank sender ID (for example `AX-HDFCBK`, `JD-ICICIT-S`). Personal numbers are skipped.
 - The body must say it is a debit ("debited", "sent", "paid", "Dr") and mention UPI.
 - It extracts amount (`Rs`, `Rs.`, `INR`, `₹`), payee UPI ID if present, payee name if present, and the UPI reference number (12 digits).
+- `parseSmsAccount(sender, body)` gives the tracked-account key: the bank from the sender header (`HDFCBK` is `hdfc`; the header list is in `src/services/banks.ts`) and the account's last four digits from "A/C *1234", "a/c **1234", "AC X1234", "A/c no. XX1234" or "account ending 1234". Fewer than four digits (ICICI's "Acct XX123") names no account. TypeScript only for now: the native card does not check tracked accounts yet.
 - Parsing is pure and tested against sample SMS. Send your own bank's debit SMS with the account digits masked, and I'll add them as test cases.
 
 ### Reading notifications
@@ -413,7 +415,7 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 **Same alert in both mailboxes.** Two bank emails are one signal when they have the same bank and UPI reference, or, with no reference, the same account, amount and a signal time within 2 minutes. This runs before the duplicate rule.
 
-**First sync.** After a mailbox connects, bapp reads the current budget month to list accounts and asks "Pick the accounts to track". Only debits with a signal time after the connection become signals; earlier ones are never imported.
+**First sync.** After a mailbox connects, its first fetch (until one reads everything it found) searches from the start of the current budget month to list accounts and asks "Pick the accounts to track". Only debits with a signal time after the connection become signals; earlier ones are never imported.
 
 **Fetch triggers.**
 
@@ -612,10 +614,11 @@ Expo Router file routes.
 | `/onboarding/sms` | Bank SMS (step 7) |
 | `/onboarding/wallet-card` | Wallet card (step 8) |
 | `/onboarding/done` | You're set |
-| `/(tabs)/index` | Home: total left, Refresh (bank email), pending banner, wallet cards, Scan button, recent entries |
+| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, pending banner, wallet cards, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
 | `/settings/payment-detection` | Payment detection |
+| `/settings/tracked-accounts` | Pick the accounts to track |
 | `/scan` | Scan (modal) |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |

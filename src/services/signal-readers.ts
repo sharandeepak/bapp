@@ -9,7 +9,7 @@ import type { Repositories } from './index';
 import type { EmailSignalQueue } from './mail-sync';
 import { UPI_APP_NAMES } from './payment-service';
 import type { SettingsService } from './settings-service';
-import { parseBankSms } from './sms-parse';
+import { parseBankSms, parseSmsAccount } from './sms-parse';
 
 export type SignalReader = {
   readonly source: SignalSource;
@@ -85,7 +85,7 @@ function emailReader(queue: EmailSignalQueue): SignalReader {
 function smsSignals(inbox: InboxSms[]): ReadSignal[] {
   return inbox.flatMap((message) => {
     const parsed = parseBankSms(message.sender, message.body, message.receivedAt);
-    return parsed ? [{ ...parsed, ...NO_ORIGIN, id: message.id, receivedAt: message.receivedAt, sender: message.sender.trim(), source: 'sms' as const, app: null }] : [];
+    return parsed ? [{ ...parsed, ...NO_ORIGIN, ...parseSmsAccount(message.sender, message.body), id: message.id, receivedAt: message.receivedAt, sender: message.sender.trim(), source: 'sms' as const, app: null }] : [];
   });
 }
 

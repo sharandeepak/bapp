@@ -3,21 +3,23 @@
 // the email signal reader (signal-readers.ts). SPEC.md section 5, bank email.
 //
 // Each fetch asks the fetch policy first (fetch-policy.ts). Foreground triggers: app open, Refresh
-// and a pending payment's follow-ups. The schedule (ticket 15) and Gmail notifications (ticket 17)
-// come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
+// and a pending payment's follow-ups. In the background (ticket 15): the schedule, the follow-ups
+// and paced waits left when bapp left the foreground, at one wake held by background jobs. Gmail
+// notifications (ticket 17) come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
 // the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month.
 import { periodKeyOf, periodStart } from '@/lib/period';
 import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from '@/repositories/mail';
 import type { AccountKey } from '@/types/accounts';
-import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
+import type { BackgroundFetchState, FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
 import { BANK_PROFILES } from './bank-profiles';
-import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, recordUnits } from './fetch-policy';
+import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, nextScheduleAt, nextWake, recordUnits, scheduleDue } from './fetch-policy';
 import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
+import type { SettingsService } from './settings-service';
 import type { ScanResult, SmsService } from './sms-service';
 import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 
@@ -32,32 +34,34 @@ export const emailSignalId = (mailboxId: string, messageId: string) => `e-${mail
 /**
  * Email signals a fetch found, waiting for the scan. Each keeps the time it was queued; the scan
  * reads those queued since its cursor (`lastSmsScanAt` minus the overlap), so a scan that fails
- * reads them again. Kept in memory: a fetch and the scan that follows run in one JS process.
+ * reads them again. Kept in the device-only `emailQueue` setting: a background fetch runs in a JS
+ * process that ends before the next scan (ticket 15).
  */
 export class EmailSignalQueue {
-  private items: { signal: ReadSignal; queuedAt: string }[] = [];
+  constructor(private readonly settings: SettingsService) {}
 
   /** Adds `signals`, replacing a queued one with the same id, and drops ones older than a day. */
-  push(signals: ReadSignal[], queuedAt: string): void {
+  async push(signals: ReadSignal[], queuedAt: string): Promise<void> {
+    if (signals.length === 0) return;
     const ids = new Set(signals.map((s) => s.id));
     const cutoff = shift(queuedAt, -QUEUE_KEEP_MS);
-    this.items = [...this.items.filter((i) => !ids.has(i.signal.id) && i.queuedAt >= cutoff), ...signals.map((signal) => ({ signal, queuedAt }))];
+    const items = await this.settings.get('emailQueue');
+    await this.settings.set('emailQueue', [...items.filter((i) => !ids.has(i.signal.id) && i.queuedAt >= cutoff), ...signals.map((signal) => ({ signal, queuedAt }))]);
   }
 
   /** Signals queued at or after `from`. */
-  since(from: string): ReadSignal[] {
-    return this.items.filter((i) => i.queuedAt >= from).map((i) => ({ ...i.signal }));
+  async since(from: string): Promise<ReadSignal[]> {
+    return (await this.settings.get('emailQueue')).filter((i) => i.queuedAt >= from).map((i) => ({ ...i.signal }));
   }
 
-  /** Reset app: drops every queued signal. */
-  clear(): void {
-    this.items = [];
-  }
-
-  get size(): number {
-    return this.items.length;
+  /** Whether any signal is queued. */
+  async any(): Promise<boolean> {
+    return (await this.settings.get('emailQueue')).length > 0;
   }
 }
+
+/** Where a fetch runs. In the background bapp shows no UI: no permission prompt. */
+export type FetchFrom = 'foreground' | 'background';
 
 export type MailFetchResult = {
   /** Emails read this fetch. */
@@ -105,9 +109,17 @@ export class MailSyncService {
   /** Triggers that hit a mailbox's pace, and when to run them again. */
   private waiting: Partial<Record<FetchTrigger, string>> = {};
   private readonly dueListeners = new Set<() => void>();
+  /** bapp is in the foreground in this JS process: its own timer runs the triggers, not the wakes. */
+  private active = false;
+  /** bapp left the foreground and has not returned: a pace wait found now goes to the wakes. */
+  private away = false;
+  /** Hand-overs between the foreground and the background wakes, one at a time. */
+  private handovers: Promise<void> = Promise.resolve();
+  /** The background wake running in this process, so Reset app can wait for it. */
+  private wake: Promise<void> | null = null;
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications' | 'backgroundJobs'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending'>,
@@ -120,7 +132,7 @@ export class MailSyncService {
    */
   async refresh(): Promise<RefreshResult> {
     const fetch = await this.fetch('refresh');
-    this.wait('refresh', fetch.waitUntil);
+    await this.wait('refresh', fetch.waitUntil);
     const reasons = Object.values(fetch.skipped);
     const nothingFetched = fetch.units === 0 && reasons.length > 0;
     return { fetch, scan: await this.scanner.scanAndMatch(), paused: nothingFetched ? pausedText(reasons) : null };
@@ -132,11 +144,14 @@ export class MailSyncService {
    * fetches only when the last successful fetch is over 10 minutes old.
    */
   async opened(): Promise<void> {
+    this.active = true;
+    this.away = false;
     const pending = await this.scanner.hasPending();
     // One clock reading for the follow-up times and the return fetch's stamp, so +2 lands exactly
     // on the end of the merge gap the return fetch starts.
     const now = this.deps.clock.now();
     this.followUps = pending ? followUpTimes(now) : [];
+    await this.takeBack();
     this.notifyDue();
     await this.runDue(['app-open'], now);
   }
@@ -146,11 +161,62 @@ export class MailSyncService {
     return this.runDue([], this.deps.clock.now());
   }
 
-  /** bapp left the foreground: follow-ups and waits stop. The background schedule (ticket 15) takes over. */
-  left(): void {
+  /**
+   * bapp left the foreground: its timer stops, and the follow-ups and waits still to run go to the
+   * background wakes with the schedule (ticket 15). Resolves once the next wake is held.
+   */
+  left(): Promise<void> {
+    this.active = false;
+    this.away = true;
+    const work = { followUps: this.followUps, waits: this.waiting };
     this.followUps = [];
     this.waiting = {};
     this.notifyDue();
+    return this.handover(() => this.handOver(work));
+  }
+
+  /**
+   * A background wake (ticket 15): runs the follow-ups and paced waits that are due and the
+   * schedule, each through the fetch policy, which keeps them inside the 75% fuse and back-off.
+   * Only queues: the next scan writes entries. Then holds the next wake, even when a fetch failed,
+   * whose error it throws after. With bapp in the foreground in this process it does nothing: the
+   * foreground timer runs the triggers, and leaving holds the next wake.
+   */
+  background(): Promise<void> {
+    if (this.active) return Promise.resolve();
+    const run = this.runWake().finally(() => {
+      if (this.wake === run) this.wake = null;
+    });
+    this.wake = run;
+    return run;
+  }
+
+  private async runWake(): Promise<void> {
+    const now = this.deps.clock.now();
+    const found: Partial<Record<FetchTrigger, string>> = {};
+    let dropFollowUps: string[] = [];
+    try {
+      // What is due leaves the saved state before any fetch, so a wake that fails never wakes again
+      // at once for it, and a leave or return during the fetches finds the state current.
+      const due = await this.handover(() => this.takeDue(now));
+      const triggers = due.triggers;
+      if (due.followUp) {
+        // Follow-ups stop once no payment is pending. One fetch covers every follow-up already due.
+        if (await this.scanner.hasPending()) triggers.unshift('follow-up');
+        else dropFollowUps = due.followUpsLeft;
+      }
+      for (const trigger of triggers) {
+        const result = await this.fetch(trigger, now, 'background');
+        if (result.waitUntil !== null) found[trigger] = earliest(found[trigger] ?? null, result.waitUntil)!;
+      }
+    } finally {
+      await this.handover(() => this.afterWake(found, dropFollowUps, now)).catch(async (error: unknown) => {
+        // The saved state could not be read or written: the schedule alone still wakes bapp, so
+        // background fetching never stops for good. This error is thrown, not the fallback's.
+        await this.repos.backgroundJobs.wakeAt(nextScheduleAt(now)).catch(() => undefined);
+        throw error;
+      });
+    }
   }
 
   /** When `due()` has work next, or null. */
@@ -164,16 +230,18 @@ export class MailSyncService {
   }
 
   /**
-   * Reset app: waits for running fetches to end, then forgets the queued signals no scan has read,
-   * the follow-ups and the waits. Fetch state is the `mailFetch` setting, which the reset writes back
-   * to its default.
+   * Reset app: waits for running fetches to end, then forgets the follow-ups and the waits and drops
+   * the background wake. Fetch state, the queued signals no scan has read and what the wakes hold are
+   * settings (`mailFetch`, `emailQueue`, `backgroundFetch`), which the reset writes back to defaults.
    */
   async forget(): Promise<void> {
     await this.settle();
-    this.queue.clear();
+    // A wake that started before the reset ends first, so it holds no wake after it.
+    while (this.wake) await this.wake.catch(() => undefined);
     this.followUps = [];
     this.waiting = {};
     this.notifyDue();
+    await this.handover(() => this.repos.backgroundJobs.cancel());
   }
 
   /**
@@ -234,7 +302,8 @@ export class MailSyncService {
     // Spec: Connect and Reconnect fetch at once, as Refresh does (even right after a good fetch). It
     // runs from the due timer (useMailFetchTriggers), so the consent screen's caller returns now
     // and a failure reaches the error banner. Before onboarding ends, it runs when bapp opens Home.
-    this.wait('refresh', this.deps.clock.now());
+    this.waiting.refresh = this.deps.clock.now();
+    this.notifyDue();
   }
 
   /**
@@ -243,7 +312,7 @@ export class MailSyncService {
    * notification permission is asked when Android has not asked yet; refused, nothing is posted and
    * Payment detection still shows "Gmail disconnected".
    */
-  private async lostConsent(mailbox: Mailbox, result: MailFetchResult): Promise<void> {
+  private async lostConsent(mailbox: Mailbox, result: MailFetchResult, from: FetchFrom): Promise<void> {
     result.needsReconnect.push(mailbox.id);
     // Removed while this fetch ran: not a lost consent.
     const now = (await this.repos.mail.listMailboxes()).find((m) => m.id === mailbox.id);
@@ -251,7 +320,8 @@ export class MailSyncService {
     this.deps.events.emit({ type: 'mailboxes-changed' });
     const phone = this.repos.phoneNotifications;
     let permission = await phone.permission();
-    if (permission === 'undetermined') permission = await phone.requestPermission();
+    // Never from the background: Android's prompt needs a screen (ticket 13 follow-up).
+    if (permission === 'undetermined' && from === 'foreground') permission = await phone.requestPermission();
     if (permission === 'granted') await phone.postMailboxDisconnected(mailbox.id, disconnectedText(mailbox.address));
   }
 
@@ -270,12 +340,12 @@ export class MailSyncService {
    * the time authorizing and searching take never pushes the merge gap past the next follow-up.
    * A fetch that started before the latest Connect or Reconnect is not joined: it skipped that mailbox.
    */
-  async fetch(trigger: FetchTrigger, askedAt: string = this.deps.clock.now()): Promise<MailFetchResult> {
+  async fetch(trigger: FetchTrigger, askedAt: string = this.deps.clock.now(), from: FetchFrom = 'foreground'): Promise<MailFetchResult> {
     while (this.running) {
       if (this.running.trigger === trigger && this.running.generation === this.generation) return this.running.promise;
       await this.running.promise.catch(() => undefined);
     }
-    const promise = this.fetchAll(trigger, askedAt).finally(() => {
+    const promise = this.fetchAll(trigger, askedAt, from).finally(() => {
       this.running = null;
     });
     this.running = { trigger, promise, generation: this.generation };
@@ -301,7 +371,7 @@ export class MailSyncService {
       for (const trigger of triggers) {
         const result = await this.fetch(trigger, now);
         queued += result.queued;
-        this.wait(trigger, result.waitUntil);
+        await this.wait(trigger, result.waitUntil);
       }
     } finally {
       this.notifyDue();
@@ -310,17 +380,115 @@ export class MailSyncService {
     if (queued > 0) await this.scanner.scanAndMatch();
   }
 
-  private wait(trigger: FetchTrigger, until: string | null): void {
+  /** Runs `step` after every earlier hand-over, so a quick leave and return never interleave. */
+  private handover<T>(step: () => Promise<T>): Promise<T> {
+    const next = this.handovers.then(step, step);
+    this.handovers = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  /**
+   * bapp left: adds its follow-ups and waits to what the wakes hold, keeps the scheduled time unless
+   * it passed (or the clock moved back), and holds the next wake.
+   */
+  private async handOver(work: { followUps: string[]; waits: Partial<Record<FetchTrigger, string>> }): Promise<void> {
+    const now = this.deps.clock.now();
+    const state = await this.deps.settings.get('backgroundFetch');
+    const waits = { ...state.waits };
+    for (const [trigger, until] of Object.entries(work.waits) as [FetchTrigger, string][]) waits[trigger] = earliest(waits[trigger] ?? null, until)!;
+    const followUps = [...new Set([...state.followUps, ...work.followUps])].sort();
+    await this.holdWake({ followUps, waits, nextScheduleAt: scheduleDue(state.nextScheduleAt, now) ? nextScheduleAt(now) : state.nextScheduleAt }, now);
+  }
+
+  /**
+   * bapp returned: the waits come back to the foreground timer. The follow-ups left in the
+   * background are dropped: the return starts its own. The schedule and the wake held stay.
+   */
+  private takeBack(): Promise<void> {
+    return this.handover(async () => {
+      const state = await this.deps.settings.get('backgroundFetch');
+      if (state.followUps.length === 0 && Object.keys(state.waits).length === 0) return;
+      for (const [trigger, until] of Object.entries(state.waits) as [FetchTrigger, string][]) {
+        this.waiting[trigger] = earliest(this.waiting[trigger] ?? null, until)!;
+      }
+      await this.deps.settings.set('backgroundFetch', { ...state, followUps: [], waits: {} });
+    });
+  }
+
+  /**
+   * A wake starts: takes the follow-ups, waits and scheduled fetch due at `now` out of what the
+   * wakes hold, and moves the schedule on. Nothing is due while bapp is open in this process.
+   */
+  private async takeDue(now: string): Promise<{ triggers: FetchTrigger[]; followUp: boolean; followUpsLeft: string[] }> {
+    const none = { triggers: [], followUp: false, followUpsLeft: [] };
+    if (this.active) return none;
+    const state = await this.deps.settings.get('backgroundFetch');
+    const followUpsLeft = state.followUps.filter((t) => t > now);
+    const triggers: FetchTrigger[] = [];
+    const waits = { ...state.waits };
+    for (const [trigger, until] of Object.entries(state.waits) as [FetchTrigger, string][]) {
+      if (until > now) continue;
+      delete waits[trigger];
+      triggers.push(trigger);
+    }
+    let scheduled = state.nextScheduleAt;
+    if (scheduleDue(scheduled, now)) {
+      if (!triggers.includes('schedule')) triggers.push('schedule');
+      scheduled = nextScheduleAt(now);
+    }
+    await this.deps.settings.set('backgroundFetch', { followUps: followUpsLeft, waits, nextScheduleAt: scheduled });
+    return { triggers: triggers.filter((t) => t !== 'follow-up'), followUp: followUpsLeft.length < state.followUps.length, followUpsLeft };
+  }
+
+  /**
+   * A wake ends: drops the follow-ups it found nothing pending for, adds the waits its fetches hit,
+   * and holds the next wake. A leave or return during the wake already changed the saved state, so
+   * it is read again. When bapp came back meanwhile, the foreground timer takes the waits.
+   */
+  private async afterWake(found: Partial<Record<FetchTrigger, string>>, dropFollowUps: string[], now: string): Promise<void> {
+    const state = await this.deps.settings.get('backgroundFetch');
+    const waits = { ...state.waits };
+    for (const [trigger, until] of Object.entries(found) as [FetchTrigger, string][]) {
+      if (this.active) this.waiting[trigger] = earliest(this.waiting[trigger] ?? null, until)!;
+      else waits[trigger] = earliest(waits[trigger] ?? null, until)!;
+    }
+    if (this.active) this.notifyDue();
+    await this.holdWake({ ...state, followUps: state.followUps.filter((t) => !dropFollowUps.includes(t)), waits }, now);
+  }
+
+  /** Saves what the wakes still run, then holds the earliest wake, or none while no mailbox can be fetched. */
+  private async holdWake(state: BackgroundFetchState, now: string): Promise<void> {
+    await this.deps.settings.set('backgroundFetch', state);
+    const { backgroundJobs, mail } = this.repos;
+    const fetchable = (await mail.listMailboxes()).some((m) => m.state === 'connected');
+    if (fetchable) await backgroundJobs.wakeAt(nextWake(state, now));
+    else await backgroundJobs.cancel();
+  }
+
+  /**
+   * A foreground trigger hit a mailbox's pace: the timer runs it again at `until`. When bapp left
+   * while it fetched, the background wakes run it instead (spec: a fetch that stopped at the pace
+   * goes on in the background).
+   */
+  private async wait(trigger: FetchTrigger, until: string | null): Promise<void> {
     if (until === null) return;
     this.waiting[trigger] = earliest(this.waiting[trigger] ?? null, until)!;
     this.notifyDue();
+    if (!this.away) return;
+    const work = { followUps: [], waits: this.waiting };
+    this.waiting = {};
+    this.notifyDue();
+    await this.handover(() => this.handOver(work));
   }
 
   private notifyDue(): void {
     for (const listener of this.dueListeners) listener();
   }
 
-  private async fetchAll(trigger: FetchTrigger, askedAt: string): Promise<MailFetchResult> {
+  private async fetchAll(trigger: FetchTrigger, askedAt: string, from: FetchFrom): Promise<MailFetchResult> {
     const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [], skipped: {}, waitUntil: null };
     const { mail } = this.repos;
     for (const mailbox of await mail.listMailboxes()) {
@@ -342,7 +510,7 @@ export class MailSyncService {
         continue;
       }
       if ((await mail.authorize(mailbox.id)) === 'needs-reconnect') {
-        await this.lostConsent(mailbox, result);
+        await this.lostConsent(mailbox, result, from);
         continue;
       }
       try {
@@ -350,7 +518,7 @@ export class MailSyncService {
       } catch (error) {
         // Consent lost between authorize and a search or read: this mailbox stops, the next one goes on.
         if (!(error instanceof MailboxNotConnectedError)) throw error;
-        await this.lostConsent(mailbox, result);
+        await this.lostConsent(mailbox, result, from);
       }
     }
     return result;
@@ -414,9 +582,8 @@ class MailboxFetch {
     }
     // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
     // moved the cursor past the start, and would never read these.
-    queue.push(this.signals, this.deps.clock.now());
-    this.result.queued += this.signals.length;
-    const accountsFailure = await this.saveAccounts();
+    const queueFailure = await this.queueSignals(queue);
+    const accountsFailure = (await this.saveAccounts()) ?? queueFailure;
     const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
     // Ids read are saved only with the accounts they listed: when those failed to save, the next
     // fetch is still a first sync and reads them again.
@@ -433,6 +600,20 @@ class MailboxFetch {
     // The fetch's own error first: it is why the accounts and ids are partial.
     if (failure) throw failure.error;
     if (accountsFailure) throw accountsFailure.error;
+  }
+
+  /**
+   * Queues the signals found for the scan. Returns the error, so the fetch state is saved before it
+   * is thrown; the ids read then stay unread, and the next fetch reads them again.
+   */
+  private async queueSignals(queue: EmailSignalQueue): Promise<{ error: unknown } | null> {
+    try {
+      await queue.push(this.signals, this.deps.clock.now());
+    } catch (error) {
+      return { error };
+    }
+    this.result.queued += this.signals.length;
+    return null;
   }
 
   /** Saves the accounts a first sync found. Returns the error, so the fetch state is saved before it is thrown. */

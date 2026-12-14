@@ -1,6 +1,7 @@
 // Service registry. Every repository and service is listed here once, in PR1, so parallel PRs
 // only edit their own service and repository files. Add a field here only through the coordinator.
 import type { AuthRepository } from '@/repositories/auth';
+import type { BackgroundJobsRepository } from '@/repositories/background-jobs';
 import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
@@ -63,6 +64,8 @@ export type Repositories = {
   trackedAccounts: TrackedAccountsRepository;
   /** Notifications bapp posts on the phone: the new-account question (SPEC.md section 5). */
   phoneNotifications: PhoneNotificationsRepository;
+  /** Wakes bapp with no screen for background fetches (ticket 15). */
+  backgroundJobs: BackgroundJobsRepository;
 };
 
 export type ServiceDeps = {
@@ -106,7 +109,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const haptics = new HapticsService(repos.haptics, settings);
   const events = new AppEvents();
   const deps: ServiceDeps = { ...base, settings, haptics, events };
-  const emailQueue = new EmailSignalQueue();
+  const emailQueue = new EmailSignalQueue(settings);
   const sms = new SmsService(repos, deps, emailQueue);
   const mailSync = new MailSyncService(repos, deps, emailQueue, sms);
   return {

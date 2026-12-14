@@ -42,6 +42,12 @@ describe('buildExport', () => {
       tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unreadableEmails', value: { hdfc: { count: 1, seen: ['mb1/m1'], sample: { from: 'a@b.in', subject: 'UPI', body: 'Dear RAVI' } } } }] },
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
     },
+    {
+      // Ticket 15: working state for the next scan and the background wakes.
+      case: 'queued email signals and background wake state stay on the device',
+      tables: { settings: [{ key: 'emailQueue', value: [] }, { key: 'theme', value: 'dark' }, { key: 'backgroundFetch', value: { followUps: [], waits: {}, nextScheduleAt: null } }] },
+      expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
+    },
   ])('$case', ({ tables, expected }) => {
     expect(JSON.parse(buildExport(tables, NOW))).toEqual(expected);
   });

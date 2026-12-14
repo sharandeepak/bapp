@@ -10,6 +10,7 @@ import { fixedClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
 import { EmailSignalQueue } from './mail-sync';
+import { SettingsService } from './settings-service';
 import { signalReaders } from './signal-readers';
 
 const NOW = '2026-12-20T04:32:00.000Z';
@@ -29,9 +30,9 @@ async function setup(s: Setup) {
   for (const n of s.notifications ?? []) paymentNotifications.simulate(n, null);
   // Settings writes above re-send the listener config; each row checks what `prepare` sends.
   paymentNotifications.config = null;
-  const queue = new EmailSignalQueue();
+  const queue = new EmailSignalQueue(services.settings);
   const [sms, notification, email] = signalReaders(repos, services.settings, queue);
-  return { sms, notification, email, queue, paymentNotifications };
+  return { sms, notification, email, queue, paymentNotifications, repos };
 }
 
 // SPEC.md section 5, when it runs: a source is read when its setting is on and Android allows it.
@@ -122,8 +123,17 @@ describe('signalReaders: bank email', () => {
     { case: 'queued more than a day before the newest: dropped', queued: [{ signal: emailSignal('e-mb1-old', FROM), at: '2026-12-19T04:29:00.000Z' }, { signal: emailSignal('e-mb1-m2', FROM), at: NOW }], prepare: true, read: ['e-mb1-m2'] },
   ])('$case', async ({ queued, prepare, read }) => {
     const readers = await setup({});
-    for (const q of queued) readers.queue.push([q.signal], q.at);
+    for (const q of queued) await readers.queue.push([q.signal], q.at);
     await expect(readers.email.prepare()).resolves.toBe(prepare);
     expect((await readers.email.readSince(FROM)).map((s) => s.id)).toEqual(read);
+  });
+
+  // Ticket 15: a background fetch runs in a JS process that ends before the next scan.
+  it('queued by a fetch in another process (a background wake): read', async () => {
+    const readers = await setup({});
+    const settings = new SettingsService(readers.repos.settings, fixedClock(NOW));
+    await new EmailSignalQueue(settings).push([emailSignal('e-mb1-m1', FROM)], NOW);
+    await expect(readers.email.prepare()).resolves.toBe(true);
+    expect((await readers.email.readSince(FROM)).map((s) => s.id)).toEqual(['e-mb1-m1']);
   });
 });

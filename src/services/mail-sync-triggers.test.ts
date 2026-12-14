@@ -8,6 +8,7 @@ import type { Mailbox, MailMessage } from '@/types/mail';
 import { movableClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
+import { BACKGROUND_NOTE } from './mail-status-view';
 
 const CONNECTED = '2026-12-01T00:00:00.000Z';
 /** Ticket 09: a mailbox's first sync searches from the start of the budget month (1 December, India time). */
@@ -282,14 +283,14 @@ describe('MailSyncService: fetch state', () => {
 // SPEC.md section 8, Payment detection: the Bank email rows and the paused reason, after real fetches.
 describe('MailSyncService.status', () => {
   it.each<{ case: string; act: (s: Setup) => Promise<void>; expected: unknown }>([
-    { case: 'never fetched', act: async () => undefined, expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: null, canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank' } },
+    { case: 'never fetched', act: async () => undefined, expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: null, canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE } },
     {
       case: 'Refresh, then 12 minutes later',
       act: async (s) => {
         await s.services.mailSync.refresh();
         s.clock.set(at(12 * MIN));
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 12 min ago', disconnected: false }], paused: null, canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank' },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 12 min ago', disconnected: false }], paused: null, canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
     },
     {
       case: 'Gmail rate-limits the Refresh',
@@ -297,7 +298,7 @@ describe('MailSyncService.status', () => {
         s.mail.rateLimit(1);
         await s.services.mailSync.refresh();
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: 'Paused: Gmail asked bapp to slow down', canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank' },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: 'Paused: Gmail asked bapp to slow down', canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
     },
     {
       case: 'a Refresh that reaches the daily fuse',
@@ -306,7 +307,7 @@ describe('MailSyncService.status', () => {
         s.mail.deliver('mb1', hdfcEmail('m1', -MIN));
         await s.services.mailSync.refresh();
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched just now', disconnected: false }], paused: 'Paused: daily limit reached, resumes at midnight', canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank' },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched just now', disconnected: false }], paused: 'Paused: daily limit reached, resumes at midnight', canConnect: false, supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddress: 'mb1@example.com', reconnectId: null, connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
     },
   ])('$case', async ({ act, expected }) => {
     const s = await setup();

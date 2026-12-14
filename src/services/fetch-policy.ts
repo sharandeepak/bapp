@@ -2,11 +2,12 @@
 // fetch limits. Pure: trigger, clock and fetch state in; fetch now, wait until a time, or skip with
 // a reason out. Every number lives in FETCH_LIMITS, to be tuned from real usage. The provider's own
 // per-minute limit comes from mail access, so no Gmail number lives here.
-import { dayEnd, dayKeyOf } from '@/lib/period';
-import type { Backoff, FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
+import { dayEnd, dayKeyOf, dayStart } from '@/lib/period';
+import type { BackgroundFetchState, Backoff, FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
+const HOUR = 60 * MIN;
 
 export const FETCH_LIMITS = {
   /** Pace: each mailbox uses at most this share of the provider's per-minute limit. */
@@ -28,6 +29,12 @@ export const FETCH_LIMITS = {
   followUpOffsetsMs: [0, 2 * MIN, 5 * MIN, 10 * MIN] as readonly number[],
   /** Each search starts this long before the last successful fetch, so a slow email is not missed. */
   searchOverlapMs: 10 * MIN,
+  /** Schedule (ticket 15), device local time: day runs from this hour to `nightStartHour`. */
+  dayStartHour: 7,
+  nightStartHour: 23,
+  /** Schedule: every 30 minutes by day, every 2 hours at night. Best effort: Android may run later. */
+  dayIntervalMs: 30 * MIN,
+  nightIntervalMs: 2 * HOUR,
 } as const;
 
 /**
@@ -159,4 +166,42 @@ export function recordUnits(state: MailFetchState, mailboxId: string, units: num
     mailboxes: { ...state.mailboxes, [mailboxId]: { ...mailbox, minute: open ? { start: minute.start, units: minute.units + units } : { start: now, units } } },
     day: { key: dayKeyOf(now), units: unitsToday(state, now) + units },
   };
+}
+
+export const EMPTY_BACKGROUND_STATE: BackgroundFetchState = { followUps: [], waits: {}, nextScheduleAt: null };
+
+/**
+ * Spec, fetch triggers: when the schedule fetches next after one at `now`. By day (07:00 to 23:00
+ * local), 30 minutes later; at night, 2 hours later but never past 07:00, so the day starts on time.
+ */
+export function nextScheduleAt(now: string): string {
+  const nowMs = Date.parse(now);
+  const midnight = Date.parse(dayStart(dayKeyOf(now)));
+  const dayFrom = midnight + FETCH_LIMITS.dayStartHour * HOUR;
+  const nightFrom = midnight + FETCH_LIMITS.nightStartHour * HOUR;
+  if (nowMs >= dayFrom && nowMs < nightFrom) return shift(now, FETCH_LIMITS.dayIntervalMs);
+  const dayStarts = nowMs < dayFrom ? dayFrom : Date.parse(nextLocalMidnight(now)) + FETCH_LIMITS.dayStartHour * HOUR;
+  return new Date(Math.min(nowMs + FETCH_LIMITS.nightIntervalMs, dayStarts)).toISOString();
+}
+
+/**
+ * Whether the schedule fetches at a wake at `now`: never scheduled, or its time came. A time
+ * further ahead than the longest interval was set before the clock moved back (SPEC.md section 12),
+ * and is due now rather than hours late.
+ */
+export function scheduleDue(nextAt: string | null, now: string): boolean {
+  if (nextAt === null) return true;
+  const ahead = Date.parse(nextAt) - Date.parse(now);
+  return ahead <= 0 || ahead > FETCH_LIMITS.nightIntervalMs;
+}
+
+/**
+ * The one background wake: the earliest follow-up, paced wait or scheduled fetch. A schedule never
+ * set, or set before the clock moved back, counts from `now`. A time in the past wakes at once.
+ */
+export function nextWake(state: BackgroundFetchState, now: string): string {
+  const scheduled = state.nextScheduleAt;
+  const stale = scheduled === null || Date.parse(scheduled) - Date.parse(now) > FETCH_LIMITS.nightIntervalMs;
+  const schedule = stale ? nextScheduleAt(now) : scheduled;
+  return [...state.followUps, ...Object.values(state.waits)].reduce((a, b) => (b < a ? b : a), schedule);
 }

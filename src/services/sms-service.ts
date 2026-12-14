@@ -41,7 +41,7 @@ export class SmsService {
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
     /** Bank email debits a fetch found (mail-sync.ts). */
-    emailQueue: EmailSignalQueue = new EmailSignalQueue(),
+    emailQueue: EmailSignalQueue = new EmailSignalQueue(deps.settings),
   ) {
     this.writes = new LedgerWrites(repos, deps);
     this.assigner = new SignalAssigner(repos, this.writes, deps);

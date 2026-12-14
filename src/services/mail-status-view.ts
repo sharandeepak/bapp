@@ -17,7 +17,8 @@ export type MailboxStatusRow = { id: string; address: string; line: string; disc
  * names, for the list shown before connecting, and `supportedBanksText` joined (null when none).
  * `connectedAddress`: the first connected mailbox, for onboarding's "Connected: <address>".
  * `reconnectId`: the first disconnected mailbox, which onboarding offers to reconnect.
- * `connectHint`: the Connect row's second line.
+ * `connectHint`: the Connect row's second line. `backgroundNote` (ticket 15): how bank email is
+ * checked with bapp closed, and that a force-stop stops it; null while no mailbox is connected.
  */
 export type MailStatusView = {
   mailboxes: MailboxStatusRow[];
@@ -28,7 +29,15 @@ export type MailStatusView = {
   connectedAddress: string | null;
   reconnectId: string | null;
   connectHint: string;
+  backgroundNote: string | null;
 };
+
+/**
+ * Ticket 15, Payment detection. Android drops a force-stopped app's background work until the app
+ * opens again, and bapp cannot tell a force-stop apart from Android holding the work back.
+ */
+export const BACKGROUND_NOTE =
+  'While bapp is closed, bank email is checked every 30 min by day and every 2 hours at night, when Android allows. If you force-stop bapp, checks stop until you open it again.';
 
 const PAUSED: Partial<Record<FetchSkipReason, string>> = {
   fuse: 'Paused: daily limit reached, resumes at midnight',
@@ -70,5 +79,6 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
     connectedAddress: listed.find((m) => m.state === 'connected')?.address ?? null,
     reconnectId: listed.find((m) => m.state === 'needs-reconnect')?.id ?? null,
     connectHint: banksText ? `Read-only. Supported: ${banksText}` : 'Read-only',
+    backgroundNote: listed.some((m) => m.state === 'connected') ? BACKGROUND_NOTE : null,
   };
 }

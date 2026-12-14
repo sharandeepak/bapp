@@ -16,6 +16,14 @@ export class MailboxNotConnectedError extends Error {
   }
 }
 
+/** The email was deleted between the search and the read. */
+export class MailMessageGoneError extends Error {
+  constructor() {
+    super('That email is no longer in the mailbox.');
+    this.name = 'MailMessageGoneError';
+  }
+}
+
 /** You closed Google's account picker or consent screen. Nothing changed. */
 export class MailConnectCancelledError extends Error {
   constructor() {
@@ -63,7 +71,7 @@ export interface MailRepository {
   authorize(mailboxId: string): Promise<MailAuthorization>;
   /** Throws `MailRateLimitError` or `MailboxNotConnectedError` (consent lost marks the mailbox `needs-reconnect`). */
   search(mailboxId: string, query: MailQuery): Promise<MailSearch>;
-  /** Throws `MailRateLimitError` or `MailboxNotConnectedError`, or when the message is gone. */
+  /** Throws `MailRateLimitError` or `MailboxNotConnectedError`, or `MailMessageGoneError` when the message was deleted. */
   read(mailboxId: string, messageId: string): Promise<MailRead>;
   /**
    * The sender address and received time of one message, without its subject or body: how a bank

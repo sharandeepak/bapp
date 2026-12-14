@@ -12,6 +12,7 @@ import { gmailSearches } from './gmail-query';
 import {
   MailboxNotConnectedError,
   MailConnectCancelledError,
+  MailMessageGoneError,
   MailRateLimitError,
   type MailAuthorization,
   type MailRead,
@@ -70,14 +71,6 @@ export class MailProviderError extends Error {
   constructor(readonly status: number) {
     super(`Gmail didn't answer (error ${status}). Try again later.`);
     this.name = 'MailProviderError';
-  }
-}
-
-/** The email was deleted between the search and the read. */
-export class MailMessageGoneError extends Error {
-  constructor() {
-    super('That email is no longer in the mailbox.');
-    this.name = 'MailMessageGoneError';
   }
 }
 

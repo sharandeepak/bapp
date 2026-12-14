@@ -1,3 +1,4 @@
+import { MailMessageGoneError } from '@/repositories/mail';
 import { MemoryMailRepository, READ_UNITS, SEARCH_UNITS, SENDER_UNITS } from '@/repositories/mail/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
@@ -689,6 +690,22 @@ describe('MailSyncService: daily discovery', () => {
     expect(fetches[0].searches).toEqual([`read ${at(-24 * HOUR)}`, `count ${at(-24 * HOUR)}`]);
   });
 
+  it('never discovered and the fuse holds discovery back all day: ids read that day are kept, so the next day\'s discovery reads none again', async () => {
+    const { mailboxes } = yesterday(0);
+    const { discoveredAt: _none, ...old } = mailboxes.mb1;
+    const { fetches } = await days([
+      // Over 75% today: regular fetches only. m1 is read at 10:30.
+      { ms: 0, emails: [hdfcDebited('m1', -MIN)], fetchState: { mailboxes: { mb1: old }, day: { key: '2026-12-14', units: 7500 } } },
+      { ms: HOUR },
+      // The regular window has moved past m1.
+      { ms: 2 * HOUR },
+      // 00:30 the next local day: the first discovery looks back one day, over m1.
+      { ms: 14 * HOUR },
+    ]);
+    expect(fetches.map((f) => f.reads)).toEqual([['m1'], [], [], []]);
+    expect(fetches[3].searches).toEqual([`read ${at(-10 * HOUR)}`, `count ${at(-10 * HOUR)}`]);
+  });
+
   it('an HDFC alert the count search also finds is read once, in full, and not counted', async () => {
     const { fetches, unsupported } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN)] }]);
     expect(fetches[0].reads).toEqual(['m1']);
@@ -707,11 +724,16 @@ describe('MailSyncService: daily discovery', () => {
     expect(unsupported).toEqual({ sbi: { name: 'State Bank of India', count: 1, seen: ['mb1/s1'], latest: { mailboxId: 'mb1', messageId: 's1', receivedAt: at(MIN) } } });
   });
 
-  it(`checks at most ${DISCOVERY.maxSenderChecks} senders per discovery, and still finishes it`, async () => {
-    const many = Array.from({ length: DISCOVERY.maxSenderChecks + 1 }, (_, i) => canara(`c${i}`, MIN));
+  it.each<{ case: string; alerts: number; expected: number }>([
+    { case: `exactly ${DISCOVERY.maxSenderChecks} alerts: every one checked`, alerts: DISCOVERY.maxSenderChecks, expected: DISCOVERY.maxSenderChecks },
+    { case: `one past ${DISCOVERY.maxSenderChecks}: the newest ${DISCOVERY.maxSenderChecks} checked`, alerts: DISCOVERY.maxSenderChecks + 1, expected: DISCOVERY.maxSenderChecks },
+  ])('sender checks per discovery, $case, and the discovery still finishes', async ({ alerts, expected }) => {
+    // c0 is the oldest, so the one past the limit leaves c0 unchecked.
+    const many = Array.from({ length: alerts }, (_, i) => canara(`c${i}`, MIN + i));
     const { fetches, unsupported, state } = await days([{ ms: 3 * MIN, emails: many }]);
-    expect(fetches[0].senders).toHaveLength(DISCOVERY.maxSenderChecks);
-    expect(unsupported?.canara.count).toBe(DISCOVERY.maxSenderChecks);
+    expect(fetches[0].senders).toHaveLength(expected);
+    expect(fetches[0].senders.includes('c0')).toBe(alerts === expected);
+    expect(unsupported?.canara.count).toBe(expected);
     expect(state?.mailboxes.mb1.discoveredAt).toBe(at(3 * MIN));
   });
 
@@ -724,6 +746,45 @@ describe('MailSyncService: daily discovery', () => {
     expect(fetches[0].searches).toEqual([`read ${MONTH_START}`]);
     expect(fetches[1]).toEqual({ searches: [`read ${at(-7 * MIN)}`, `count ${at(-7 * MIN)}`], reads: [], senders: ['c1'], units: 2 * SEARCH_UNITS + SENDER_UNITS });
     expect(state?.mailboxes.mb1).toMatchObject({ lastSuccessAt: at(24 * HOUR), discoveredAt: at(24 * HOUR) });
+  });
+
+  it('an email deleted between the count search and its sender check is skipped: the Refresh goes on and counts the rest', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    mail.deliver('mb1', canara('c1', MIN));
+    mail.deliver('mb1', canara('c2', 2 * MIN));
+    const readSender = mail.readSender.bind(mail);
+    mail.readSender = async (mailboxId, messageId) => {
+      if (messageId === 'c2') throw new MailMessageGoneError();
+      return readSender(mailboxId, messageId);
+    };
+    const result = await createServices(repos, { clock, ids: sequentialIds() }).mailSync.refresh();
+    expect(result.paused).toBeNull();
+    expect((await repos.settings.get('unsupportedBanks'))?.canara.seen).toEqual(['mb1/c1']);
+    expect((await repos.settings.get('mailFetch'))?.mailboxes.mb1.discoveredAt).toBe(at(3 * MIN));
+  });
+
+  it(`a sender check of a deleted email still counts toward the ${DISCOVERY.maxSenderChecks} per discovery`, async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    // c0 is the oldest; the newest is deleted between the count search and its sender check.
+    const gone = `c${DISCOVERY.maxSenderChecks}`;
+    for (let i = 0; i <= DISCOVERY.maxSenderChecks; i++) mail.deliver('mb1', canara(`c${i}`, MIN + i));
+    const asked: string[] = [];
+    const readSender = mail.readSender.bind(mail);
+    mail.readSender = async (mailboxId, messageId) => {
+      asked.push(messageId);
+      if (messageId === gone) throw new MailMessageGoneError();
+      return readSender(mailboxId, messageId);
+    };
+    await createServices(repos, { clock, ids: sequentialIds() }).mailSync.refresh();
+    expect(asked).toHaveLength(DISCOVERY.maxSenderChecks);
+    expect(asked).not.toContain('c0');
+    expect((await repos.settings.get('unsupportedBanks'))?.canara.count).toBe(DISCOVERY.maxSenderChecks - 1);
   });
 
   it('a provider that cannot search by domain: the count search holds known senders only', async () => {

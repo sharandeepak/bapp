@@ -10,7 +10,7 @@
 // accounts, and once a local day a discovery of every supported bank plus a count of banks bapp
 // cannot read yet, from their senders alone.
 import { periodKeyOf, periodStart } from '@/lib/period';
-import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from '@/repositories/mail';
+import { MailboxNotConnectedError, MailConnectCancelledError, MailMessageGoneError, MailRateLimitError, type MailSenderRead } from '@/repositories/mail';
 import type { AccountKey } from '@/types/accounts';
 import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
@@ -409,12 +409,12 @@ class MailboxFetch {
 
   /**
    * Ids read are kept from the earliest time a later search of this mailbox starts: the regular
-   * window or, when earlier, the next discovery's (10 minutes before the last discovery). So the
-   * daily discovery never reads an alert a regular fetch read that day.
+   * window or, when earlier, the next discovery's (10 minutes before the last discovery, or one day
+   * back while none has run in full). So the daily discovery never reads an alert a regular fetch read.
    */
   private keptRead(discoveredAt: string | undefined): Record<string, string> {
-    const nextDiscovery = discoveredAt === undefined ? null : shift(discoveredAt, -FETCH_LIMITS.searchOverlapMs);
-    const from = nextDiscovery !== null && nextDiscovery < this.receivedAfter ? nextDiscovery : this.receivedAfter;
+    const nextDiscovery = discoveredAt === undefined ? shift(this.askedAt, -DISCOVERY.firstLookBackMs) : shift(discoveredAt, -FETCH_LIMITS.searchOverlapMs);
+    const from = nextDiscovery < this.receivedAfter ? nextDiscovery : this.receivedAfter;
     return Object.fromEntries([...this.read].filter(([, receivedAt]) => receivedAt >= from));
   }
 
@@ -506,8 +506,9 @@ class MailboxFetch {
   /**
    * Spec, discovery: searches the banks bapp cannot read and checks only the sender of each match
    * not seen before, never its subject or body. Ids the read search found are a supported bank's
-   * own alerts. At most `DISCOVERY.maxSenderChecks` senders per discovery; the rest wait for the
-   * next one. True when it ran; false when the call gate stopped it.
+   * own alerts. At most `DISCOVERY.maxSenderChecks` senders per discovery, newest first; the older
+   * rest are not counted, since the next discovery starts 10 minutes before this one. True when it
+   * ran; false when the call gate stopped it.
    */
   private async countUnsupported(query: MailQuery, readIds: ReadonlySet<string>): Promise<boolean> {
     const { mail } = this.repos;
@@ -521,9 +522,18 @@ class MailboxFetch {
       if (readIds.has(messageId) || this.read.has(messageId) || seen.has(`${this.mailbox.id}/${messageId}`)) continue;
       if (checks >= DISCOVERY.maxSenderChecks) break;
       if (this.stopped()) return false;
-      const { sender, units } = await mail.readSender(this.mailbox.id, messageId);
-      this.spent(units);
+      // A check of a deleted email is still a call, so it counts toward the limit.
       checks += 1;
+      let read: MailSenderRead;
+      try {
+        read = await mail.readSender(this.mailbox.id, messageId);
+      } catch (error) {
+        // Deleted since the search: nothing to count, and the count must not fail the fetch.
+        if (error instanceof MailMessageGoneError) continue;
+        throw error;
+      }
+      const { sender, units } = read;
+      this.spent(units);
       const bank = unsupportedBank(sender.from, BANK_PROFILES, BANK_DIRECTORY);
       if (bank) this.unsupported.push({ ...bank, mailboxId: this.mailbox.id, messageId, receivedAt: sender.receivedAt });
     }

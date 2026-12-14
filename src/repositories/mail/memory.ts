@@ -1,6 +1,6 @@
 import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
 
-import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError, type MailAuthorization, type MailRead, type MailRepository, type MailSearch, type MailSenderRead } from './index';
+import { MailboxNotConnectedError, MailConnectCancelledError, MailMessageGoneError, MailRateLimitError, type MailAuthorization, type MailRead, type MailRepository, type MailSearch, type MailSenderRead } from './index';
 
 /** What one search or read costs. Gmail's numbers: messages.list 5 units, messages.get with the full body 60, with headers only 20. */
 export const SEARCH_UNITS = 5;
@@ -119,7 +119,7 @@ export class MemoryMailRepository implements MailRepository {
   async readSender(mailboxId: string, messageId: string): Promise<MailSenderRead> {
     this.check(mailboxId);
     const message = (this.messages.get(mailboxId) ?? []).find((m) => m.id === messageId);
-    if (!message) throw new Error(`Message ${messageId} not found`);
+    if (!message) throw new MailMessageGoneError();
     this.calls.push({ kind: 'sender', mailboxId, messageId, units: SENDER_UNITS });
     return { sender: { id: message.id, from: message.from, receivedAt: message.receivedAt }, units: SENDER_UNITS };
   }

@@ -24,6 +24,7 @@ export function UnreadableEmailsSection() {
   const unsupported = useUnsupportedBanks();
   const fadeIn = useCrossfadeIn();
   const sharing = unreadable.shareState.status === 'running';
+  const unreadableShareFailed = unreadable.shareState.status === 'error';
 
   const unreadableShown = unreadable.state.status === 'error' || (unreadable.state.status === 'ready' && unreadable.state.data !== null);
   const banks = unsupported.state.status === 'ready' ? unsupported.state.data : [];
@@ -59,14 +60,11 @@ export function UnreadableEmailsSection() {
               onPress={sharing ? undefined : () => void unreadable.share()}
               // While sharing, the row reads its visible "Sharing…" label.
               accessibilityLabel={sharing ? undefined : 'Share sample, digits hidden'}
-              divider={unsupportedShown}
+              // The divider goes under the failure line when it shows, so the line stays with this row.
+              divider={unsupportedShown && !unreadableShareFailed}
               testID="unreadable-share-row"
             />
-            {unreadable.shareState.status === 'error' ? (
-              <AppText variant="label" style={[styles.failure, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
-                {"Couldn't share the sample. Try again."}
-              </AppText>
-            ) : null}
+            {unreadableShareFailed ? <ShareFailure text="Couldn't share the sample. Try again." divider={unsupportedShown} /> : null}
           </>
         ) : null}
 
@@ -82,13 +80,14 @@ export function UnreadableEmailsSection() {
         {banks.map((bank, i) => {
           const mine = unsupported.sharingKey === bank.key;
           const busy = mine && unsupported.shareState.status === 'running';
-          const status = `${bank.detail}. ${HINT}`;
+          const failed = mine && unsupported.shareState.status === 'error';
+          const last = i === banks.length - 1;
           return (
             <Animated.View key={bank.key} entering={fadeIn}>
               <Row
                 icon={MailIcon}
                 label={bank.line}
-                status={{ text: status, color: colors.textMuted }}
+                status={{ text: `${bank.detail}. ${HINT}`, color: colors.textMuted }}
                 control={
                   <TextLink
                     label={busy ? 'Sharing…' : 'Share sample'}
@@ -98,20 +97,33 @@ export function UnreadableEmailsSection() {
                     testID={`unsupported-share-${bank.key}`}
                   />
                 }
-                accessibilityLabel={`${bank.line}. ${status}`}
-                divider={i < banks.length - 1}
+                // A row with a control is not one accessible element: the reader reads the label, the
+                // status line and the link in turn, so no row label is set.
+                divider={!last && !failed}
                 testID={`unsupported-bank-${bank.key}`}
               />
-              {mine && unsupported.shareState.status === 'error' ? (
-                <AppText variant="label" style={[styles.failure, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
-                  {`Couldn't share the sample. ${unsupported.shareState.error.message}`}
-                </AppText>
+              {failed && unsupported.shareState.status === 'error' ? (
+                <ShareFailure text={`Couldn't share the sample. ${unsupported.shareState.error.message}`} divider={!last} />
               ) : null}
             </Animated.View>
           );
         })}
       </Section>
     </Animated.View>
+  );
+}
+
+/** The red line under a Share sample that failed. Draws the row divider itself when rows follow. */
+function ShareFailure({ text, divider }: { text: string; divider: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <AppText
+      variant="label"
+      style={[styles.failure, { color: colors.dangerInk, borderBottomColor: colors.hairline, borderBottomWidth: divider ? StyleSheet.hairlineWidth * 2 : 0 }]}
+      accessibilityLiveRegion="polite"
+    >
+      {text}
+    </AppText>
   );
 }
 

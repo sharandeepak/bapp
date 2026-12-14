@@ -2,7 +2,9 @@
 // permissions). Asks for the SMS and card permissions, opens the Android pages bapp needs, keeps
 // your answers about each UPI app's notifications and the notification samples (story 28), and
 // builds the views for You're set and Settings > Payment detection.
+import { MailboxNotConnectedError, MailMessageGoneError } from '@/repositories/mail';
 import type { PermissionState } from '@/types/device';
+import type { MailMessage } from '@/types/mail';
 import type { CardAccess } from '@/types/payments';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 import type { NotificationSample } from '@/types/signals';
@@ -28,6 +30,14 @@ const SAMPLES_MIME = 'text/plain';
 export type UnreadableEmailsView = { count: number; line: string };
 
 export type { UnsupportedBankView } from './unsupported-banks';
+
+/** Share sample for an unsupported bank: its newest alert's mailbox is gone or disconnected, or the email was deleted. */
+export class SampleUnavailableError extends Error {
+  constructor(bankName: string) {
+    super(`That alert can't be read now. Share works again after the next alert from ${bankName}, or after you reconnect Gmail if it was disconnected.`);
+    this.name = 'SampleUnavailableError';
+  }
+}
 
 export class PaymentDetectionService {
   constructor(
@@ -118,13 +128,20 @@ export class PaymentDetectionService {
   /**
    * Share sample for a bank bapp cannot read yet: reads its newest alert now, the only time bapp
    * reads that bank's email, and shares it with every digit masked (a download on web). Nothing is
-   * kept. Throws when the email can no longer be read (its mailbox was removed, or it was deleted).
+   * kept. Throws `SampleUnavailableError` when the email can no longer be read (its mailbox was
+   * removed or disconnected, or the email was deleted); a later discovery brings a newer alert.
    * One read outside the fetch policy: it runs only on a tap.
    */
   async shareUnsupportedSample(key: string): Promise<SamplesShareResult> {
     const bank = (await this.deps.settings.get('unsupportedBanks'))[key];
     if (!bank || bank.count === 0) return { count: 0, shared: false, fileName: null };
-    const { message } = await this.repos.mail.read(bank.latest.mailboxId, bank.latest.messageId);
+    let message: MailMessage;
+    try {
+      ({ message } = await this.repos.mail.read(bank.latest.mailboxId, bank.latest.messageId));
+    } catch (error) {
+      if (error instanceof MailboxNotConnectedError || error instanceof MailMessageGoneError) throw new SampleUnavailableError(bank.name);
+      throw error;
+    }
     const fileName = `bapp-unsupported-bank-sample-${this.deps.clock.now().slice(0, 10)}.txt`;
     const uri = await this.repos.files.writeText(fileName, unsupportedSampleText(bank, message));
     const shared = await this.repos.sharer.isAvailable();

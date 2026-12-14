@@ -1,7 +1,7 @@
 import type { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/memory';
 import type { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import type { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
-import { MailboxNotConnectedError } from '@/repositories/mail';
+import { MailMessageGoneError, MailRateLimitError } from '@/repositories/mail';
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
@@ -16,7 +16,7 @@ import { fixedClock } from './clock';
 import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import { sequentialIds } from './ids';
-import { PaymentDetectionService } from './payment-detection-service';
+import { PaymentDetectionService, SampleUnavailableError } from './payment-detection-service';
 import { SettingsService } from './settings-service';
 
 const NOW = '2026-12-09T12:00:00.000Z';
@@ -294,11 +294,31 @@ describe('PaymentDetectionService unsupported banks', () => {
     expect(repos.files.written.size).toBe(0);
   });
 
-  it('share: the mailbox was removed since, so the email cannot be read: the error says so, nothing is shared', async () => {
+  it.each<{ case: string; act: (mail: MemoryMailRepository) => Promise<void> | void }>([
+    { case: 'its mailbox was removed', act: (mail) => mail.disconnect('mb1') },
+    { case: 'its mailbox lost consent', act: (mail) => mail.loseConsent('mb1') },
+    {
+      case: 'the email was deleted',
+      act: (mail) => {
+        mail.read = async () => {
+          throw new MailMessageGoneError();
+        };
+      },
+    },
+  ])('share: $case, so the email cannot be read: a plain reason, nothing is shared', async ({ act }) => {
     const { service, settings, repos, mail } = withMail();
     await settings.set('unsupportedBanks', canara);
-    await mail.disconnect('mb1');
-    await expect(service.shareUnsupportedSample('canara')).rejects.toBeInstanceOf(MailboxNotConnectedError);
+    await act(mail);
+    const error: unknown = await service.shareUnsupportedSample('canara').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SampleUnavailableError);
+    expect((error as Error).message).toBe("That alert can't be read now. Share works again after the next alert from Canara Bank, or after you reconnect Gmail if it was disconnected.");
     expect(repos.sharer.shared).toEqual([]);
+  });
+
+  it('share: another failure (a rate limit) is thrown as it is', async () => {
+    const { service, settings, mail } = withMail();
+    await settings.set('unsupportedBanks', canara);
+    mail.rateLimit();
+    await expect(service.shareUnsupportedSample('canara')).rejects.toBeInstanceOf(MailRateLimitError);
   });
 });

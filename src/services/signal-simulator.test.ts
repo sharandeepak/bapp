@@ -5,6 +5,7 @@ import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry, Wallet } from '@/types/ledger';
+import type { Mailbox } from '@/types/mail';
 import type { InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 
@@ -128,7 +129,7 @@ describe('SignalSimulatorService: UPI notifications', () => {
 describe('SignalSimulatorService: bank email', () => {
   const MAILBOX = { id: 'web', address: 'you@example.com', state: 'connected', connectedAt: ONBOARDED } as const;
 
-  async function emailSetup(entries: Entry[], mailboxes = [MAILBOX]) {
+  async function emailSetup(entries: Entry[], mailboxes: Mailbox[] = [MAILBOX]) {
     const mail = new MemoryMailRepository([...mailboxes]);
     const repos = { ...memoryRepositories(), mail };
     const services = createServices(repos, { clock: fixedClock(NOW), ids: sequentialIds() });
@@ -152,6 +153,22 @@ describe('SignalSimulatorService: bank email', () => {
     const debits = (await repos.entries.list({ direction: 'out', limit: 10 })).items;
     expect(debits).toEqual(expected.entries.map((e) => expect.objectContaining(e)));
     expect(await repos.paymentSignals.listByStatus('unassigned')).toHaveLength(expected.review);
+  });
+
+  // Ticket 14 on web: with a second fake mailbox the alert lands in both, and Refresh still makes one entry.
+  it.each<{ case: string; entries: Entry[]; entryId: string | null; expected: { entries: Partial<Entry>[]; review: number; signals: number } }>([
+    { case: 'a pending payment: confirmed once', entries: [hold('p1')], entryId: 'p1', expected: { entries: [{ status: 'confirmed', verification: 'email' }], review: 0, signals: 1 } },
+    { case: 'an unknown payee: one To review row', entries: [], entryId: null, expected: { entries: [], review: 1, signals: 1 } },
+  ])('two mailboxes, $case', async ({ entries, entryId, expected }) => {
+    const { repos, services } = await emailSetup(entries, [MAILBOX, { ...MAILBOX, id: 'mb2', address: 'second@example.com' }]);
+    await services.simulator.simulateBankEmail(entryId);
+    await services.mailSync.refresh();
+    expect((await repos.entries.list({ direction: 'out', limit: 10 })).items).toEqual(expected.entries.map((e) => expect.objectContaining(e)));
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toHaveLength(expected.review);
+    // The alert was read from both mailboxes, and saved once.
+    expect(repos.mail.calls.filter((c) => c.kind === 'read').map((c) => c.mailboxId).sort()).toEqual(['mb2', 'web']);
+    const saved = await Promise.all(['e-web-sim-id-1', 'e-mb2-sim-id-1'].map((id) => repos.paymentSignals.get(id)));
+    expect(saved.filter((s) => s !== null)).toHaveLength(expected.signals);
   });
 
   it.each<{ case: string; entries: Entry[]; entryId: string | null; mailboxes: (typeof MAILBOX)[]; error: unknown }>([

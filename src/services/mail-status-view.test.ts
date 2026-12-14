@@ -83,27 +83,32 @@ describe('mailStatusView', () => {
 });
 
 // SPEC.md section 5, connected mailboxes, and section 8, Payment detection: a disconnected mailbox
-// shows "Gmail disconnected" with Reconnect; Connect Gmail shows while fewer than the limit are
-// connected (one in ticket 13; ticket 14 allows two). The supported-bank list shows before connecting.
-describe('mailStatusView: disconnected rows and Connect Gmail', () => {
-  it.each<{ case: string; mailboxes: Mailbox[]; expected: Pick<MailStatusView, 'mailboxes' | 'canConnect'> }>([
-    { case: 'no mailbox: Connect Gmail', mailboxes: [], expected: { mailboxes: [], canConnect: true } },
+// shows "Gmail disconnected" with Reconnect. Up to two mailboxes: "Connect Gmail" with none, "Add
+// Gmail account" with one (connected or disconnected), nothing with two. The supported-bank list
+// shows before connecting.
+describe('mailStatusView: disconnected rows and Add Gmail account', () => {
+  const row = (id: string, line: string, disconnected = false): MailboxStatusRow => ({ id, address: `${id}@example.com`, line, disconnected });
+  it.each<{ case: string; mailboxes: Mailbox[]; expected: Pick<MailStatusView, 'mailboxes' | 'canConnect' | 'connectLabel'> }>([
+    { case: 'no mailbox: Connect Gmail', mailboxes: [], expected: { mailboxes: [], canConnect: true, connectLabel: 'Connect Gmail' } },
+    { case: 'one connected: Add Gmail account', mailboxes: [mb('mb1')], expected: { mailboxes: [row('mb1', 'Last fetched 4 min ago')], canConnect: true, connectLabel: 'Add Gmail account' } },
     {
-      case: 'one connected: no Connect',
-      mailboxes: [mb('mb1')],
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 4 min ago', disconnected: false }], canConnect: false },
-    },
-    {
-      case: 'disconnected: "Gmail disconnected", not when it was last fetched, and no Connect',
+      case: 'one disconnected: "Gmail disconnected", not when it was last fetched, and Add Gmail account',
       mailboxes: [mb('mb1', 'needs-reconnect')],
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Gmail disconnected', disconnected: true }], canConnect: false },
+      expected: { mailboxes: [row('mb1', 'Gmail disconnected', true)], canConnect: true, connectLabel: 'Add Gmail account' },
     },
-    { case: 'only a removed one: Connect Gmail', mailboxes: [mb('mb1', 'removed')], expected: { mailboxes: [], canConnect: true } },
+    { case: 'two connected: no third', mailboxes: [mb('mb1'), mb('mb2')], expected: { mailboxes: [row('mb1', 'Last fetched 4 min ago'), row('mb2', 'Not fetched yet')], canConnect: false, connectLabel: 'Add Gmail account' } },
+    {
+      case: 'one connected and one disconnected: the disconnected one still counts, no third',
+      mailboxes: [mb('mb1'), mb('mb2', 'needs-reconnect')],
+      expected: { mailboxes: [row('mb1', 'Last fetched 4 min ago'), row('mb2', 'Gmail disconnected', true)], canConnect: false, connectLabel: 'Add Gmail account' },
+    },
+    { case: 'only a removed one: Connect Gmail', mailboxes: [mb('mb1', 'removed')], expected: { mailboxes: [], canConnect: true, connectLabel: 'Connect Gmail' } },
+    { case: 'one connected, one removed: Add Gmail account', mailboxes: [mb('mb1'), mb('mb2', 'removed')], expected: { mailboxes: [row('mb1', 'Last fetched 4 min ago')], canConnect: true, connectLabel: 'Add Gmail account' } },
   ])('$case', ({ mailboxes, expected }) => {
     // Fetched 4 minutes ago: a disconnected mailbox still says "Gmail disconnected".
     const state: MailFetchState = { mailboxes: { mb1: fetched(ago(4 * MIN)) }, day: null };
-    const view = mailStatusView(mailboxes, state, NOW, BANKS);
-    expect({ mailboxes: view.mailboxes, canConnect: view.canConnect }).toEqual(expected);
+    const { mailboxes: rows, canConnect, connectLabel } = mailStatusView(mailboxes, state, NOW, BANKS);
+    expect({ mailboxes: rows, canConnect, connectLabel }).toEqual(expected);
   });
 
   it('lists the supported banks', () => {
@@ -112,21 +117,43 @@ describe('mailStatusView: disconnected rows and Connect Gmail', () => {
 });
 
 // .scratch/bank-email/spec.md, onboarding, and SPEC.md section 8: what the Connect Gmail step and
-// the Connect row show. A disconnected mailbox is offered Reconnect, never Connect (it counts toward
-// the limit).
+// the Connect row show. Onboarding lists every connected address and offers "Add another Gmail"
+// while one more fits. A disconnected mailbox is offered Reconnect.
 describe('mailStatusView: onboarding step and Connect row text', () => {
-  type Shown = Pick<MailStatusView, 'connectedAddress' | 'reconnectId' | 'supportedBanksText' | 'connectHint'>;
+  type Shown = Pick<MailStatusView, 'connectedAddresses' | 'reconnectId' | 'supportedBanksText' | 'connectHint'>;
+  const banks = { supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' };
   it.each<{ case: string; mailboxes: Mailbox[]; banks?: { name: string }[]; expected: Shown }>([
-    { case: 'none connected', mailboxes: [], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
-    { case: 'connected: its address', mailboxes: [mb('mb1')], expected: { connectedAddress: 'mb1@example.com', reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
-    { case: 'disconnected: Reconnect it', mailboxes: [mb('mb1', 'needs-reconnect')], expected: { connectedAddress: null, reconnectId: 'mb1', supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
-    { case: 'removed: as if none', mailboxes: [mb('mb1', 'removed')], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
-    { case: 'one disconnected, one connected (ticket 14): each field picks its own', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2')], expected: { connectedAddress: 'mb2@example.com', reconnectId: 'mb1', supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' } },
-    { case: 'two banks, joined', mailboxes: [], banks: [{ name: 'HDFC Bank' }, { name: 'Axis Bank' }], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: 'HDFC Bank, Axis Bank', connectHint: 'Read-only. Supported: HDFC Bank, Axis Bank' } },
-    { case: 'no supported bank yet', mailboxes: [], banks: [], expected: { connectedAddress: null, reconnectId: null, supportedBanksText: null, connectHint: 'Read-only' } },
-  ])('$case', ({ mailboxes, banks = BANKS, expected }) => {
-    const { connectedAddress, reconnectId, supportedBanksText, connectHint } = mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, banks);
-    expect({ connectedAddress, reconnectId, supportedBanksText, connectHint }).toEqual(expected);
+    { case: 'none connected', mailboxes: [], expected: { connectedAddresses: [], reconnectId: null, ...banks } },
+    { case: 'connected: its address', mailboxes: [mb('mb1')], expected: { connectedAddresses: ['mb1@example.com'], reconnectId: null, ...banks } },
+    { case: 'two connected: both addresses, in connect order', mailboxes: [mb('mb1'), mb('mb2')], expected: { connectedAddresses: ['mb1@example.com', 'mb2@example.com'], reconnectId: null, ...banks } },
+    { case: 'disconnected: Reconnect it', mailboxes: [mb('mb1', 'needs-reconnect')], expected: { connectedAddresses: [], reconnectId: 'mb1', ...banks } },
+    { case: 'removed: as if none', mailboxes: [mb('mb1', 'removed')], expected: { connectedAddresses: [], reconnectId: null, ...banks } },
+    { case: 'one disconnected, one connected: each field picks its own', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2')], expected: { connectedAddresses: ['mb2@example.com'], reconnectId: 'mb1', ...banks } },
+    { case: 'two banks, joined', mailboxes: [], banks: [{ name: 'HDFC Bank' }, { name: 'Axis Bank' }], expected: { connectedAddresses: [], reconnectId: null, supportedBanksText: 'HDFC Bank, Axis Bank', connectHint: 'Read-only. Supported: HDFC Bank, Axis Bank' } },
+    { case: 'no supported bank yet', mailboxes: [], banks: [], expected: { connectedAddresses: [], reconnectId: null, supportedBanksText: null, connectHint: 'Read-only' } },
+  ])('$case', ({ mailboxes, banks: names = BANKS, expected }) => {
+    const { connectedAddresses, reconnectId, supportedBanksText, connectHint } = mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, names);
+    expect({ connectedAddresses, reconnectId, supportedBanksText, connectHint }).toEqual(expected);
+  });
+});
+
+// Ticket 14, onboarding: once a mailbox is connected the step says which ones, and offers a second
+// action: Reconnect a disconnected mailbox first, else "Add Gmail account" while one more fits.
+describe('mailStatusView: onboarding second action', () => {
+  type Shown = Pick<MailStatusView, 'connectedText' | 'addAnotherLabel' | 'reconnectAddress'>;
+  it.each<{ case: string; mailboxes: Mailbox[]; expected: Shown }>([
+    { case: 'none: no text, no second action', mailboxes: [], expected: { connectedText: null, addAnotherLabel: null, reconnectAddress: null } },
+    { case: 'one connected: Add Gmail account', mailboxes: [mb('mb1')], expected: { connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', reconnectAddress: null } },
+    { case: 'two connected: both named, no second action', mailboxes: [mb('mb1'), mb('mb2')], expected: { connectedText: 'Connected: mb1@example.com and mb2@example.com', addAnotherLabel: null, reconnectAddress: null } },
+    { case: 'one connected, one disconnected: Reconnect, naming the account', mailboxes: [mb('mb1'), mb('mb2', 'needs-reconnect')], expected: { connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Reconnect Gmail', reconnectAddress: 'mb2@example.com' } },
+    { case: 'only a disconnected one: the first action is Reconnect, no second', mailboxes: [mb('mb1', 'needs-reconnect')], expected: { connectedText: null, addAnotherLabel: null, reconnectAddress: 'mb1@example.com' } },
+    { case: 'one connected, one removed: Add Gmail account', mailboxes: [mb('mb1'), mb('mb2', 'removed')], expected: { connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', reconnectAddress: null } },
+    { case: 'disconnected listed before the connected one: still Reconnect it', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2')], expected: { connectedText: 'Connected: mb2@example.com', addAnotherLabel: 'Reconnect Gmail', reconnectAddress: 'mb1@example.com' } },
+    { case: 'two disconnected: the first is offered, no second action', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2', 'needs-reconnect')], expected: { connectedText: null, addAnotherLabel: null, reconnectAddress: 'mb1@example.com' } },
+    { case: 'connected, removed, then disconnected: the removed one is skipped', mailboxes: [mb('mb1'), mb('mb2', 'removed'), mb('mb3', 'needs-reconnect')], expected: { connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Reconnect Gmail', reconnectAddress: 'mb3@example.com' } },
+  ])('$case', ({ mailboxes, expected }) => {
+    const { connectedText, addAnotherLabel, reconnectAddress } = mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, BANKS);
+    expect({ connectedText, addAnotherLabel, reconnectAddress }).toEqual(expected);
   });
 });
 

@@ -1,17 +1,20 @@
 // Onboarding step 8: Connect Gmail (.scratch/bank-email/spec.md, onboarding; SPEC.md F1 and
 // section 5, bank email). Optional. Shows a sample bank alert email, what bapp reads, and the
 // supported banks before you connect. "Connect Gmail" opens Google's account picker and consent;
-// once connected, the address crossfades in. Ticket 14 adds "Add another Gmail".
+// once connected, the address crossfades in. While one more mailbox fits (up to two), "Add Gmail
+// account" connects a second account; a disconnected one is offered Reconnect instead.
 import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
+import { TextLink } from '@/components/button';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useMailboxActions, useMailStatus } from '@/hooks/use-mail-fetch';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
 import { fontFamily, useTheme } from '@/theme';
 
 import { OnboardingFrame } from './frame';
-import { AllowBlock, Card, CheckLine, goToStep, type AllowView } from './parts';
+import { AllowBlock, Card, CheckLine, goToStep, useCrossfadeIn, type AllowView } from './parts';
 
 export function OnboardingGmail() {
   const { colors } = useTheme();
@@ -19,13 +22,17 @@ export function OnboardingGmail() {
   const nav = useOnboardingNav('gmail');
   const status = useMailStatus();
   const mailboxes = useMailboxActions();
+  const fadeIn = useCrossfadeIn();
 
   const data = status.state.status === 'ready' ? status.state.data : null;
-  const connectedAddress = data?.connectedAddress ?? null;
-  // A disconnected mailbox fills the one slot, so this step says so and offers Reconnect instead of Connect.
+  const connectedText = data?.connectedText ?? null;
+  // A disconnected mailbox is offered Reconnect before another account is added.
   const reconnectId = data?.reconnectId ?? null;
   const view: AllowView =
-    status.state.status === 'loading' ? 'loading' : status.state.status === 'error' ? 'error' : connectedAddress ? 'allowed' : reconnectId ? 'denied' : 'ask';
+    status.state.status === 'loading' ? 'loading' : status.state.status === 'error' ? 'error' : connectedText ? 'allowed' : reconnectId ? 'denied' : 'ask';
+  // Once one is connected: Reconnect the disconnected one, else "Add Gmail account" while one more fits.
+  const second = view === 'allowed' ? (data?.addAnotherLabel ?? null) : null;
+  const reconnectAddress = data?.reconnectAddress ?? null;
   const connecting = mailboxes.state.status === 'running';
   const failure = mailboxes.state.status === 'error' ? mailboxes.state.error.message : null;
 
@@ -61,7 +68,7 @@ export function OnboardingGmail() {
         <AllowBlock
           view={view}
           allowLabel={connecting ? 'Connecting…' : idleLabel}
-          allowedLabel={connectedAddress ? `Connected: ${connectedAddress}` : 'Connected'}
+          allowedLabel={connectedText ?? 'Connected'}
           allowBusy={connecting}
           onAllow={connect}
           deniedText="Gmail disconnected. Reconnect so bapp can read bank alert emails again."
@@ -73,6 +80,20 @@ export function OnboardingGmail() {
           onRetry={status.retry}
           testID="gmail"
         />
+        {second ? (
+          <Animated.View entering={fadeIn} style={styles.center}>
+            {reconnectAddress ? (
+              <AppText variant="label" style={{ color: colors.warningInk }} testID="gmail-disconnected-address">{`${reconnectAddress} disconnected`}</AppText>
+            ) : null}
+            <TextLink
+              label={connecting ? 'Connecting…' : second}
+              disabled={connecting}
+              onPress={connect}
+              accessibilityLabel={reconnectAddress && !connecting ? `Reconnect ${reconnectAddress}` : undefined}
+              testID="gmail-add-another"
+            />
+          </Animated.View>
+        ) : null}
         {failure ? (
           <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite" testID="gmail-connect-error">
             {failure}
@@ -101,4 +122,5 @@ export function OnboardingGmail() {
 
 const styles = StyleSheet.create({
   sample: { borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, gap: 4 },
+  center: { alignItems: 'center', gap: 4 },
 });

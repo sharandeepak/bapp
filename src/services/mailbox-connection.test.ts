@@ -133,15 +133,15 @@ describe('MailSyncService: consent lost', () => {
   });
 });
 
-// SPEC.md section 5, connected mailboxes, and section 8, Payment detection: Connect Gmail (one
-// mailbox in this ticket; ticket 14 allows two), Reconnect and Remove.
+// SPEC.md section 5, connected mailboxes, and section 8, Payment detection: Connect Gmail (up to
+// two mailboxes; second-mailbox.test.ts has the limit rows), Reconnect and Remove.
 describe('MailSyncService.connect', () => {
   it.each<{ case: string; mailboxes: Mailbox[]; cancel?: boolean; expected: Mailbox | null | typeof MailboxLimitError; listed: Record<string, string>; events: number; searched: string[] }>([
     { case: 'no mailbox: connected now, and its first sync is due at once', mailboxes: [], expected: { id: 'mb1', address: 'mailbox1@example.com', state: 'connected', connectedAt: NOW }, listed: { mb1: 'connected' }, events: 1, searched: ['mb1'] },
     { case: 'closed at the consent screen: nothing changes, no error', mailboxes: [], cancel: true, expected: null, listed: {}, events: 0, searched: [] },
     { case: 'a removed mailbox does not count toward the limit', mailboxes: [mailbox('mb1', { state: 'removed' })], expected: { id: 'mb2', address: 'mailbox2@example.com', state: 'connected', connectedAt: NOW }, listed: { mb1: 'removed', mb2: 'connected' }, events: 1, searched: ['mb2'] },
-    { case: 'one connected already: refused before any consent screen', mailboxes: [mailbox('mb1')], expected: MailboxLimitError, listed: { mb1: 'connected' }, events: 0, searched: [] },
-    { case: 'one disconnected: refused, Reconnect is the way back', mailboxes: [mailbox('mb1', { state: 'needs-reconnect' })], expected: MailboxLimitError, listed: { mb1: 'needs-reconnect' }, events: 0, searched: [] },
+    { case: 'two connected already: refused before any consent screen', mailboxes: [mailbox('mb1'), mailbox('mb2')], expected: MailboxLimitError, listed: { mb1: 'connected', mb2: 'connected' }, events: 0, searched: [] },
+    { case: 'one connected and one disconnected: refused, Reconnect is the way back', mailboxes: [mailbox('mb1'), mailbox('mb2', { state: 'needs-reconnect' })], expected: MailboxLimitError, listed: { mb1: 'connected', mb2: 'needs-reconnect' }, events: 0, searched: [] },
   ])('$case', async ({ mailboxes, cancel, expected, listed, events, searched }) => {
     const { mail, services, events: seen } = await setup({ mailboxes });
     if (cancel) mail.cancelNextConnect();

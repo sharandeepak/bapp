@@ -1,6 +1,6 @@
 // .scratch/bank-email/spec.md, mail access interface: one Gmail message (`format=full`) as the
 // provider-neutral `MailMessage`, with the body as plain text. No Gmail type leaves this folder.
-import type { MailMessage } from '@/types/mail';
+import type { MailMessage, MailSender } from '@/types/mail';
 
 type Header = { name: string; value: string };
 /** The parts of Gmail's `MessagePart` bapp reads. */
@@ -148,6 +148,11 @@ export function parseMailDate(value: string): string | null {
     offset = (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(1, 3)) * 60 + Number(digits.slice(3, 5))) * 60_000;
   }
   return new Date(local - offset).toISOString();
+}
+
+/** One Gmail message (`format=metadata`) as its sender address and received time. */
+export function gmailSender(json: GmailMessageJson): MailSender {
+  return { id: json.id, from: header(json.payload?.headers, 'from') ?? '', receivedAt: new Date(Number(json.internalDate ?? 0)).toISOString() };
 }
 
 /** One Gmail message as plain text. Prefers a non-blank text part, else the HTML part as text. */

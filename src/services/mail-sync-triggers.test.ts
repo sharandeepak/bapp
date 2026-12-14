@@ -55,7 +55,8 @@ async function setup(over: { mailboxes?: Mailbox[]; entries?: Entry[]; fetchStat
   const calls: { kind: 'search' | 'read'; mailboxId: string; at: string }[] = [];
   const search = mail.search.bind(mail);
   const read = mail.read.bind(mail);
-  mail.search = (id, query) => (calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
+  // Only the searches that read banks: a first sync's count search (ticket 19) is checked in mail-sync.test.ts.
+  mail.search = (id, query) => (query.senderDomains ? null : calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
   mail.read = (id, messageId) => (calls.push({ kind: 'read', mailboxId: id, at: clock.now() }), read(id, messageId));
   if (over.authorizeMs) {
     // Authorizing takes a network round trip on the phone: the clock moves on while it runs.
@@ -223,11 +224,12 @@ describe('MailSyncService: fetch state', () => {
     s.clock.set(at(40 * MIN));
     await s.build().mailSync.refresh();
     expect(s.calls.map((c) => `${c.kind} ${c.at}`)).toEqual([`search ${at(0)}`, `read ${at(0)}`, `search ${at(40 * MIN)}`]);
-    expect(s.mail.calls.filter((c) => c.kind === 'search').map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([MONTH_START, at(-10 * MIN)]);
+    expect(s.mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains).map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([MONTH_START, at(-10 * MIN)]);
   });
 
   it('clock moved back an hour: the search starts 10 minutes before now, not before the last fetch ahead of it', async () => {
-    const s = await setup({ fetchState: { mailboxes: { mb1: { lastSuccessAt: at(60 * MIN), read: {}, minute: null, backoff: null } }, day: null } });
+    // Discovered today already, so this fetch is a regular one.
+    const s = await setup({ fetchState: { mailboxes: { mb1: { lastSuccessAt: at(60 * MIN), read: {}, minute: null, backoff: null, discoveredAt: at(-MIN) } }, day: null } });
     s.mail.deliver('mb1', hdfcEmail('m1', -MIN));
     await s.services.mailSync.refresh();
     expect(s.mail.calls.map((c) => (c.kind === 'search' ? `search ${c.query.receivedAfter}` : `read ${c.messageId}`))).toEqual([`search ${at(-10 * MIN)}`, 'read m1']);
@@ -239,8 +241,9 @@ describe('MailSyncService: fetch state', () => {
     s.mail.deliver('mb1', hdfcEmail('m1', -MIN));
     await s.services.mailSync.refresh();
     const state = await s.services.settings.get('mailFetch');
-    expect(state.day).toEqual({ key: '2026-12-14', units: SEARCH_UNITS + READ_UNITS });
-    expect(state.mailboxes.mb1).toMatchObject({ lastSuccessAt: at(0), minute: { start: at(0), units: SEARCH_UNITS + READ_UNITS }, backoff: null });
+    // The read search, the read, and the first sync's count search.
+    expect(state.day).toEqual({ key: '2026-12-14', units: 2 * SEARCH_UNITS + READ_UNITS });
+    expect(state.mailboxes.mb1).toMatchObject({ lastSuccessAt: at(0), minute: { start: at(0), units: 2 * SEARCH_UNITS + READ_UNITS }, backoff: null });
   });
 
   it('a fetch that fails partway counts the units spent before the failure, and is not a successful fetch', async () => {

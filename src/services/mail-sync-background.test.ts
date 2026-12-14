@@ -53,16 +53,18 @@ async function setup(over: Options = {}) {
   for (const w of WALLETS) await repos.wallets.insert(w, at(0));
   for (const e of over.entries ?? []) await repos.entries.insert(e, at(0));
   if (over.fetchState) await repos.settings.set('mailFetch', over.fetchState, at(0));
-  const calls: { kind: 'search' | 'read'; at: string }[] = [];
+  const calls: { kind: 'search' | 'read'; mailboxId: string; at: string }[] = [];
   const search = mail.search.bind(mail);
   const read = mail.read.bind(mail);
-  mail.search = (id, query) => (calls.push({ kind: 'search', at: clock.now() }), search(id, query));
-  mail.read = (id, messageId) => (calls.push({ kind: 'read', at: clock.now() }), read(id, messageId));
+  mail.search = (id, query) => (calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
+  mail.read = (id, messageId) => (calls.push({ kind: 'read', mailboxId: id, at: clock.now() }), read(id, messageId));
   /** A new JS process: the services start empty, the settings and repositories stay. */
   const build = () => createServices(repos, { clock, ids: sequentialIds() });
   const services = build();
-  const searches = () => calls.filter((c) => c.kind === 'search').map((c) => c.at);
-  return { clock, mail, repos, jobs: backgroundJobs, phoneNotifications, services, build, calls, searches };
+  // One entry per mailbox fetch: the day's first fetch also runs ticket 19's discovery search.
+  const searches = () => [...new Set(calls.filter((c) => c.kind === 'search').map((c) => `${c.mailboxId} ${c.at}`))].map((k) => k.split(' ')[1]);
+  const searchCount = () => calls.filter((c) => c.kind === 'search').length;
+  return { clock, mail, repos, jobs: backgroundJobs, phoneNotifications, services, build, calls, searches, searchCount };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -185,6 +187,27 @@ describe('MailSyncService: when bapp wakes in the background', () => {
   });
 });
 
+// Ticket 19's daily discovery runs in the first fetch of a local day, whatever the trigger. With
+// bapp closed that is the first wake of the day; it stops at 75% of the fuse like the wake itself.
+describe('MailSyncService.background: daily discovery', () => {
+  const fetched = (discoveredAt: string): MailFetchState => ({ mailboxes: { mb1: { lastSuccessAt: discoveredAt, read: {}, minute: null, backoff: null, discoveredAt } }, day: null });
+  it.each<{ case: string; start?: string; until: string; fetchState: MailFetchState; expected: number }>([
+    { case: 'discovery ran this morning: each wake searches once', until: at(60 * MIN), fetchState: fetched(ist('2026-12-14', '08:00')), expected: 2 },
+    { case: 'last discovery yesterday: the first wake also discovers, the next does not', until: at(60 * MIN), fetchState: fetched(ist('2026-12-13', '22:00')), expected: 3 },
+    {
+      case: 'overnight: the first wake after local midnight discovers',
+      start: ist('2026-12-14', '22:10'), until: ist('2026-12-15', '03:10'), fetchState: fetched(ist('2026-12-14', '08:00')),
+      // 22:40, 23:10, then 01:10 (a new local day: discovery, two searches), 03:10.
+      expected: 5,
+    },
+  ])('$case', async ({ start, until, fetchState, expected }) => {
+    const s = await setup({ start, fetchState });
+    await s.services.mailSync.left();
+    await untilClosed(s, until);
+    expect(s.searchCount()).toBe(expected);
+  });
+});
+
 // Spec, fetch triggers: a pending payment's follow-ups at return, +2, +5 and +10 minutes, in the
 // foreground or background.
 describe('MailSyncService.background: pending-payment follow-ups', () => {
@@ -242,6 +265,19 @@ describe('MailSyncService.background: fuse and back-off', () => {
     await s.services.mailSync.left();
     await untilClosed(s, at(60 * MIN));
     expect(s.searches()).toEqual(expected);
+  });
+
+  it("discovery's sender checks count toward the fuse: 60 Canara alerts at 70% check 50 senders, then the wakes stop", async () => {
+    const s = await setup({ fetchState: { mailboxes: {}, day: { key: '2026-12-14', units: 7000 } } });
+    for (let i = 0; i < 60; i += 1) {
+      s.mail.deliver('mb1', { id: `c${i}`, from: 'Canara Bank <alerts@canarabank.bank.in>', subject: 'Your account is debited', body: 'Rs.10 debited', sentAt: at(-(i + 1) * MIN), receivedAt: at(-(i + 1) * MIN) });
+    }
+    await s.services.mailSync.left();
+    await untilClosed(s, at(90 * MIN));
+    const senderChecks = s.mail.calls.filter((c) => c.kind === 'sender').length;
+    const state = await s.services.settings.get('mailFetch');
+    // 7,000 + two searches (10) + 50 sender checks (1,000) = 8,010: over 75%, so 11:30 and 12:00 skip.
+    expect({ senderChecks, units: state.day?.units, searches: s.searches() }).toEqual({ senderChecks: 50, units: 8010, searches: [at(30 * MIN)] });
   });
 
   it('fuse at 75% with a pending payment: no follow-up runs closed', async () => {
@@ -337,7 +373,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // returning and a wake can overlap; no follow-up, wait or wake is lost.
 describe('MailSyncService: overlapping leave, return and wake', () => {
   it('bapp opens and leaves while a wake fetches: the follow-ups it hands over still run', async () => {
-    const s = await setup({ entries: [pendingPayment] });
+    // Today's discovery already ran: the wake runs one search, so its time is the wake's.
+    const fetchState: MailFetchState = { mailboxes: { mb1: { lastSuccessAt: at(-60 * MIN), read: {}, minute: null, backoff: null, discoveredAt: at(-60 * MIN) } }, day: null };
+    const s = await setup({ entries: [pendingPayment], fetchState });
     await s.services.mailSync.left();
     s.clock.set(at(30 * MIN));
     s.jobs.next = null;

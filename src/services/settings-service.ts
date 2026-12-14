@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationSamples: false,
   mailFetch: EMPTY_FETCH_STATE,
   unreadableEmails: {},
+  unsupportedBanks: {},
   trackedAccountsPicked: false,
   accountsAsked: [],
   emailQueue: [],

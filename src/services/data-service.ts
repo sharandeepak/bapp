@@ -27,10 +27,11 @@ export type ExportResult = {
 
 /**
  * Settings that never leave the phone in an export. `unreadableEmails` holds masked email text,
- * which only Share sample sends (SPEC.md section 5, bank email privacy). `emailQueue` and
+ * which only Share sample sends (SPEC.md section 5, bank email privacy). `unsupportedBanks` names
+ * emails in your mailbox, device-only like the rest of the bank email state. `emailQueue` and
  * `backgroundFetch` are working state for the next scan and the background wakes (ticket 15).
  */
-const NOT_EXPORTED: readonly string[] = ['unreadableEmails', 'emailQueue', 'backgroundFetch'] satisfies SettingKey[];
+const NOT_EXPORTED: readonly string[] = ['unreadableEmails', 'unsupportedBanks', 'emailQueue', 'backgroundFetch'] satisfies SettingKey[];
 
 const exported = (row: unknown) => !NOT_EXPORTED.includes((row as { key?: string }).key ?? '');
 

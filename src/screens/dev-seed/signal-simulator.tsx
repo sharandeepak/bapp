@@ -98,13 +98,22 @@ function Panel() {
         onPress={() => void email.sendUnreadable()}
         testID="email-simulate-unreadable"
       />
+      <SecondaryPill
+        label={email.state.status === 'loading' && email.lastKind === 'unsupported' ? 'Sending…' : 'Simulate unsupported bank email (Canara)'}
+        surface="card"
+        disabled={busy || !email.available || email.state.status === 'loading'}
+        onPress={() => void email.sendUnsupported()}
+        testID="email-simulate-unsupported"
+      />
       {email.state.status === 'sent' || email.state.status === 'error' ? (
         <AppText variant="label" testID="email-simulator-status" style={{ color: email.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
           {email.state.status === 'error'
             ? email.state.error.message
             : email.lastKind === 'unreadable'
               ? 'Unreadable bank email in the fake mailbox. Tap Refresh, then open Payment detection.'
-              : 'Bank email in the fake mailbox. Tap Refresh.'}
+              : email.lastKind === 'unsupported'
+                ? 'Canara Bank alert in the fake mailbox. Tap Refresh, then open Payment detection.'
+                : 'Bank email in the fake mailbox. Tap Refresh.'}
         </AppText>
       ) : null}
       <SecondaryPill label="Close" surface="card" onPress={() => setOpen(false)} testID="notif-simulator-close" />

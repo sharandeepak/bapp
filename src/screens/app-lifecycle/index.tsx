@@ -1,5 +1,6 @@
 // Runs app-wide jobs while the person is onboarded: the monthly cycle and the SMS scan, on
-// start and on foreground (SPEC.md section 8, root layout). Over every screen it shows:
+// start and on foreground (SPEC.md section 8, root layout), and the foreground bank email fetches
+// (app open and a pending payment's follow-ups). Over every screen it shows:
 // - the "₹200 paid from Food. ₹440 left." toast with a success haptic when an SMS confirms a
 //   payment (SPEC.md section 5, design key `confirmed`),
 // - an error banner with retry when the cycle or the SMS scan fails (SPEC.md section 12),
@@ -21,6 +22,7 @@ import { useCardSync } from '@/hooks/use-card-sync';
 import { useCycleOnForeground } from '@/hooks/use-cycle-on-foreground';
 import { usePendingEntries } from '@/hooks/use-entries';
 import { useHaptics } from '@/hooks/use-haptics';
+import { useMailFetchTriggers } from '@/hooks/use-mail-fetch';
 import { useSmsSimulator } from '@/hooks/use-sms-simulator';
 import { useSmsSync } from '@/hooks/use-sms-sync';
 import { useWalletList } from '@/hooks/use-wallets';
@@ -34,12 +36,14 @@ const ICON_CIRCLE = 32;
 export function AppLifecycle() {
   const cycle = useCycleOnForeground();
   const sync = useSmsSync();
+  const mail = useMailFetchTriggers();
   useCardSync();
   const toast = usePaymentConfirmedToast();
 
   const failures = [
     cycle.error ? { key: 'cycle', text: "Couldn't update this month's wallets.", retry: cycle.retry } : null,
     sync.state.status === 'error' ? { key: 'sms', text: "Couldn't check bank SMS.", retry: sync.retry } : null,
+    mail.error ? { key: 'mail', text: "Couldn't check bank email.", retry: mail.retry } : null,
   ].filter((f) => f !== null);
 
   return (

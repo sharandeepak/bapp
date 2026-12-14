@@ -5,7 +5,10 @@
 // Each fetch asks the fetch policy first (fetch-policy.ts). Foreground triggers: app open, Refresh
 // and a pending payment's follow-ups. The schedule (ticket 15) and Gmail notifications (ticket 17)
 // come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
-// the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month.
+// the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month. What
+// each fetch searches is the search plan (mail-search-plan.ts): banks with tracked or undecided
+// accounts, and once a local day a discovery of every supported bank plus a count of banks bapp
+// cannot read yet, from their senders alone.
 import { periodKeyOf, periodStart } from '@/lib/period';
 import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from '@/repositories/mail';
 import type { AccountKey } from '@/types/accounts';
@@ -14,12 +17,15 @@ import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } fro
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
+import { BANK_DIRECTORY } from './bank-directory';
 import { BANK_PROFILES } from './bank-profiles';
-import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, recordUnits } from './fetch-policy';
+import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, recordUnits, unitsToday } from './fetch-policy';
 import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import type { ScanResult, SmsService } from './sms-service';
+import { DISCOVERY, planSearch } from './mail-search-plan';
 import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
+import { recordUnsupported, unsupportedBank, type UnsupportedFound } from './unsupported-banks';
 
 /** Queued signals are read by every scan within a day; the scan skips ones it saved before. */
 export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
@@ -375,6 +381,10 @@ class MailboxFetch {
   private readonly monthStart: string;
   /** Accounts the first sync found, for "Pick the accounts to track". */
   private readonly accounts: AccountKey[] = [];
+  /** Alerts from banks bapp cannot read yet, found by a discovery's count search. */
+  private readonly unsupported: UnsupportedFound[] = [];
+  /** The plan's discovery ran in full. */
+  private discovered = false;
 
   constructor(
     private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
@@ -394,7 +404,18 @@ class MailboxFetch {
     this.monthStart = periodStart(periodKeyOf(askedAt));
     const after = from > mailbox.connectedAt ? from : mailbox.connectedAt;
     this.receivedAfter = this.firstSync && this.monthStart < after ? this.monthStart : after;
-    this.read = new Map(Object.entries(this.previous.read).filter(([, receivedAt]) => receivedAt >= this.receivedAfter));
+    this.read = new Map(Object.entries(this.previous.read));
+  }
+
+  /**
+   * Ids read are kept from the earliest time a later search of this mailbox starts: the regular
+   * window or, when earlier, the next discovery's (10 minutes before the last discovery). So the
+   * daily discovery never reads an alert a regular fetch read that day.
+   */
+  private keptRead(discoveredAt: string | undefined): Record<string, string> {
+    const nextDiscovery = discoveredAt === undefined ? null : shift(discoveredAt, -FETCH_LIMITS.searchOverlapMs);
+    const from = nextDiscovery !== null && nextDiscovery < this.receivedAfter ? nextDiscovery : this.receivedAfter;
+    return Object.fromEntries([...this.read].filter(([, receivedAt]) => receivedAt >= from));
   }
 
   async run(queue: EmailSignalQueue): Promise<void> {
@@ -418,17 +439,29 @@ class MailboxFetch {
     this.result.queued += this.signals.length;
     const accountsFailure = await this.saveAccounts();
     const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
+    // Spec, daily discovery: stamped only when it ran in full, so one the gate stopped runs again.
+    const discoveredAt = done && this.discovered ? this.askedAt : this.previous.discoveredAt;
     // Ids read are saved only with the accounts they listed: when those failed to save, the next
     // fetch is still a first sync and reads them again.
     const mailboxState: MailboxFetchState = accountsFailure
       ? { ...current, lastSuccessAt: this.previous.lastSuccessAt, read: this.previous.read, backoff }
-      : { ...current, lastSuccessAt: done ? this.askedAt : this.previous.lastSuccessAt, read: Object.fromEntries(this.read), backoff };
+      : {
+          ...current,
+          lastSuccessAt: done ? this.askedAt : this.previous.lastSuccessAt,
+          read: this.keptRead(discoveredAt),
+          backoff,
+          ...(discoveredAt === undefined ? {} : { discoveredAt }),
+        };
     // Units first: the daily fuse depends on them, whatever fails next.
     await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
     // Counted with the ids read, so an alert read in a fetch that stopped partway is still counted once.
     if (this.unreadable.length > 0) {
       const { settings } = this.deps;
       await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), this.unreadable));
+    }
+    if (this.unsupported.length > 0) {
+      const { settings } = this.deps;
+      await settings.set('unsupportedBanks', recordUnsupported(await settings.get('unsupportedBanks'), this.unsupported));
     }
     // The fetch's own error first: it is why the accounts and ids are partial.
     if (failure) throw failure.error;
@@ -447,21 +480,66 @@ class MailboxFetch {
     return null;
   }
 
-  /** True when the search and every read it needed ran; false when the call gate stopped it. */
+  /** True when the plan's read search and every read it needed ran; false when the call gate stopped them. */
   private async fetch(): Promise<boolean> {
     const { mail } = this.repos;
-    const query: MailQuery = {
-      senders: BANK_PROFILES.flatMap((b) => b.senders),
-      subjectWords: [...new Set(BANK_PROFILES.flatMap((b) => b.subjectWords))],
+    const plan = planSearch({
+      now: this.askedAt,
+      connectedAt: this.mailbox.connectedAt,
       receivedAfter: this.receivedAfter,
-    };
+      firstSync: this.firstSync,
+      discoveredAt: this.previous.discoveredAt ?? null,
+      unitsToday: unitsToday(this.state, this.askedAt),
+      accounts: await this.repos.trackedAccounts.list(),
+      profiles: BANK_PROFILES,
+      directory: BANK_DIRECTORY,
+      senderDomainSearch: mail.senderDomainSearch,
+    });
+    const found = plan.read ? await this.readBanks(plan.read) : [];
+    if (found === null) return false;
+    // The count only names banks bapp cannot read: a gate that stops it leaves the reads a
+    // successful fetch, and the discovery unstamped, so it runs again.
+    this.discovered = plan.discovery && (plan.count ? await this.countUnsupported(plan.count, new Set(found)) : true);
+    return true;
+  }
+
+  /**
+   * Spec, discovery: searches the banks bapp cannot read and checks only the sender of each match
+   * not seen before, never its subject or body. Ids the read search found are a supported bank's
+   * own alerts. At most `DISCOVERY.maxSenderChecks` senders per discovery; the rest wait for the
+   * next one. True when it ran; false when the call gate stopped it.
+   */
+  private async countUnsupported(query: MailQuery, readIds: ReadonlySet<string>): Promise<boolean> {
+    const { mail } = this.repos;
     if (this.stopped()) return false;
+    const search = await mail.search(this.mailbox.id, query);
+    this.spent(search.units);
+    const store = await this.deps.settings.get('unsupportedBanks');
+    const seen = new Set(Object.values(store).flatMap((bank) => bank.seen));
+    let checks = 0;
+    for (const messageId of search.messageIds) {
+      if (readIds.has(messageId) || this.read.has(messageId) || seen.has(`${this.mailbox.id}/${messageId}`)) continue;
+      if (checks >= DISCOVERY.maxSenderChecks) break;
+      if (this.stopped()) return false;
+      const { sender, units } = await mail.readSender(this.mailbox.id, messageId);
+      this.spent(units);
+      checks += 1;
+      const bank = unsupportedBank(sender.from, BANK_PROFILES, BANK_DIRECTORY);
+      if (bank) this.unsupported.push({ ...bank, mailboxId: this.mailbox.id, messageId, receivedAt: sender.receivedAt });
+    }
+    return true;
+  }
+
+  /** Searches supported banks and reads each new alert. The ids the search found, or null when the call gate stopped it. */
+  private async readBanks(query: MailQuery): Promise<string[] | null> {
+    const { mail } = this.repos;
+    if (this.stopped()) return null;
     const search = await mail.search(this.mailbox.id, query);
     this.spent(search.units);
 
     for (const messageId of search.messageIds) {
       if (this.read.has(messageId)) continue;
-      if (this.stopped()) return false;
+      if (this.stopped()) return null;
       const { message, units } = await mail.read(this.mailbox.id, messageId);
       this.spent(units);
       this.result.read += 1;
@@ -495,7 +573,7 @@ class MailboxFetch {
         messageId: message.id,
       });
     }
-    return true;
+    return search.messageIds;
   }
 
   /** Spec, fetch policy: a spent fuse or pace stops the fetch before the next call. */

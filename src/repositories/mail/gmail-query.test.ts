@@ -62,6 +62,28 @@ describe('gmailSearches', () => {
       query: { senders: senders(60), subjectWords: [], receivedAfter: AFTER },
       expected: [`${from(senders(60).slice(0, 25))} after:${AFTER_S}`, `${from(senders(60).slice(25, 50))} after:${AFTER_S}`, `${from(senders(60).slice(50))} after:${AFTER_S}`],
     },
+    // .scratch/bank-email/spec.md, finding banks with unknown senders: a domain is a sender term,
+    // so `from:bank.in` asks for any address under `.bank.in` (to confirm on a real inbox).
+    {
+      case: 'a sender domain joins the senders, lower case',
+      query: { senders: ['cbsalerts.sbi@alerts.sbi.bank.in'], senderDomains: ['Bank.in'], subjectWords: ['debited'], receivedAfter: AFTER },
+      expected: [`from:(cbsalerts.sbi@alerts.sbi.bank.in OR bank.in) subject:(debited) after:${AFTER_S}`],
+    },
+    {
+      case: 'a sender domain alone',
+      query: { senders: [], senderDomains: ['bank.in'], subjectWords: ['debited'], receivedAfter: AFTER },
+      expected: [`from:(bank.in) subject:(debited) after:${AFTER_S}`],
+    },
+    {
+      case: 'a leading @ or dot on a domain is dropped',
+      query: { senders: [], senderDomains: ['@bank.in', '.bank.in'], subjectWords: [], receivedAfter: AFTER },
+      expected: [`from:(bank.in) after:${AFTER_S}`],
+    },
+    {
+      case: '25 senders and a domain: the domain counts as a sender term, so two searches',
+      query: { senders: senders(25), senderDomains: ['bank.in'], subjectWords: [], receivedAfter: AFTER },
+      expected: [`${from(senders(25))} after:${AFTER_S}`, `from:(bank.in) after:${AFTER_S}`],
+    },
     {
       case: 'no senders: no search, so bapp never searches the whole mailbox',
       query: { senders: [], subjectWords: ['debited'], receivedAfter: AFTER },

@@ -1,50 +1,56 @@
-// Settings > Payment detection, unreadable bank emails (SPEC.md section 8; stories 58 and 59):
-// "3 bank emails couldn't be read" with Share sample, shown only when the count is above zero.
-// Share sample sends the masked sample only when tapped. Kept in its own file so the Bank email
-// source rows (ticket 08) can land on the same screen without touching it.
+// Settings > Payment detection, the "Bank email" section (SPEC.md section 8; stories 58 and 59;
+// ticket 19): "3 bank emails couldn't be read" with Share sample, and one "Found alerts from Canara
+// Bank. Not supported yet" row per bank bapp cannot read, each with its own Share sample. Shown only
+// when there is something to say. Share sample sends a masked sample only when tapped. Kept in its
+// own file so the Bank email source rows (ticket 08) can land on the same screen without touching it.
 import { StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { TextLink } from '@/components/button';
 import { useUnreadableEmails } from '@/hooks/use-unreadable-emails';
+import { useUnsupportedBanks } from '@/hooks/use-unsupported-banks';
 import { useTheme } from '@/theme';
 
 import { useCrossfadeIn } from '../onboarding/parts';
-import { DownloadIcon, MessageIcon } from '../settings/icons';
+import { DownloadIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section } from '../settings/rows';
+
+const HINT = 'The sample hides every digit';
 
 export function UnreadableEmailsSection() {
   const { colors } = useTheme();
   const unreadable = useUnreadableEmails();
-  const { state } = unreadable;
+  const unsupported = useUnsupportedBanks();
   const fadeIn = useCrossfadeIn();
   const sharing = unreadable.shareState.status === 'running';
-  const hint = 'The sample hides every digit';
 
-  // Loading: the screen above already shows its own loading rows. Nothing unreadable: no section.
-  if (state.status === 'loading' || (state.status === 'ready' && state.data === null)) return null;
+  const unreadableShown = unreadable.state.status === 'error' || (unreadable.state.status === 'ready' && unreadable.state.data !== null);
+  const banks = unsupported.state.status === 'ready' ? unsupported.state.data : [];
+  const unsupportedShown = unsupported.state.status === 'error' || banks.length > 0;
+  // Loading: the screen above already shows its own loading rows. Nothing to say: no section.
+  if (!unreadableShown && !unsupportedShown) return null;
 
   // The section arrives after the rest of the screen, so it crossfades in rather than popping.
   return (
     <Animated.View entering={fadeIn}>
       <Section title="Bank email">
-        {state.status === 'error' ? (
+        {unreadable.state.status === 'error' ? (
           <Row
             icon={MessageIcon}
             label="Couldn't check unreadable bank emails"
-            status={{ text: state.error.message, color: colors.dangerInk }}
+            status={{ text: unreadable.state.error.message, color: colors.dangerInk }}
             control={<TextLink label="Try again" onPress={unreadable.retry} testID="unreadable-emails-retry" />}
-            divider={false}
+            divider={unsupportedShown}
           />
-        ) : state.data ? (
+        ) : unreadable.state.status === 'ready' && unreadable.state.data ? (
           <>
             <Row
               icon={MessageIcon}
-              label={state.data.line}
-              status={{ text: hint, color: colors.textMuted }}
+              label={unreadable.state.data.line}
+              status={{ text: HINT, color: colors.textMuted }}
               // A row without a control reads only its label by default; include the second line.
-              accessibilityLabel={`${state.data.line}. ${hint}`}
+              accessibilityLabel={`${unreadable.state.data.line}. ${HINT}`}
               testID="unreadable-emails-row"
             />
             <Row
@@ -53,7 +59,7 @@ export function UnreadableEmailsSection() {
               onPress={sharing ? undefined : () => void unreadable.share()}
               // While sharing, the row reads its visible "Sharing…" label.
               accessibilityLabel={sharing ? undefined : 'Share sample, digits hidden'}
-              divider={false}
+              divider={unsupportedShown}
               testID="unreadable-share-row"
             />
             {unreadable.shareState.status === 'error' ? (
@@ -63,6 +69,47 @@ export function UnreadableEmailsSection() {
             ) : null}
           </>
         ) : null}
+
+        {unsupported.state.status === 'error' ? (
+          <Row
+            icon={MailIcon}
+            label="Couldn't check unsupported banks"
+            status={{ text: unsupported.state.error.message, color: colors.dangerInk }}
+            control={<TextLink label="Try again" onPress={unsupported.retry} testID="unsupported-banks-retry" />}
+            divider={false}
+          />
+        ) : null}
+        {banks.map((bank, i) => {
+          const mine = unsupported.sharingKey === bank.key;
+          const busy = mine && unsupported.shareState.status === 'running';
+          const status = `${bank.detail}. ${HINT}`;
+          return (
+            <Animated.View key={bank.key} entering={fadeIn}>
+              <Row
+                icon={MailIcon}
+                label={bank.line}
+                status={{ text: status, color: colors.textMuted }}
+                control={
+                  <TextLink
+                    label={busy ? 'Sharing…' : 'Share sample'}
+                    onPress={() => void unsupported.share(bank.key)}
+                    disabled={unsupported.shareState.status === 'running'}
+                    accessibilityLabel={busy ? undefined : `Share a sample from ${bank.name}, digits hidden`}
+                    testID={`unsupported-share-${bank.key}`}
+                  />
+                }
+                accessibilityLabel={`${bank.line}. ${status}`}
+                divider={i < banks.length - 1}
+                testID={`unsupported-bank-${bank.key}`}
+              />
+              {mine && unsupported.shareState.status === 'error' ? (
+                <AppText variant="label" style={[styles.failure, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+                  {`Couldn't share the sample. ${unsupported.shareState.error.message}`}
+                </AppText>
+              ) : null}
+            </Animated.View>
+          );
+        })}
       </Section>
     </Animated.View>
   );

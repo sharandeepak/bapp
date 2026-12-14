@@ -1,12 +1,13 @@
 import type { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/memory';
 import type { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import type { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { MailboxNotConnectedError } from '@/repositories/mail';
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
-import type { UnreadableEmails, UnreadableSample } from '@/types/mail';
+import type { UnreadableEmails, UnreadableSample, UnsupportedBanks } from '@/types/mail';
 import type { CardAccess } from '@/types/payments';
 import type { NotificationSample } from '@/types/signals';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
@@ -243,6 +244,61 @@ describe('PaymentDetectionService unreadable bank emails', () => {
     await settings.set('unreadableEmails', store(2));
     await service.unreadableEmails();
     expect(repos.files.written.size).toBe(0);
+    expect(repos.sharer.shared).toEqual([]);
+  });
+});
+
+// .scratch/bank-email/spec.md, "Finding banks with unknown senders": "Found alerts from Canara Bank.
+// Not supported yet" with Share sample. The alert's body is read only when Share is tapped, and
+// shared with every digit masked.
+describe('PaymentDetectionService unsupported banks', () => {
+  const MB = { id: 'mb1', address: 'me@example.com', state: 'connected' as const, connectedAt: '2026-12-01T00:00:00.000Z' };
+  const canara: UnsupportedBanks = {
+    canara: { name: 'Canara Bank', count: 2, seen: ['mb1/c1', 'mb1/c2'], latest: { mailboxId: 'mb1', messageId: 'c2', receivedAt: NOW } },
+  };
+  const message = { id: 'c2', from: 'Canara Bank <alerts@canarabank.bank.in>', subject: 'Debit alert 09-12-26', body: 'A/c XX1234 debited Rs 50.00', receivedAt: NOW, sentAt: NOW };
+
+  function withMail(mailboxes = [MB]) {
+    const s = setup();
+    const mail = new MemoryMailRepository(mailboxes);
+    mail.deliver('mb1', message);
+    const service = new PaymentDetectionService({ ...s.repos, mail }, { clock: fixedClock(NOW), ids: sequentialIds(), settings: s.settings, haptics: new HapticsService(s.repos.haptics, s.settings), events: new AppEvents() });
+    return { ...s, service, mail };
+  }
+
+  it.each<{ case: string; store: UnsupportedBanks | null; expected: unknown }>([
+    { case: 'never found: no rows', store: null, expected: [] },
+    { case: 'Canara found twice', store: canara, expected: [{ key: 'canara', name: 'Canara Bank', line: 'Found alerts from Canara Bank. Not supported yet', detail: '2 alerts' }] },
+  ])('view: $case', async ({ store, expected }) => {
+    const { service, settings, mail } = withMail();
+    if (store) await settings.set('unsupportedBanks', store);
+    await expect(service.unsupportedBanks()).resolves.toEqual(expected);
+    expect(mail.calls).toEqual([]);
+  });
+
+  it('share: reads the newest alert only now, and shares it with every digit masked', async () => {
+    const { service, settings, repos, mail } = withMail();
+    await settings.set('unsupportedBanks', canara);
+    await expect(service.shareUnsupportedSample('canara')).resolves.toEqual({ count: 2, shared: true, fileName: 'bapp-unsupported-bank-sample-2026-12-09.txt' });
+    expect(mail.calls.map((c) => `${c.kind} ${'messageId' in c ? c.messageId : ''}`)).toEqual(['read c2']);
+    expect(repos.files.written.get('bapp-unsupported-bank-sample-2026-12-09.txt')).toBe(
+      'Canara Bank: 2 alerts, not supported yet\nFrom: alerts@canarabank.bank.in\nSubject: Debit alert ##-##-##\n\nA/c XX#### debited Rs ##.##\n',
+    );
+    expect(repos.sharer.shared).toEqual([{ uri: 'memory://files/bapp-unsupported-bank-sample-2026-12-09.txt', mimeType: 'text/plain' }]);
+  });
+
+  it('share: a bank with nothing found shares nothing and reads nothing', async () => {
+    const { service, mail, repos } = withMail();
+    await expect(service.shareUnsupportedSample('canara')).resolves.toEqual({ count: 0, shared: false, fileName: null });
+    expect(mail.calls).toEqual([]);
+    expect(repos.files.written.size).toBe(0);
+  });
+
+  it('share: the mailbox was removed since, so the email cannot be read: the error says so, nothing is shared', async () => {
+    const { service, settings, repos, mail } = withMail();
+    await settings.set('unsupportedBanks', canara);
+    await mail.disconnect('mb1');
+    await expect(service.shareUnsupportedSample('canara')).rejects.toBeInstanceOf(MailboxNotConnectedError);
     expect(repos.sharer.shared).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@
 // email text, token or Gmail error message goes into an error, a log or storage.
 import type { Mailbox, MailQuery } from '@/types/mail';
 
-import { gmailMessage, type GmailMessageJson } from './gmail-message';
+import { gmailMessage, gmailSender, type GmailMessageJson } from './gmail-message';
 import { gmailSearches } from './gmail-query';
 import {
   MailboxNotConnectedError,
@@ -17,6 +17,7 @@ import {
   type MailRead,
   type MailRepository,
   type MailSearch,
+  type MailSenderRead,
 } from './index';
 import type { MailboxStore } from './mailbox-store';
 
@@ -30,6 +31,8 @@ export const GMAIL_UNITS = {
   list: 5,
   /** messages.get with `format=full`. */
   getFull: 60,
+  /** messages.get with `format=metadata`, which omits the body. */
+  getMetadata: 20,
   /** Per user per project per minute. */
   perMinute: 6000,
 } as const;
@@ -128,6 +131,13 @@ type Deps = { auth: GmailAuth; http: Http; store: MailboxStore; now: () => strin
 
 export class GmailMailRepository implements MailRepository {
   readonly unitsPerMinute = GMAIL_UNITS.perMinute;
+  /**
+   * Gmail's `from:` with a bare domain (`from:bank.in`). Google's docs neither promise nor rule out
+   * a domain match (support.google.com/mail/answer/7190), so this stays on until a real inbox shows
+   * otherwise (ticket 19 phone check); a wrong match costs only sender reads, which the discovery
+   * caps and the sender check filters. Set false to fall back to known senders only.
+   */
+  readonly senderDomainSearch = true;
   /** Tokens by mailbox id. Memory only; Android keeps its own cache. */
   private readonly tokens = new Map<string, string>();
   /** Store writes run one at a time, so two reads and writes never lose one. */
@@ -219,6 +229,17 @@ export class GmailMailRepository implements MailRepository {
     let units = 0;
     const json = (await this.get(mailboxId, `${API}/messages/${encodeURIComponent(messageId)}?format=full`, () => (units += GMAIL_UNITS.getFull))) as GmailMessageJson;
     return { message: gmailMessage(json), units };
+  }
+
+  /**
+   * `format=metadata` with only the From header; `fields` also leaves out the snippet, so no body
+   * text is fetched at all.
+   */
+  async readSender(mailboxId: string, messageId: string): Promise<MailSenderRead> {
+    let units = 0;
+    const params = new URLSearchParams({ format: 'metadata', metadataHeaders: 'From', fields: 'id,internalDate,payload/headers' });
+    const json = (await this.get(mailboxId, `${API}/messages/${encodeURIComponent(messageId)}?${params.toString()}`, () => (units += GMAIL_UNITS.getMetadata))) as GmailMessageJson;
+    return { sender: gmailSender(json), units };
   }
 
   /**

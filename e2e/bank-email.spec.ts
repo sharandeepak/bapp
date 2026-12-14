@@ -123,6 +123,31 @@ test.describe('Bank email', () => {
     // Only the count carries a digit: nothing from the email does.
     expect(text.replace("1 couldn't be read", '')).not.toMatch(/\d/);
   });
+  // Ticket 19: an alert from a bank bapp cannot read is counted from its sender, and Share sample
+  // downloads it with every digit masked, only when tapped.
+  test('an alert from an unsupported bank shows "Not supported yet" and shares a masked sample', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate-unsupported').click();
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Canara Bank alert in the fake mailbox. Tap Refresh, then open Payment detection.');
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('unsupported-bank-canara')).toContainText('Found alerts from Canara Bank. Not supported yet');
+
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('unsupported-share-canara').click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^bapp-unsupported-bank-sample-\d{4}-\d{2}-\d{2}\.txt$/);
+    const text = await readFile((await download.path())!, 'utf8');
+    expect(text).toContain('Canara Bank: 1 alert, not supported yet');
+    expect(text).toContain('Your A/c XX#### is debited for Rs.###.## on ##-##-##');
+    // Only the count carries a digit: nothing from the email does.
+    expect(text.replace('1 alert', '')).not.toMatch(/\d/);
+  });
+
   // SPEC.md section 5, connected mailboxes: Remove asks once, then revokes; Connect Gmail shows while
   // none is connected. On web the fake mailbox stands in for Google's consent screen.
   test('Remove asks once and revokes, then Connect Gmail connects a mailbox', async ({ page }) => {

@@ -1,4 +1,4 @@
-import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
+import type { Mailbox, MailMessage, MailQuery, MailSender } from '@/types/mail';
 
 /** The provider asked bapp to slow down. The fetch policy backs off (ticket 08). */
 export class MailRateLimitError extends Error {
@@ -28,6 +28,8 @@ export class MailConnectCancelledError extends Error {
 export type MailSearch = { messageIds: string[]; units: number };
 /** One message as plain text, and the units the read cost. */
 export type MailRead = { message: MailMessage; units: number };
+/** One message's sender and received time only, and the units the read cost. */
+export type MailSenderRead = { sender: MailSender; units: number };
 /** `needs-reconnect`: consent is needed again. Only a foreground `connect` can ask for it. */
 export type MailAuthorization = 'ready' | 'needs-reconnect';
 
@@ -39,6 +41,8 @@ export type MailAuthorization = 'ready' | 'needs-reconnect';
 export interface MailRepository {
   /** The provider's per-minute unit limit per mailbox, so the fetch policy holds no provider numbers. */
   readonly unitsPerMinute: number;
+  /** Whether a search's `senderDomains` works on this provider. When false, mail sync never passes them. */
+  readonly senderDomainSearch: boolean;
   /** Every mailbox bapp has connected, in connect order, with its state. */
   listMailboxes(): Promise<Mailbox[]>;
   /**
@@ -61,6 +65,11 @@ export interface MailRepository {
   search(mailboxId: string, query: MailQuery): Promise<MailSearch>;
   /** Throws `MailRateLimitError` or `MailboxNotConnectedError`, or when the message is gone. */
   read(mailboxId: string, messageId: string): Promise<MailRead>;
+  /**
+   * The sender address and received time of one message, without its subject or body: how a bank
+   * bapp cannot read is counted. Throws as `read` does.
+   */
+  readSender(mailboxId: string, messageId: string): Promise<MailSenderRead>;
   /** Fake mailboxes only (web, tests): the "Simulate bank email" dev panel drops an email here. */
   deliver?(mailboxId: string, message: MailMessage): void;
 }

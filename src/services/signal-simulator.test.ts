@@ -188,6 +188,25 @@ describe('SignalSimulatorService: bank email', () => {
     expect((await services.trackedAccounts.undecided()).map((a) => a.label)).toEqual(expected.questions);
   });
 
+  // Ticket 19 on web: "Simulate unsupported bank email" drops a Canara Bank alert. The day's discovery
+  // already ran at app open, so the simulator makes the next Refresh discover again.
+  it('unsupported bank email: after a discovery today, the next Refresh still counts it, and nothing reaches To review', async () => {
+    const { repos, services } = await emailSetup([]);
+    await services.mailSync.refresh();
+    await services.simulator.simulateUnsupportedBankEmail();
+    await expect(services.paymentDetection.unsupportedBanks()).resolves.toEqual([]);
+    await services.mailSync.refresh();
+    await expect(services.paymentDetection.unsupportedBanks()).resolves.toEqual([
+      { key: 'canara', name: 'Canara Bank', line: 'Found alerts from Canara Bank. Not supported yet', detail: '1 alert' },
+    ]);
+    expect(await repos.paymentSignals.listByStatus('unassigned')).toEqual([]);
+  });
+
+  it('unsupported bank email refuses with no connected mailbox', async () => {
+    const { services } = await emailSetup([], []);
+    await expect(services.simulator.simulateUnsupportedBankEmail()).rejects.toBeInstanceOf(EmailSimulatorUnavailableError);
+  });
+
   it('unreadable email refuses with no connected mailbox', async () => {
     const { services } = await emailSetup([], []);
     await expect(services.simulator.simulateUnreadableBankEmail()).rejects.toBeInstanceOf(EmailSimulatorUnavailableError);

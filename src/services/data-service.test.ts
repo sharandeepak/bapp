@@ -42,6 +42,12 @@ describe('buildExport', () => {
       tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unreadableEmails', value: { hdfc: { count: 1, seen: ['mb1/m1'], sample: { from: 'a@b.in', subject: 'UPI', body: 'Dear RAVI' } } } }] },
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
     },
+    {
+      // Ticket 19: device-only, like the other bank email state; it names emails in your mailbox.
+      case: 'unsupported-bank counts stay on the device',
+      tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unsupportedBanks', value: { canara: { name: 'Canara Bank', count: 1, seen: ['mb1/c1'], latest: { mailboxId: 'mb1', messageId: 'c1', receivedAt: NOW } } } }] },
+      expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
+    },
   ])('$case', ({ tables, expected }) => {
     expect(JSON.parse(buildExport(tables, NOW))).toEqual(expected);
   });
@@ -156,15 +162,17 @@ describe('DataService.reset: device stores', () => {
     return { clock, mail, paymentNotifications, repos, services };
   }
 
-  it('clears notification samples, connected mailboxes, fetch state, unreadable counts and tracked accounts', async () => {
+  it('clears notification samples, connected mailboxes, fetch state, unreadable and unsupported counts, and tracked accounts', async () => {
     const { mail, paymentNotifications, repos, services } = setup();
     await services.settings.set('onboardedAt', MAILBOX.connectedAt);
     paymentNotifications.simulate(null, { app: 'gpay', postedAt: T, title: '₹### paid to Swiggy', body: 'Ref ####', parsed: true });
     mail.deliver('mb1', email('m1', UNREADABLE));
     mail.deliver('mb1', email('m2', DEBIT));
-    // Fetched, so the debit waits in the queue for a scan, and the unreadable alert is counted.
+    mail.deliver('mb1', { id: 'c1', from: 'alerts@canarabank.bank.in', subject: 'Debit alert', body: 'debited', receivedAt: T, sentAt: T });
+    // Fetched, so the debit waits in the queue for a scan, the unreadable alert and the Canara alert are counted.
     await services.mailSync.fetch('refresh');
     expect((await services.settings.get('unreadableEmails')).hdfc.count).toBe(1);
+    expect((await services.settings.get('unsupportedBanks')).canara.count).toBe(1);
     // The first sync noted the alert's account; you then picked it.
     await services.trackedAccounts.pick([{ bankId: 'hdfc', last4: '4321' }]);
     expect((await services.trackedAccounts.view()).accounts.map((a) => a.state)).toEqual(['tracked']);
@@ -175,6 +183,7 @@ describe('DataService.reset: device stores', () => {
     await expect(mail.listMailboxes()).resolves.toEqual([]);
     await expect(services.settings.get('unreadableEmails')).resolves.toEqual({});
     await expect(services.paymentDetection.unreadableEmails()).resolves.toBeNull();
+    await expect(services.paymentDetection.unsupportedBanks()).resolves.toEqual([]);
     await expect(services.settings.get('mailFetch')).resolves.toEqual(EMPTY_FETCH_STATE);
     // Ticket 09: tracked accounts and the pick are gone, so the next install asks again.
     await expect(repos.trackedAccounts.list()).resolves.toEqual([]);

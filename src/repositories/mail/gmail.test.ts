@@ -83,6 +83,9 @@ class FakeGoogle {
     }
     const read = /\/messages\/([^?]+)\?format=full$/.exec(url);
     if (read) return { status: 200, json: async () => gmailJson(read[1]) };
+    // format=metadata with `fields` returns only the id, received time and the asked headers.
+    const sender = /\/messages\/([^?]+)\?format=metadata&/.exec(url);
+    if (sender) return { status: 200, json: async () => ({ id: sender[1], internalDate: String(Date.parse(NOW)), payload: { headers: [{ name: 'From', value: 'Canara Bank <alerts@canarabank.bank.in>' }] } }) };
     if (url === REVOKE) return { status: 200, json: async () => ({}) };
     return { status: 404, json: async () => ({}) };
   };
@@ -288,6 +291,32 @@ describe('GmailMailRepository.read', () => {
   });
 });
 
+// .scratch/bank-email/spec.md, finding banks with unknown senders: a bank bapp cannot read is counted
+// from its sender alone. Gmail's quota page: messages.get costs 20 units with format=metadata, which
+// omits the body; `fields` also drops the snippet, so no body text reaches the phone.
+describe('GmailMailRepository.readSender', () => {
+  it('asks for the From header only, with no body or snippet, for 20 units', async () => {
+    const { google, mail } = setup();
+    await expect(mail.readSender('g1', 'm1')).resolves.toEqual({ sender: { id: 'm1', from: 'Canara Bank <alerts@canarabank.bank.in>', receivedAt: NOW }, units: 20 });
+    expect(google.gets).toEqual([`${API}/messages/m1?format=metadata&metadataHeaders=From&fields=id%2CinternalDate%2Cpayload%2Fheaders`]);
+  });
+
+  it.each<{ case: string; reply: Reply; expected: ErrorClass }>([
+    { case: 'the email was deleted', reply: { status: 404 }, expected: Error },
+    { case: 'a rate limit', reply: gmailError(403, 'userRateLimitExceeded'), expected: MailRateLimitError },
+  ])('$case: throws', async ({ reply, expected }) => {
+    const { google, mail } = setup();
+    google.replies = [[`${API}/messages/m1`, reply]];
+    await expect(mail.readSender('g1', 'm1')).rejects.toBeInstanceOf(expected);
+  });
+
+  it('a message with no From header has an empty sender', async () => {
+    const { google, mail } = setup();
+    google.replies = [[`${API}/messages/m1`, { status: 200, body: { id: 'm1', internalDate: String(Date.parse(NOW)), payload: { headers: [] } } }]];
+    await expect(mail.readSender('g1', 'm1')).resolves.toMatchObject({ sender: { from: '' } });
+  });
+});
+
 // SPEC.md section 5: removing a mailbox revokes bapp's access. Section 8, Reset app: every mailbox
 // is revoked and forgotten; if revoking fails, nothing changes.
 describe('GmailMailRepository.disconnect', () => {
@@ -347,6 +376,14 @@ describe('GmailMailRepository.disconnectAll', () => {
 });
 
 describe('GmailMailRepository limits', () => {
+  // Google's search operators page shows `from:` only with a name or a full address, and says
+  // nothing on domains or partial matches (support.google.com/mail/answer/7190). Whether
+  // `from:bank.in` matches `alerts@canarabank.bank.in` is checked on a real inbox (ticket 19).
+  it('searches by sender domain', () => {
+    expect(setup().mail.senderDomainSearch).toBe(true);
+  });
+
+
   it("declares Gmail's per-user limit: 6,000 units a minute", () => {
     expect(setup().mail.unitsPerMinute).toBe(6000);
   });

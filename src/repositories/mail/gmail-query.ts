@@ -26,13 +26,16 @@ const unique = (values: string[], key: (v: string) => string) => {
 };
 
 /**
- * Gmail `q` strings for `query`: emails from any sender, with a subject holding any subject word,
- * received after the time (epoch seconds, so the time zone never shifts it). One string per 25
- * senders. No senders means no search: bapp never lists the whole mailbox.
+ * Gmail `q` strings for `query`: emails from any sender or sender domain, with a subject holding
+ * any subject word, received after the time (epoch seconds, so the time zone never shifts it). A
+ * domain is a bare `from:` term (`bank.in`). Google's operator page shows `from:` only with a name
+ * or a full address and says nothing on domains (support.google.com/mail/answer/7190), so whether
+ * it matches `alerts@canarabank.bank.in` is checked on a real inbox. One string per 25 sender
+ * terms. No senders means no search: bapp never lists the whole mailbox.
  */
 export function gmailSearches(query: MailQuery): string[] {
   const senders = unique(
-    query.senders.map((s) => s.trim().toLowerCase()),
+    [...query.senders, ...(query.senderDomains ?? []).map((d) => d.trim().replace(/^[@.]+/, ''))].map((s) => s.trim().toLowerCase()),
     (s) => s,
   );
   const words = unique(

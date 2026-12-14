@@ -15,6 +15,7 @@ import { UPI_APP_NAMES } from './payment-service';
 import { setupSummary, type SetupRow } from './setup-summary';
 import { configureListener, LISTENER_KEYS } from './signal-readers';
 import { unreadableSampleText, unreadableView } from './unreadable-emails';
+import { unsupportedSampleText, unsupportedView, type UnsupportedBankView } from './unsupported-banks';
 
 type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'walletCard' | 'files' | 'sharer' | 'mail'>;
 
@@ -25,6 +26,8 @@ const SAMPLES_MIME = 'text/plain';
 
 /** SPEC.md section 8, Payment detection: the unreadable bank emails row. */
 export type UnreadableEmailsView = { count: number; line: string };
+
+export type { UnsupportedBankView } from './unsupported-banks';
 
 export class PaymentDetectionService {
   constructor(
@@ -105,6 +108,28 @@ export class PaymentDetectionService {
     const shared = await this.repos.sharer.isAvailable();
     if (shared) await this.repos.sharer.shareFile(uri, SAMPLES_MIME, 'Bank email sample');
     return { count: view.count, shared, fileName };
+  }
+
+  /** "Found alerts from Canara Bank. Not supported yet", one row per bank (ticket 19). Reads no email. */
+  async unsupportedBanks(): Promise<UnsupportedBankView[]> {
+    return unsupportedView(await this.deps.settings.get('unsupportedBanks'));
+  }
+
+  /**
+   * Share sample for a bank bapp cannot read yet: reads its newest alert now, the only time bapp
+   * reads that bank's email, and shares it with every digit masked (a download on web). Nothing is
+   * kept. Throws when the email can no longer be read (its mailbox was removed, or it was deleted).
+   * One read outside the fetch policy: it runs only on a tap.
+   */
+  async shareUnsupportedSample(key: string): Promise<SamplesShareResult> {
+    const bank = (await this.deps.settings.get('unsupportedBanks'))[key];
+    if (!bank || bank.count === 0) return { count: 0, shared: false, fileName: null };
+    const { message } = await this.repos.mail.read(bank.latest.mailboxId, bank.latest.messageId);
+    const fileName = `bapp-unsupported-bank-sample-${this.deps.clock.now().slice(0, 10)}.txt`;
+    const uri = await this.repos.files.writeText(fileName, unsupportedSampleText(bank, message));
+    const shared = await this.repos.sharer.isAvailable();
+    if (shared) await this.repos.sharer.shareFile(uri, SAMPLES_MIME, 'Bank email sample');
+    return { count: bank.count, shared, fileName };
   }
 
   /** True in the Android custom build, where onboarding steps 5 to 8 run. */

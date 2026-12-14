@@ -1,7 +1,7 @@
 import type { Mailbox, MailMessage, MailQuery } from '@/types/mail';
 
 import { MailboxNotConnectedError, MailConnectCancelledError, MailRateLimitError } from './index';
-import { MemoryMailRepository, READ_UNITS, SEARCH_UNITS } from './memory';
+import { MemoryMailRepository, READ_UNITS, SEARCH_UNITS, SENDER_UNITS } from './memory';
 
 /** An error class a row expects to be thrown. */
 type ErrorClass = abstract new (...args: never[]) => Error;
@@ -25,6 +25,11 @@ describe('MemoryMailRepository.search', () => {
     { case: 'received a millisecond before the time', messages: [msg('m1', { receivedAt: '2026-12-14T04:59:59.999Z' })], expected: [] },
     { case: 'newest first', messages: [msg('m1'), msg('m2', { receivedAt: '2026-12-14T05:20:00.000Z' })], expected: ['m2', 'm1'] },
     { case: 'an empty mailbox', messages: [], expected: [] },
+    // .scratch/bank-email/spec.md, finding banks with unknown senders: a sender domain matches the domain and any subdomain.
+    { case: 'a sender domain: an address under it', messages: [msg('m1', { from: 'Canara <alerts@canarabank.bank.in>' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'] },
+    { case: 'a sender domain: the bare domain', messages: [msg('m1', { from: 'alerts@bank.in' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'] },
+    { case: 'a sender domain: a lookalike is not under it', messages: [msg('m1', { from: 'alerts@canara-bank.in' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: [] },
+    { case: 'senders and a sender domain: either matches', messages: [msg('m1'), msg('m2', { from: 'x@sbi.co.in' }), msg('m3', { from: 'x@pnb.bank.in' })], query: { senderDomains: ['bank.in'] }, expected: ['m1', 'm3'] },
   ])('$case', async ({ messages, query, expected }) => {
     const mail = new MemoryMailRepository([MB]);
     for (const m of messages) mail.deliver('mb1', m);
@@ -39,6 +44,17 @@ describe('MemoryMailRepository calls, consent and limits', () => {
     await mail.search('mb1', QUERY);
     await expect(mail.read('mb1', 'm1')).resolves.toEqual({ message: msg('m1'), units: READ_UNITS });
     expect(mail.calls.map((c) => [c.kind, c.units])).toEqual([['search', SEARCH_UNITS], ['read', READ_UNITS]]);
+  });
+
+  it('reads only the sender and received time of a message, never its subject or body, and records the call', async () => {
+    const mail = new MemoryMailRepository([MB]);
+    mail.deliver('mb1', msg('m1'));
+    await expect(mail.readSender('mb1', 'm1')).resolves.toEqual({ sender: { id: 'm1', from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', receivedAt: '2026-12-14T05:10:00.000Z' }, units: SENDER_UNITS });
+    expect(mail.calls).toEqual([{ kind: 'sender', mailboxId: 'mb1', messageId: 'm1', units: SENDER_UNITS }]);
+  });
+
+  it('can search by sender domain', () => {
+    expect(new MemoryMailRepository([MB]).senderDomainSearch).toBe(true);
   });
 
   it.each<{ case: string; act: (mail: MemoryMailRepository) => void; authorization: string; error: unknown }>([

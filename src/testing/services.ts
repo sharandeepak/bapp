@@ -10,6 +10,7 @@ import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryMaintenanceRepository } from '@/repositories/maintenance/memory';
 import { MemoryMerchantsRepository } from '@/repositories/merchants/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { MemoryPhoneNotificationsRepository } from '@/repositories/phone-notifications/memory';
 import { MemoryQrImageRepository } from '@/repositories/qr-image/memory';
 import { MemorySettingsRepository } from '@/repositories/settings/memory';
 import { MemorySharerRepository } from '@/repositories/sharer/memory';
@@ -45,6 +46,7 @@ export function memoryRepositories() {
     haptics: new MemoryHapticsRepository(),
     mail: new MemoryMailRepository(),
     trackedAccounts: new MemoryTrackedAccountsRepository(),
+    phoneNotifications: new MemoryPhoneNotificationsRepository(),
   };
 }
 

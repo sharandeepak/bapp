@@ -49,7 +49,7 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
 
   async insert(sms: PaymentSignal, now: string): Promise<boolean> {
     return this.db.transaction((tx) => {
-      if (smsExists(tx, sms.id)) return false;
+      if (smsTaken(tx, sms.id)) return false;
       assertEntryLive(tx, sms.entryId);
       insertRow(tx, sms, now);
       return true;
@@ -60,7 +60,7 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
     const entryId = sms.entryId;
     if (entryId === null) throw new Error(`Matched SMS ${sms.id} needs an entry id`);
     return this.db.transaction((tx) => {
-      if (smsExists(tx, sms.id)) return false;
+      if (smsTaken(tx, sms.id)) return false;
       patchEntryRow(tx, entryId, entryPatch, now, expected);
       insertRow(tx, sms, now);
       return true;
@@ -71,10 +71,10 @@ export class SqlitePaymentSignalsRepository implements PaymentSignalsRepository 
     const partnerId = sms.pairedId;
     if (partnerId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     return this.db.transaction((tx) => {
-      if (smsExists(tx, sms.id)) return false;
+      if (smsTaken(tx, sms.id)) return false;
       const partner = tx.select({ pairedId: paymentSignals.pairedId }).from(paymentSignals).where(eq(paymentSignals.id, partnerId)).get();
       if (!partner) throw new Error(`Signal ${partnerId} not found`);
-      if (partner.pairedId !== null) throw new Error(`Signal ${partnerId} is already paired`);
+      if (partner.pairedId !== null && partner.pairedId !== sms.id) throw new Error(`Signal ${partnerId} is already paired`);
       assertEntryLive(tx, sms.entryId);
       assertEntryLive(tx, partnerPatch.entryId);
       if (sms.entryId !== null && entry !== null) patchEntryRow(tx, sms.entryId, entry.patch, now, entry.expected);
@@ -154,6 +154,16 @@ function assertEntryLive(tx: Tx, entryId: string | null | undefined): void {
   if (entryId) liveStatus(tx, entryId);
 }
 
+/** A saved row that is not `held`. A held row is replaced by the next write for its id. */
+function smsTaken(tx: Tx, id: string): boolean {
+  const row = tx.select({ status: paymentSignals.status }).from(paymentSignals).where(eq(paymentSignals.id, id)).get();
+  return row !== undefined && row.status !== 'held';
+}
+
+/** Inserts `sms`, or replaces the held row with its id, keeping that row's `created_at`. */
 function insertRow(tx: Tx, sms: PaymentSignal, now: string): void {
-  tx.insert(paymentSignals).values({ ...sms, createdAt: now, updatedAt: now }).run();
+  tx.insert(paymentSignals)
+    .values({ ...sms, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({ target: paymentSignals.id, set: { ...sms, updatedAt: now } })
+    .run();
 }

@@ -13,6 +13,7 @@ import { createMailRepository } from '@/repositories/mail/create';
 import { createMaintenanceRepository } from '@/repositories/maintenance/create';
 import { createMerchantsRepository } from '@/repositories/merchants/create';
 import { createPaymentNotificationsRepository } from '@/repositories/payment-notifications/create';
+import { createPhoneNotificationsRepository } from '@/repositories/phone-notifications/create';
 import { createQrImageRepository } from '@/repositories/qr-image/create';
 import { createSettingsRepository } from '@/repositories/settings/create';
 import { createSharerRepository } from '@/repositories/sharer/create';
@@ -45,5 +46,6 @@ export function createRepositories(db: AppDb): Repositories {
     haptics: createHapticsRepository(),
     mail: createMailRepository(),
     trackedAccounts: createTrackedAccountsRepository(db),
+    phoneNotifications: createPhoneNotificationsRepository(),
   };
 }

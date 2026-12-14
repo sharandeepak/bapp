@@ -84,6 +84,14 @@ _Avoid_: Daily limit, quota, rate limit (that is Google's)
 An email from a supported bank's sender that looks like a debit alert, but whose fields the parser cannot find, usually because the bank changed its template. Counted per bank, never placed.
 _Avoid_: Failed email, parse error, broken email
 
+**Daily discovery**:
+The one fetch a day per mailbox that searches every supported bank, not only banks with tracked or undecided accounts, and counts alerts from unsupported banks. A mailbox's first sync is its discovery for that day.
+_Avoid_: Full scan, deep sync
+
+**Unsupported bank**:
+A bank whose alerts reach the mailbox but which has no bank profile yet. Its alerts are counted from their sender alone; bapp reads one only when the user taps Share sample.
+_Avoid_: Unknown bank (when the bank is named), unreadable bank
+
 **Masked sample**:
 The one part of an unreadable alert bapp keeps: the bank's sender address, subject and body with every digit replaced by `#`. Shared only when the user taps Share sample.
 _Avoid_: Raw sample, email copy

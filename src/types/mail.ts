@@ -8,8 +8,16 @@ export type MailboxState = 'connected' | 'needs-reconnect' | 'removed';
 /** A connected mailbox. Device only. Times are ISO 8601 UTC. */
 export type Mailbox = { id: string; address: string; state: MailboxState; connectedAt: string };
 
-/** What a search asks for: any of `senders`, a subject with any of `subjectWords`, received at or after `receivedAfter`. */
-export type MailQuery = { senders: string[]; subjectWords: string[]; receivedAfter: string };
+/**
+ * What a search asks for: any of `senders`, or any sender whose address ends in one of
+ * `senderDomains` (`bank.in` matches `alerts@canarabank.bank.in`); a subject with any of
+ * `subjectWords`; received at or after `receivedAfter`. Only a provider whose
+ * `senderDomainSearch` is true is given `senderDomains`.
+ */
+export type MailQuery = { senders: string[]; senderDomains?: string[]; subjectWords: string[]; receivedAfter: string };
+
+/** One email's sender address and the time the provider received it. No subject, no body. */
+export type MailSender = { id: string; from: string; receivedAt: string };
 
 /**
  * One email as plain text. `receivedAt` is when the provider received it, `sentAt` the sent-date
@@ -68,3 +76,21 @@ export type UnreadableBank = { count: number; seen: string[]; sample: Unreadable
 
 /** Unreadable bank alerts per bank id. Device only (a setting), cleared by Reset app. */
 export type UnreadableEmails = Record<string, UnreadableBank>;
+
+/**
+ * A bank on the spec's coverage table, supported or not: a stable id (the same as its profile's,
+ * once it has one), its display name, the domains it sends from, and its known alert senders.
+ */
+export type DirectoryBank = { id: string; name: string; domains: readonly string[]; senders: readonly string[] };
+
+/**
+ * Alerts from one bank bapp cannot read yet (.scratch/bank-email/spec.md, "Finding banks with unknown
+ * senders"), found by the daily discovery search from the sender alone: no body is read. `name` is
+ * the bank's name, or its domain when the bank is not on the coverage table. `seen` holds the newest
+ * message keys (`<mailbox>/<message>`), so an alert found again is counted once. `latest` is the
+ * newest alert's ids: Share sample reads and masks that one email, only when tapped.
+ */
+export type UnsupportedBank = { name: string; count: number; seen: string[]; latest: { mailboxId: string; messageId: string; receivedAt: string } };
+
+/** Unsupported-bank alerts per bank id, or per domain for a bank not on the table. Device only (a setting), cleared by Reset app. */
+export type UnsupportedBanks = Record<string, UnsupportedBank>;

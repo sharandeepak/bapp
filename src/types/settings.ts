@@ -1,6 +1,6 @@
 // Setting keys and value types from SPEC.md section 3.
 import type { MailFetchState } from './fetch';
-import type { UnreadableEmails } from './mail';
+import type { UnreadableEmails, UnsupportedBanks } from './mail';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -45,6 +45,12 @@ export type Settings = {
    * "3 bank emails couldn't be read" and Share sample. Device only.
    */
   unreadableEmails: UnreadableEmails;
+  /**
+   * .scratch/bank-email/spec.md, finding banks with unknown senders: alerts from banks bapp cannot
+   * read yet, counted from their senders, for "Found alerts from Canara Bank. Not supported yet".
+   * Device only.
+   */
+  unsupportedBanks: UnsupportedBanks;
   /** SPEC.md section 5, tracked accounts: you picked the accounts to track. Until then every account counts. */
   trackedAccountsPicked: boolean;
   /**

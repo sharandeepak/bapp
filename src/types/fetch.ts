@@ -26,6 +26,11 @@ export type MailboxFetchState = {
   /** Units this mailbox spent in its current pace window. */
   minute: UnitWindow | null;
   backoff: Backoff | null;
+  /**
+   * Start of the last fetch that ran this mailbox's daily discovery search in full. Missing before
+   * the first one, and in fetch state saved before discovery existed.
+   */
+  discoveredAt?: string;
 };
 
 /** Every mailbox's fetch state, and the device's units today for the daily fuse. */

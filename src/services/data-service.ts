@@ -27,9 +27,10 @@ export type ExportResult = {
 
 /**
  * Settings that never leave the phone in an export. `unreadableEmails` holds masked email text,
- * which only Share sample sends (SPEC.md section 5, bank email privacy).
+ * which only Share sample sends (SPEC.md section 5, bank email privacy). `unsupportedBanks` names
+ * emails in your mailbox, device-only like the rest of the bank email state.
  */
-const NOT_EXPORTED: readonly string[] = ['unreadableEmails'] satisfies SettingKey[];
+const NOT_EXPORTED: readonly string[] = ['unreadableEmails', 'unsupportedBanks'] satisfies SettingKey[];
 
 const exported = (row: unknown) => !NOT_EXPORTED.includes((row as { key?: string }).key ?? '');
 

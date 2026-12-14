@@ -182,6 +182,36 @@ export class SignalSimulatorService {
     return message;
   }
 
+  /**
+   * Ticket 19: drops a Canara Bank debit alert, sent now, into the first connected fake mailbox.
+   * Canara has no profile, so Refresh counts it from its sender for "Not supported yet". The day's
+   * discovery has usually run already (bapp fetches at open), so this also makes the mailbox's next
+   * fetch a discovery. Dev panel only.
+   */
+  async simulateUnsupportedBankEmail(): Promise<MailMessage> {
+    const { mail } = this.repos;
+    const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
+    if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
+    const id = `sim-${this.deps.ids.next()}`;
+    const now = this.deps.clock.now();
+    const message: MailMessage = {
+      id,
+      from: 'Canara Bank <alerts@canarabank.bank.in>',
+      subject: 'Transaction alert: your account has been debited',
+      body: `Dear Customer,\n\nYour A/c XX1234 is debited for Rs.120.00 on ${istDate(now)} towards UPI Ref ${sampleRef(id)}.\n\nCanara Bank`,
+      receivedAt: now,
+      sentAt: now,
+    };
+    mail.deliver(mailbox.id, message);
+    const state = await this.deps.settings.get('mailFetch');
+    const current = state.mailboxes[mailbox.id];
+    if (current?.discoveredAt !== undefined) {
+      const { discoveredAt: _due, ...rest } = current;
+      await this.deps.settings.set('mailFetch', { ...state, mailboxes: { ...state.mailboxes, [mailbox.id]: rest } });
+    }
+    return message;
+  }
+
   /** The bank SMS for the payment a saved signal describes, received now, then a scan. */
   async simulateSmsFor(signalId: string): Promise<ScanResult> {
     const signal = await this.repos.paymentSignals.get(signalId);

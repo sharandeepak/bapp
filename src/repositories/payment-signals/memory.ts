@@ -27,14 +27,14 @@ export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository 
   }
 
   async insert(sms: PaymentSignal, _now: string): Promise<boolean> {
-    if (this.rows.has(sms.id)) return false;
+    if (this.taken(sms.id)) return false;
     await this.assertEntryLive(sms.entryId);
     this.rows.set(sms.id, { ...sms });
     return true;
   }
 
   async insertMatched(sms: PaymentSignal, entryPatch: AttachPatch, expected: EntryStatus, now: string): Promise<boolean> {
-    if (this.rows.has(sms.id)) return false;
+    if (this.taken(sms.id)) return false;
     if (sms.entryId === null) throw new Error(`Matched SMS ${sms.id} needs an entry id`);
     await this.patchEntry(sms.entryId, entryPatch, now, expected);
     this.rows.set(sms.id, { ...sms });
@@ -42,7 +42,7 @@ export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository 
   }
 
   async pair(sms: PaymentSignal, partnerPatch: PaymentSignalPatch, entry: PairEntry | null, now: string): Promise<boolean> {
-    if (this.rows.has(sms.id)) return false;
+    if (this.taken(sms.id)) return false;
     if (sms.pairedId === null) throw new Error(`Paired signal ${sms.id} needs a partner id`);
     const partner = this.rows.get(sms.pairedId);
     if (!partner) throw new Error(`Signal ${sms.pairedId} not found`);
@@ -53,6 +53,12 @@ export class MemoryPaymentSignalsRepository implements PaymentSignalsRepository 
     this.rows.set(partner.id, { ...partner, ...partnerPatch, pairedId: partner.pairedId ?? sms.id });
     this.rows.set(sms.id, { ...sms });
     return true;
+  }
+
+  /** A saved row that is not `held`. A held row is replaced by the next write for its id. */
+  private taken(id: string): boolean {
+    const row = this.rows.get(id);
+    return row !== undefined && row.status !== 'held';
   }
 
   /**

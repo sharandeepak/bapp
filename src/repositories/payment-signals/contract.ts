@@ -429,6 +429,70 @@ export function describePaymentSignalsContract(name: string, make: () => Promise
     });
   });
 
+  // SPEC.md section 5, new account found: Track places a held debit. The scan plans it again, and
+  // the first write for it replaces the held row. A row in any other status is never replaced.
+  describe(`${name}: a held row is replaced`, () => {
+    const ACCOUNT = { bankId: 'hdfc', accountLast4: '1234' } as const;
+    const held = (over: Partial<PaymentSignal> = {}) => sms('s1', { status: 'held', ...ACCOUNT, ...over });
+    const notif = (over: Partial<PaymentSignal> = {}) =>
+      sms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', upiRef: null, payeeUpiId: null, receivedAt: '2026-12-20T04:27:00.000Z', ...over });
+    const ADDED = entry('added', { source: 'notification', verification: 'notification', amount: 20000, upiRef: null, merchantUpiId: null, smsId: 'n-1' });
+    const ATTACH = { verification: 'sms', upiRef: REF, merchantUpiId: 'tea@okaxis' } as const;
+
+    it.each<{ case: string; saved: PaymentSignal; expected: { written: boolean; row: PaymentSignal } }>([
+      { case: 'insert over a held row replaces it', saved: held(), expected: { written: true, row: sms('s1', ACCOUNT) } },
+      { case: 'insert over an ignored row writes nothing', saved: held({ status: 'ignored' }), expected: { written: false, row: held({ status: 'ignored' }) } },
+      { case: 'insert over a To review row writes nothing', saved: held({ status: 'unassigned' }), expected: { written: false, row: held({ status: 'unassigned' }) } },
+    ])('$case', async ({ saved, expected }) => {
+      const repos = await seeded();
+      await repos.sms.insert(saved, NOW);
+      await expect(repos.sms.insert(sms('s1', ACCOUNT), NOW)).resolves.toBe(expected.written);
+      expect(await repos.sms.get('s1')).toEqual(expected.row);
+    });
+
+    it('insertMatched over a held row replaces it and confirms the payment', async () => {
+      const repos = await seeded();
+      await repos.sms.insert(held(), NOW);
+      await expect(repos.sms.insertMatched(sms('s1', { ...ACCOUNT, status: 'matched', entryId: 'pay' }), CONFIRM, 'pending', NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('s1')).toEqual(sms('s1', { ...ACCOUNT, status: 'matched', entryId: 'pay' }));
+      expect(await repos.entries.get('pay')).toEqual({ ...PENDING, ...CONFIRM });
+    });
+
+    it('pair over a held row replaces it; its partner may already point at it', async () => {
+      const repos = await seeded();
+      await repos.entries.insert(ADDED, NOW);
+      await repos.sms.insert(notif({ status: 'assigned', entryId: 'added', pairedId: 's1' }), NOW);
+      await repos.sms.insert(held({ pairedId: 'n-1' }), NOW);
+      const second = sms('s1', { ...ACCOUNT, status: 'matched', entryId: 'added', pairedId: 'n-1' });
+      await expect(repos.sms.pair(second, { upiRef: REF }, { patch: ATTACH, expected: 'confirmed' }, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('s1')).toEqual(second);
+      expect(await repos.sms.get('n-1')).toEqual(notif({ status: 'assigned', entryId: 'added', pairedId: 's1', upiRef: REF }));
+      expect(await repos.entries.get('added')).toEqual({ ...ADDED, ...ATTACH });
+    });
+
+    // Ticket 11: one signal per source in a payment, a placed-again held row included.
+    it('pair over a held row joins a payment that has a notification and an email', async () => {
+      const repos = await seeded();
+      await repos.entries.insert(ADDED, NOW);
+      await repos.sms.insert(notif({ status: 'assigned', entryId: 'added', pairedId: 'e-1' }), NOW);
+      await repos.sms.insert(sms('e-1', { source: 'email', status: 'matched', entryId: 'added', pairedId: 'n-1' }), NOW);
+      await repos.sms.insert(held({ pairedId: 'n-1' }), NOW);
+      const second = sms('s1', { ...ACCOUNT, status: 'matched', entryId: 'added', pairedId: 'n-1' });
+      await expect(repos.sms.pair(second, {}, null, NOW)).resolves.toBe(true);
+      expect(await repos.sms.get('s1')).toEqual(second);
+      expect(await repos.sms.get('n-1')).toEqual(notif({ status: 'assigned', entryId: 'added', pairedId: 'e-1' }));
+    });
+
+    it('pair over a held row still refuses a payment that already has an SMS', async () => {
+      const repos = await seeded();
+      await repos.sms.insert(notif({ pairedId: 's0' }), NOW);
+      await repos.sms.insert(sms('s0', { status: 'matched', pairedId: 'n-1', upiRef: null }), NOW);
+      await repos.sms.insert(held(), NOW);
+      await expect(repos.sms.pair(sms('s1', { ...ACCOUNT, status: 'matched', pairedId: 'n-1' }), {}, null, NOW)).rejects.toThrow();
+      expect(await repos.sms.get('s1')).toEqual(held());
+    });
+  });
+
   describe(`${name}: listReceivedBetween`, () => {
     it.each<{ case: string; from: string; to: string; expected: string[] }>([
       { case: 'bounds are inclusive, oldest first, ties by id', from: '2026-12-20T04:21:00.000Z', to: '2026-12-20T04:41:00.000Z', expected: ['a', 'b', 'c', 'd'] },

@@ -130,9 +130,10 @@ export class SignalSimulatorService {
   /**
    * Drops an HDFC UPI debit alert, sent now, into the first connected fake mailbox: for the pending
    * payment `entryId` (its amount, UPI ID and name; a masked VPA when it has no UPI ID), or ₹85 to
-   * an unknown payee, which lands in To review. Tap Refresh to fetch it.
+   * an unknown payee, which lands in To review. From account `account` (last four digits): another
+   * one than XX4321 tries the new-account question. Tap Refresh to fetch it.
    */
-  async simulateBankEmail(entryId: string | null): Promise<MailMessage> {
+  async simulateBankEmail(entryId: string | null, account = '4321'): Promise<MailMessage> {
     const { mail } = this.repos;
     const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
     if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
@@ -150,7 +151,7 @@ export class SignalSimulatorService {
       id,
       from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>',
       subject: '❗  You have done a UPI txn. Check details!',
-      body: `Dear Customer,\n\nRs.${rupees} has been debited from account 4321 to VPA ${vpa} ${name} on ${date}. Your UPI transaction reference number is ${sampleRef(id)}.\n\nIf you did not authorize this transaction, please report it immediately by calling 18002586161.\n\nWarm Regards,\nHDFC Bank`,
+      body: `Dear Customer,\n\nRs.${rupees} has been debited from account ${account} to VPA ${vpa} ${name} on ${date}. Your UPI transaction reference number is ${sampleRef(id)}.\n\nIf you did not authorize this transaction, please report it immediately by calling 18002586161.\n\nWarm Regards,\nHDFC Bank`,
       receivedAt: now,
       sentAt: now,
     };

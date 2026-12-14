@@ -32,6 +32,7 @@ import { useUpiAppSummary } from '@/hooks/use-upi-apps';
 import { navClearance, useContentColumn, useTheme } from '@/theme';
 import type { ThemePreference, TileStyle } from '@/types/settings';
 
+import { AccountQuestionsSection } from './account-questions';
 import { ArchiveIcon, BellIcon, CardIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
 import { Row, Section, StackedRow } from './rows';
 
@@ -86,6 +87,8 @@ export function Settings() {
         {...scroll.scrollProps}
         contentContainerStyle={[styles.content, column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
       >
+        <AccountQuestionsSection />
+
         <Section title="Appearance">
           {failed ? (
             <ErrorState bare title="Couldn't load settings" line="Your settings are still saved." retryLabel="Try again" onRetry={() => appearance.forEach((s) => s.retry())} />

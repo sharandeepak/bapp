@@ -237,7 +237,7 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
+Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting).
 
@@ -449,7 +449,12 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 - On a rate-limit error: wait 1 s, 2 s, 4 s and so on, up to 15 minutes, per mailbox. No trigger fetches that mailbox meanwhile; the other mailbox goes on. A fetch that reads everything ends the back-off.
 - Fetch state (last successful fetch, ids read, units this minute and today, back-off) is the `mailFetch` setting, so it survives a restart. Every number is in `FETCH_LIMITS` (`src/services/fetch-policy.ts`).
 
-**New account found.** A debit from an account not seen before is held. bapp posts "New account found: HDFC XX5678. Track its debits?" with Track and Ignore, and the question stays in Settings until answered. Track places the held debits as stale debits. Ignore drops them.
+**New account found.** A debit from an account not seen before is held. After a scan holds one, bapp posts "New account found: HDFC Bank XX5678" with "Track its debits?" and the buttons Track and Ignore, once per account and only after the first pick. The first time a notification is needed, bapp asks for the notification permission (section 10); denied or unavailable (web), nothing is posted. Either way the question stays at the top of Settings, and on Payment detection, until answered. Both buttons open bapp, so an answer tapped while bapp was closed still lands. Answering anywhere removes the notification.
+
+- Track places the held debits as stale debits, oldest first: each still confirms, raises or joins the bapp payment it belongs to, pairs with a signal from another source, else goes to merchant memory, then brand, then To review. It never opens a wallet card or takes a card choice. Then the account is tracked.
+- Ignore drops them (saved as `ignored`). Then the account is ignored, so its later debits are dropped too.
+- A signal from another source held with a debit (a UPI notification for the same payment) goes with it. One placed before the debit was held keeps its entry; Track raises that entry's verification.
+- The answer runs in the scan queue, so no scan holds a new debit for the account in between.
 
 **Privacy.** Email text is never stored, logged or sent anywhere, crash reports included. Only the parsed fields are kept. The one exception is the newest unreadable alert per bank, kept as its sender address, subject and body with every digit masked as `#`, so "Share sample" can send it when you tap it and only then. A bank parser that throws counts as unreadable, and its error is dropped, because a parser's message can quote the email. App code has no console calls (Android keeps console output in the system log); lint enforces it, and `src/services/email-privacy.test.ts` fails if email text reaches a repository call, a console call or a thrown error.
 
@@ -648,6 +653,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 
 | Section | Item | Behaviour |
 |---------|------|-----------|
+| New account found | One card per account waiting for "Track its debits?" | Shown at the top only while an account waits. Track or Ignore, as on the notification (section 5, new account found). |
 | Appearance | Theme | System (default), Light, Dark |
 | Appearance | Haptics | On (default) or off |
 | Wallets | Manage wallets | Reorder, add, edit, archive, restore |

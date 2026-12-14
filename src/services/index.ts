@@ -11,6 +11,7 @@ import type { MailRepository } from '@/repositories/mail';
 import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { MerchantsRepository } from '@/repositories/merchants';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
+import type { PhoneNotificationsRepository } from '@/repositories/phone-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
@@ -60,6 +61,8 @@ export type Repositories = {
   mail: MailRepository;
   /** Bank accounts seen in signals, and whether their debits count (SPEC.md section 5, tracked accounts). */
   trackedAccounts: TrackedAccountsRepository;
+  /** Notifications bapp posts on the phone: the new-account question (SPEC.md section 5). */
+  phoneNotifications: PhoneNotificationsRepository;
 };
 
 export type ServiceDeps = {
@@ -92,7 +95,7 @@ export type Services = {
   mailSync: MailSyncService;
   /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
   simulator: SignalSimulatorService;
-  /** Tracked accounts: the first pick, and Track or Ignore in Settings. */
+  /** Tracked accounts: the first pick, and Track or Ignore in Settings or on the new-account notification. */
   trackedAccounts: TrackedAccountsService;
   data: DataService;
 };
@@ -120,7 +123,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     review: new ReviewService(repos, deps),
     mailSync,
     simulator: new SignalSimulatorService(repos, deps, sms),
-    trackedAccounts: new TrackedAccountsService(repos, deps),
+    trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     data: new DataService(repos, deps, mailSync),
   };
 }

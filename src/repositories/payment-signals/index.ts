@@ -27,7 +27,12 @@ export type PairEntry = { patch: AttachPatch; expected: EntryStatus };
  */
 export interface PaymentSignalsRepository {
   get(id: string): Promise<PaymentSignal | null>;
-  /** Saves a signal that touches no entry (`unassigned`, `ignored`). Returns false, and writes nothing, when the id exists. */
+  /**
+   * Saves a signal that touches no entry (`unassigned`, `ignored`, `held`). Returns false, and
+   * writes nothing, when the id exists. A `held` row is the exception in this method,
+   * `insertMatched` and `pair`: the write replaces it, so Track places a held debit (SPEC.md
+   * section 5, new account found).
+   */
   insert(sms: PaymentSignal, now: string): Promise<boolean>;
   /**
    * SPEC.md section 5, SMS matches: saves `sms` (status `matched`, `entryId` set) and applies
@@ -40,7 +45,8 @@ export interface PaymentSignalsRepository {
   /**
    * Duplicate rule: saves `sms`, a later signal of a payment, linked to its partner by
    * `sms.pairedId`. A partner with no link yet links back; a partner already paired keeps its link,
-   * so a payment's signals (up to one per source) stay linked through `paired_id` either way.
+   * so a payment's signals (up to one per source) stay linked through `paired_id` either way. The
+   * partner may already point at `sms` (a held debit placed again: its held row is replaced).
    * Applies `partnerPatch` to the partner and, when `sms.entryId` and `entry` are set,
    * `entry.patch` to that entry. One transaction. Returns false, and writes nothing, when the id
    * exists. Throws, and writes nothing, when the partner or entry is missing, a signal linked to the

@@ -1,15 +1,18 @@
 import { DuplicateUpiRefError, type EntriesRepository } from '@/repositories/entries';
 import { SignalNotUnassignedError } from '@/repositories/payment-signals';
+import type { AccountKey } from '@/types/accounts';
 import { ENTRY_PAGE_SIZE, type Entry } from '@/types/ledger';
+import type { PaymentSignal } from '@/types/payments';
 import type { ReadSignal, SignalSource } from '@/types/signals';
 
 import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites } from './ledger-writes';
 import { EmailSignalQueue } from './mail-sync';
 import { buildCardState } from './outside-card';
-import { freshSignals, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome } from './scan-planner';
+import { freshSignals, planRelease, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome } from './scan-planner';
 import { SignalAssigner } from './signal-assign';
 import { signalReaders, type SignalReader } from './signal-readers';
+import { AccountQuestions } from './tracked-accounts';
 
 /** SPEC.md section 5: each scan re-reads 2 minutes before the last one, so nothing is missed. */
 export const SCAN_OVERLAP_MS = 2 * 60_000;
@@ -32,6 +35,7 @@ export class SmsService {
   private readonly writes: LedgerWrites;
   private readonly assigner: SignalAssigner;
   private readonly readers: SignalReader[];
+  private readonly questions: AccountQuestions;
 
   constructor(
     protected readonly repos: Repositories,
@@ -42,16 +46,31 @@ export class SmsService {
     this.writes = new LedgerWrites(repos, deps);
     this.assigner = new SignalAssigner(repos, this.writes, deps);
     this.readers = signalReaders(repos, deps.settings, emailQueue);
+    this.questions = new AccountQuestions(repos, deps);
   }
 
   /**
    * SPEC.md section 5, when it runs. Reads new signals from every source that is on and permitted,
    * matches, pairs and places them, then auto-confirms payments older than 30 minutes. `force`
    * reads a source even when it is off or not permitted (the web dev panels). Emits
-   * `entries-changed`, one `payment-confirmed` per matched payment, and `review-changed`.
+   * `entries-changed`, one `payment-confirmed` per matched payment, and `review-changed`. After a
+   * scan that read, posts the new-account question (outside the scan queue, so Android's permission
+   * prompt never holds up the next scan or an answer).
    */
-  scanAndMatch(force: readonly SignalSource[] = []): Promise<ScanResult> {
-    return this.serial(() => this.scan(force));
+  async scanAndMatch(force: readonly SignalSource[] = []): Promise<ScanResult> {
+    const result = await this.serial(() => this.scan(force));
+    if (result.read) await this.questions.ask();
+    return result;
+  }
+
+  /**
+   * SPEC.md section 5, new account found: your answer for `account`. Track places its held debits
+   * as stale debits (`planRelease`); Ignore drops them. Either way a signal from another source held
+   * with one of them goes with it. Then the account takes `state`. It runs in the scan queue, so no
+   * scan holds a debit for the account in between. Emits what changed and `accounts-changed`.
+   */
+  settleHeld(account: AccountKey, state: 'tracked' | 'ignored'): Promise<ScanSummary> {
+    return this.serial(() => this.settle(account, state));
   }
 
   /** Pending debits exist, so the app keeps polling (every 5 s for up to 2 minutes). */
@@ -121,6 +140,94 @@ export class SmsService {
     if (noted) this.deps.events.emit({ type: 'accounts-changed' });
     await this.publish();
     return result;
+  }
+
+  private async settle(account: AccountKey, state: 'tracked' | 'ignored'): Promise<ScanSummary> {
+    const { paymentSignals, trackedAccounts } = this.repos;
+    const now = this.deps.clock.now();
+    const { own, partners, placed } = await this.heldFor(account);
+
+    let summary: ScanSummary = EMPTY_SUMMARY;
+    if (state === 'ignored') {
+      // Partners first: a failure part way leaves the account's own debits held, so answering again finds them.
+      for (const signal of [...partners, ...own]) await paymentSignals.update(signal.id, { status: 'ignored' }, now);
+    } else if (own.length + partners.length > 0) {
+      // A partner that paired with a held debit joined no entry (`matched`, no entry). Held again,
+      // the write that places it replaces it, like every other held row.
+      for (const signal of partners) if (signal.status !== 'held') await paymentSignals.update(signal.id, { status: 'held' }, now);
+      summary = await this.release([...own, ...partners], placed, now);
+    }
+    await trackedAccounts.setStates([{ ...account, state }], now);
+    this.emit({ ...summary, read: true });
+    this.deps.events.emit({ type: 'accounts-changed' });
+    await this.publish();
+    return summary;
+  }
+
+  /**
+   * What an answer for `account` settles. `own`: its held debits. `partners`: signals from another
+   * source that go with them: held with one, paired with one later and so on no entry, or left held
+   * by an answer that failed part way (found through the debit they point at). `placed`: saved
+   * signals a released one was paired with that keep their entry. Two reads, none per row.
+   */
+  private async heldFor(account: AccountKey): Promise<{ own: PaymentSignal[]; partners: PaymentSignal[]; placed: PaymentSignal[] }> {
+    const { paymentSignals } = this.repos;
+    const mine = (s: PaymentSignal) => s.bankId === account.bankId && s.accountLast4 === account.last4;
+    const held = await paymentSignals.listByStatus('held');
+    const heldIds = new Set(held.map((s) => s.id));
+    const linkIds = [...new Set(held.flatMap((s) => (s.pairedId !== null && !heldIds.has(s.pairedId) ? [s.pairedId] : [])))];
+    const linked = linkIds.length > 0 ? await paymentSignals.listSeen(linkIds, []) : [];
+    const byId = new Map([...held, ...linked].map((s) => [s.id, s]));
+    const partnerOf = (s: PaymentSignal) => (s.pairedId === null ? undefined : byId.get(s.pairedId));
+
+    const own = held.filter(mine);
+    const heldWith = held.filter((s) => {
+      const partner = partnerOf(s);
+      return !mine(s) && partner !== undefined && mine(partner);
+    });
+    const joinedLate = own.flatMap((s) => {
+      const partner = partnerOf(s);
+      return partner && partner.status === 'matched' && partner.entryId === null ? [partner] : [];
+    });
+    const partners = [...heldWith, ...joinedLate];
+    const releasedIds = new Set([...own, ...partners].map((s) => s.id));
+    const placed = [...own, ...partners].flatMap((s) => {
+      const partner = partnerOf(s);
+      return partner && !releasedIds.has(partner.id) ? [partner] : [];
+    });
+    return { own, partners, placed };
+  }
+
+  /**
+   * Plans the released signals as a scan would read them. Every other held signal stays out, and a
+   * saved signal paired with a released one is shown unpaired, so the released one can pair again.
+   */
+  private async release(released: PaymentSignal[], placed: PaymentSignal[], now: string): Promise<ScanSummary> {
+    const { entries, paymentSignals, wallets, merchants, trackedAccounts } = this.repos;
+    const ids = new Set(released.map((s) => s.id));
+    const signals = released.map(asRead);
+    const windows = scanWindows(signals);
+    if (!windows) return EMPTY_SUMMARY;
+    const [pending, nearby, confirmed, active, memory, names, accounts] = await Promise.all([
+      entries.listPending(),
+      paymentSignals.listReceivedBetween(windows.saved.from, windows.saved.to),
+      debitsBetween(entries, windows.confirmed),
+      wallets.list({ includeArchived: false }),
+      merchants.list(),
+      merchants.listNames(),
+      trackedAccounts.list(),
+    ]);
+    const saved = [...new Map([...nearby, ...placed].map((s) => [s.id, s])).values()]
+      .filter((s) => !ids.has(s.id) && s.status !== 'held')
+      .map((s) => (s.pairedId !== null && ids.has(s.pairedId) ? { ...s, pairedId: null } : s));
+    const entryIds = [...new Set(saved.flatMap((s) => (s.pairedId === null ? (s.entryId ?? []) : [])))];
+    const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
+    const input: ScanInput = { now, signals, saved, entries: linked, pending, confirmed, choices: [], waiting: [], wallets: active, memory, names, accounts, picked: true };
+
+    const plan = planRelease(input);
+    let step = plan.next();
+    while (!step.done) step = plan.next(await this.apply(step.value));
+    return step.value;
   }
 
   /**
@@ -211,6 +318,14 @@ export class SmsService {
     const setAside = [...result.held, ...result.dropped].some((s) => s.pairedId !== null);
     if (result.unassigned.length > 0 || result.added.length > 0 || result.skipped.length > 0 || setAside) this.deps.events.emit({ type: 'review-changed' });
   }
+}
+
+const EMPTY_SUMMARY: ScanSummary = { confirmed: [], upgraded: [], unassigned: [], autoConfirmed: [], duplicates: 0, added: [], skipped: [], attached: [], held: [], dropped: [] };
+
+/** A saved signal as a signal reader returns it. */
+function asRead(signal: PaymentSignal): ReadSignal {
+  const { status: _status, entryId: _entryId, pairedId: _pairedId, ...read } = signal;
+  return read;
 }
 
 /** Every outgoing entry that started inside `window`; the planner keeps the confirmed debits. */

@@ -95,12 +95,17 @@ export class MailSyncService {
     return this.running;
   }
 
+  /** Reset app: waits for a running fetch to end. Its result or error stays with its caller. */
+  async settle(): Promise<void> {
+    await this.running?.catch(() => undefined);
+  }
+
   /**
-   * Reset app: waits for a running fetch to end (its result or error stays with its caller), then
-   * forgets every mailbox's fetch state and the queued signals no scan has read.
+   * Reset app: waits for a running fetch to end, then forgets every mailbox's fetch state and the
+   * queued signals no scan has read.
    */
   async forget(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    await this.settle();
     this.state.clear();
     this.queue.clear();
   }

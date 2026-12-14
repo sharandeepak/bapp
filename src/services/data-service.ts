@@ -25,9 +25,18 @@ export type ExportResult = {
   shared: boolean;
 };
 
+/**
+ * Settings that never leave the phone in an export. `unreadableEmails` holds masked email text,
+ * which only Share sample sends (SPEC.md section 5, bank email privacy).
+ */
+const NOT_EXPORTED: readonly string[] = ['unreadableEmails'] satisfies SettingKey[];
+
+const exported = (row: unknown) => !NOT_EXPORTED.includes((row as { key?: string }).key ?? '');
+
 /** The JSON document an export writes. Pretty printed so a person can read it. */
 export function buildExport(tables: Record<string, unknown[]>, exportedAt: string): string {
-  const file: ExportFile = { app: 'bapp', format: EXPORT_FORMAT, exportedAt, tables };
+  const kept = tables.settings ? { ...tables, settings: tables.settings.filter(exported) } : tables;
+  const file: ExportFile = { app: 'bapp', format: EXPORT_FORMAT, exportedAt, tables: kept };
   return JSON.stringify(file, null, 2);
 }
 
@@ -58,7 +67,7 @@ export class DataService {
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
-    private readonly mailSync: Pick<MailSyncService, 'forget'>,
+    private readonly mailSync: Pick<MailSyncService, 'settle' | 'forget'>,
   ) {}
 
   /** Writes every table to a JSON file and opens the share sheet. On web the file is downloaded instead. */
@@ -83,7 +92,7 @@ export class DataService {
    */
   async reset(): Promise<void> {
     // A fetch already running ends first, so it never writes after the reset.
-    await this.mailSync.forget();
+    await this.mailSync.settle();
     await this.repos.mail.disconnectAll();
     await this.repos.paymentNotifications.clearSamples();
     // A fetch started while the mailboxes were being revoked ends here, before the defaults are written.

@@ -642,7 +642,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
 | Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
 | Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
-| Data | Export | All tables as JSON, opens the share sheet |
+| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. |
 | Data | Reset app | Two-step confirm. Revokes and forgets every connected mailbox, forgets fetch state and queued email signals, clears notification samples, deletes the database (unreadable-email counts and tracked accounts included) and returns to onboarding. If revoking a mailbox fails, nothing is deleted. |
 | About | Version, "This app holds no money" | |
 

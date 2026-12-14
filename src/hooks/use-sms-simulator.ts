@@ -98,6 +98,7 @@ export function useSignalSimulator() {
   };
 }
 
+export type EmailSimulatorKind = 'debit' | 'unreadable';
 export type EmailSimulatorState = { status: 'idle' } | { status: 'loading' } | { status: 'sent' } | { status: 'error'; error: Error };
 
 /**
@@ -108,27 +109,26 @@ export type EmailSimulatorState = { status: 'idle' } | { status: 'loading' } | {
 export function useEmailSimulator() {
   const { simulator } = useServices();
   const [state, setState] = useState<EmailSimulatorState>({ status: 'idle' });
+  /** Which pill sent last, so "Sending…" and the status line belong to it. */
+  const [lastKind, setLastKind] = useState<EmailSimulatorKind | null>(null);
 
-  const send = async (entryId: string | null) => {
+  const drop = async (kind: EmailSimulatorKind, deliver: () => Promise<unknown>) => {
+    setLastKind(kind);
     setState({ status: 'loading' });
     try {
-      await simulator.simulateBankEmail(entryId);
+      await deliver();
       setState({ status: 'sent' });
     } catch (error) {
       setState({ status: 'error', error: error as Error });
     }
   };
 
-  /** Drops an HDFC alert the parser cannot read: Refresh counts it on the Payment detection screen. */
-  const sendUnreadable = async () => {
-    setState({ status: 'loading' });
-    try {
-      await simulator.simulateUnreadableBankEmail();
-      setState({ status: 'sent' });
-    } catch (error) {
-      setState({ status: 'error', error: error as Error });
-    }
+  return {
+    available: simulator.canSimulateEmail(),
+    state,
+    lastKind,
+    send: (entryId: string | null) => drop('debit', () => simulator.simulateBankEmail(entryId)),
+    /** Drops an HDFC alert the parser cannot read: Refresh counts it on the Payment detection screen. */
+    sendUnreadable: () => drop('unreadable', () => simulator.simulateUnreadableBankEmail()),
   };
-
-  return { available: simulator.canSimulateEmail(), state, send, sendUnreadable };
 }

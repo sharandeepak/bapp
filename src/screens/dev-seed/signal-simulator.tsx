@@ -2,8 +2,10 @@
 // into the fake reader (for the oldest pending payment, or ₹120 to Swiggy), then the bank SMS for
 // the same payment, so the duplicate rule can be tried without a phone: one entry. "Simulate bank
 // email" (.scratch/bank-email/spec.md story 66) drops an HDFC alert into the fake mailbox for the
-// same payment, or ₹85 to an unknown payee; Refresh on Home or To review fetches it. Collapsed to a
-// small pill so it never covers a screen. Mount once beside the "Simulate bank SMS" panel.
+// same payment, or ₹85 to an unknown payee; Refresh on Home or To review fetches it. "Simulate
+// unreadable bank email" (stories 58 and 59) drops an alert the parser cannot read; after Refresh,
+// Settings > Payment detection counts it. Collapsed to a small pill so it never covers a screen.
+// Mount once beside the "Simulate bank SMS" panel.
 import { usePathname } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -75,14 +77,14 @@ function Panel() {
       <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
       <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />
       <SecondaryPill
-        label={email.state.status === 'loading' ? 'Sending…' : oldest ? 'Simulate bank email for it' : 'Simulate bank email: ₹85 to Ravi Kumar'}
+        label={email.state.status === 'loading' && email.lastKind === 'debit' ? 'Sending…' : oldest ? 'Simulate bank email for it' : 'Simulate bank email: ₹85 to Ravi Kumar'}
         surface="card"
         disabled={busy || !email.available || email.state.status === 'loading'}
         onPress={() => void email.send(oldest?.id ?? null)}
         testID="email-simulate"
       />
       <SecondaryPill
-        label="Simulate unreadable bank email"
+        label={email.state.status === 'loading' && email.lastKind === 'unreadable' ? 'Sending…' : 'Simulate unreadable bank email'}
         surface="card"
         disabled={busy || !email.available || email.state.status === 'loading'}
         onPress={() => void email.sendUnreadable()}
@@ -90,7 +92,11 @@ function Panel() {
       />
       {email.state.status === 'sent' || email.state.status === 'error' ? (
         <AppText variant="label" testID="email-simulator-status" style={{ color: email.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
-          {email.state.status === 'error' ? email.state.error.message : 'Bank email in the fake mailbox. Tap Refresh.'}
+          {email.state.status === 'error'
+            ? email.state.error.message
+            : email.lastKind === 'unreadable'
+              ? 'Unreadable bank email in the fake mailbox. Tap Refresh, then open Payment detection.'
+              : 'Bank email in the fake mailbox. Tap Refresh.'}
         </AppText>
       ) : null}
       <SecondaryPill label="Close" surface="card" onPress={() => setOpen(false)} testID="notif-simulator-close" />

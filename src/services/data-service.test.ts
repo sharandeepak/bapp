@@ -35,6 +35,12 @@ describe('buildExport', () => {
       tables: { wallets: [{ id: 'w1', monthlyAmount: 100000 }], settings: [{ key: 'theme', value: 'dark' }] },
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { wallets: [{ id: 'w1', monthlyAmount: 100000 }], settings: [{ key: 'theme', value: 'dark' }] } },
     },
+    {
+      // SPEC.md section 5, bank email privacy: the masked sample leaves the phone only through Share sample.
+      case: 'unreadable bank emails stay on the device',
+      tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unreadableEmails', value: { hdfc: { count: 1, seen: ['mb1/m1'], sample: { from: 'a@b.in', subject: 'UPI', body: 'Dear RAVI' } } } }] },
+      expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
+    },
   ])('$case', ({ tables, expected }) => {
     expect(JSON.parse(buildExport(tables, NOW))).toEqual(expected);
   });
@@ -201,5 +207,24 @@ describe('DataService.reset: device stores', () => {
     await expect(services.data.reset()).rejects.toThrow('Network unavailable');
     expect(repos.maintenance.resets).toBe(0);
     await expect(services.settings.isOnboarded()).resolves.toBe(true);
+  });
+
+  it('a mailbox that cannot be revoked keeps fetch state and queued debits', async () => {
+    const { mail, repos, services } = setup();
+    await services.settings.set('onboardedAt', MAILBOX.connectedAt);
+    mail.deliver('mb1', email('m2', DEBIT));
+    await services.mailSync.fetch();
+    const reads = mail.calls.filter((c) => c.kind === 'read').length;
+    mail.disconnectAll = async () => {
+      throw new Error('Network unavailable');
+    };
+
+    await expect(services.data.reset()).rejects.toThrow('Network unavailable');
+    // The debit found before the failed reset still reaches the scan.
+    await services.sms.scanAndMatch();
+    await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.not.toBeNull();
+    // Fetch state survived: the next fetch does not read the same email again.
+    await services.mailSync.fetch();
+    expect(mail.calls.filter((c) => c.kind === 'read')).toHaveLength(reads);
   });
 });

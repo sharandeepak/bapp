@@ -13,7 +13,8 @@ export type MailQuery = { senders: string[]; subjectWords: string[]; receivedAft
 
 /**
  * One email as plain text. `receivedAt` is when the provider received it, `sentAt` the sent-date
- * header (null when missing). Only the parser sees `subject` and `body`; neither is ever stored.
+ * header (null when missing). Only the parser sees `subject` and `body`; neither is ever stored,
+ * except as an unreadable alert's masked sample (`UnreadableSample`).
  */
 export type MailMessage = { id: string; from: string; subject: string; body: string; receivedAt: string; sentAt: string | null };
 

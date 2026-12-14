@@ -53,7 +53,7 @@ test.describe('Bank email', () => {
     await seedApp(page);
     await page.getByTestId('notif-simulator-open').click();
     await page.getByTestId('email-simulate-unreadable').click();
-    await expect(page.getByTestId('email-simulator-status')).toHaveText('Bank email in the fake mailbox. Tap Refresh.');
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Unreadable bank email in the fake mailbox. Tap Refresh, then open Payment detection.');
     await page.getByTestId('notif-simulator-close').click();
     await page.getByTestId('home-refresh').click();
 

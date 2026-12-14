@@ -2,21 +2,25 @@
 // bank email debits for the scan. Mail sync never writes entries: the scan reads the queue through
 // the email signal reader (signal-readers.ts). SPEC.md section 5, bank email.
 //
-// Tracer (ticket 07): no fetch policy or schedule yet. Refresh fetches every time. Tracked accounts
-// apply in the scan (scan-planner.ts); a first sync lists the accounts of the budget month.
+// Each fetch asks the fetch policy first (fetch-policy.ts). Foreground triggers: app open, Refresh
+// and a pending payment's follow-ups. The schedule (ticket 15) and Gmail notifications (ticket 17)
+// come later. Fetch state is kept in the `mailFetch` setting, on the device. Tracked accounts apply in
+// the scan (scan-planner.ts); a mailbox's first sync lists the accounts of the budget month.
 import { periodKeyOf, periodStart } from '@/lib/period';
+import { MailRateLimitError } from '@/repositories/mail';
 import type { AccountKey } from '@/types/accounts';
+import type { FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
 import { BANK_PROFILES } from './bank-profiles';
+import { callGate, decideFetch, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, recordUnits } from './fetch-policy';
 import type { Repositories, ServiceDeps } from './index';
+import { mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import type { ScanResult, SmsService } from './sms-service';
 import { maskedSample, recordUnreadable, type UnreadableFound } from './unreadable-emails';
 
-/** Spec, mail sync step 3: each search starts 10 minutes before the last successful fetch, so a slow email is not missed. */
-export const FETCH_OVERLAP_MS = 10 * 60_000;
 /** Queued signals are read by every scan within a day; the scan skips ones it saved before. */
 export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
 
@@ -66,113 +70,318 @@ export type MailFetchResult = {
   units: number;
   /** Mailboxes that lost consent: not searched until you reconnect them. */
   needsReconnect: string[];
+  /** Mailboxes the fetch policy skipped or stopped, with the reason. */
+  skipped: Record<string, FetchSkipReason>;
+  /** The earliest time a mailbox that hit its pace can go on, or null. */
+  waitUntil: string | null;
 };
 
-export type RefreshResult = { fetch: MailFetchResult; scan: ScanResult };
+export type RefreshResult = {
+  fetch: MailFetchResult;
+  scan: ScanResult;
+  /** "Paused: daily limit reached" or "Paused: Gmail asked bapp to slow down" when Refresh could not fetch, else null. */
+  paused: string | null;
+};
 
-/** Per mailbox, kept in memory for now (ticket 08 stores fetch state). */
-type FetchState = { lastFetchAt: string; read: Map<string, string> };
+const earliest = (a: string | null, b: string | null) => (a === null ? b : b === null || a <= b ? a : b);
 
 export class MailSyncService {
-  private readonly state = new Map<string, FetchState>();
-  private running: Promise<MailFetchResult> | null = null;
+  private running: { trigger: FetchTrigger; promise: Promise<MailFetchResult> } | null = null;
+  /** A pending payment's follow-up times still to run while bapp is open. */
+  private followUps: string[] = [];
+  /** Triggers that hit a mailbox's pace, and when to run them again. */
+  private waiting: Partial<Record<FetchTrigger, string>> = {};
+  private readonly dueListeners = new Set<() => void>();
 
   constructor(
     private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
-    private readonly scanner: Pick<SmsService, 'scanAndMatch'>,
+    private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending'>,
   ) {}
 
-  /** SPEC.md section 5, Refresh: always fetches once, then scans, so what the fetch found reaches wallets and To review. */
+  /**
+   * SPEC.md section 5, Refresh: fetches once unless the daily fuse is spent or back-off is on,
+   * then scans, so what the fetch found reaches wallets and To review. A mailbox that hit its pace
+   * goes on at `nextDue()`.
+   */
   async refresh(): Promise<RefreshResult> {
-    const fetch = await this.fetch();
-    return { fetch, scan: await this.scanner.scanAndMatch() };
-  }
-
-  /** One fetch of every connected mailbox. A fetch already running is joined, not repeated. */
-  fetch(): Promise<MailFetchResult> {
-    this.running ??= this.fetchAll().finally(() => {
-      this.running = null;
-    });
-    return this.running;
-  }
-
-  /** Reset app: waits for a running fetch to end. Its result or error stays with its caller. */
-  async settle(): Promise<void> {
-    await this.running?.catch(() => undefined);
+    const fetch = await this.fetch('refresh');
+    this.wait('refresh', fetch.waitUntil);
+    const reasons = Object.values(fetch.skipped);
+    const nothingFetched = fetch.units === 0 && reasons.length > 0;
+    return { fetch, scan: await this.scanner.scanAndMatch(), paused: nothingFetched ? pausedText(reasons) : null };
   }
 
   /**
-   * Reset app: waits for a running fetch to end, then forgets every mailbox's fetch state and the
-   * queued signals no scan has read.
+   * Spec, fetch triggers: bapp opened or came back to the foreground. With a pending payment, its
+   * follow-ups start: now, +2, +5 and +10 minutes while bapp stays open. Then app open, which
+   * fetches only when the last successful fetch is over 10 minutes old.
+   */
+  async opened(): Promise<void> {
+    const pending = await this.scanner.hasPending();
+    // One clock reading for the follow-up times and the return fetch's stamp, so +2 lands exactly
+    // on the end of the merge gap the return fetch starts.
+    const now = this.deps.clock.now();
+    this.followUps = pending ? followUpTimes(now) : [];
+    this.notifyDue();
+    await this.runDue(['app-open'], now);
+  }
+
+  /** Runs the follow-ups and paced triggers due now. The foreground hook calls it at `nextDue()`. */
+  due(): Promise<void> {
+    return this.runDue([], this.deps.clock.now());
+  }
+
+  /** bapp left the foreground: follow-ups and waits stop. The background schedule (ticket 15) takes over. */
+  left(): void {
+    this.followUps = [];
+    this.waiting = {};
+    this.notifyDue();
+  }
+
+  /** When `due()` has work next, or null. */
+  nextDue(): string | null {
+    return [...this.followUps, ...Object.values(this.waiting)].reduce<string | null>(earliest, null);
+  }
+
+  /** Reset app: waits for running fetches to end. Their results or errors stay with their callers. */
+  async settle(): Promise<void> {
+    while (this.running) await this.running.promise.catch(() => undefined);
+  }
+
+  /**
+   * Reset app: waits for running fetches to end, then forgets the queued signals no scan has read,
+   * the follow-ups and the waits. Fetch state is the `mailFetch` setting, which the reset writes back
+   * to its default.
    */
   async forget(): Promise<void> {
     await this.settle();
-    this.state.clear();
     this.queue.clear();
+    this.followUps = [];
+    this.waiting = {};
+    this.notifyDue();
   }
 
-  private async fetchAll(): Promise<MailFetchResult> {
-    const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [] };
-    for (const mailbox of await this.repos.mail.listMailboxes()) {
-      if (mailbox.state === 'removed') continue;
-      // Spec, mail sync step 2. Notifying once and the Reconnect row come with tickets 12 and 14.
-      if (mailbox.state === 'needs-reconnect' || (await this.repos.mail.authorize(mailbox.id)) === 'needs-reconnect') {
-        result.needsReconnect.push(mailbox.id);
-        continue;
-      }
-      await this.fetchMailbox(mailbox, result);
-    }
-    return result;
+  /** Settings > Payment detection: each mailbox's last successful fetch, and why fetching is paused. */
+  async status(): Promise<MailStatusView> {
+    const [mailboxes, state] = await Promise.all([this.repos.mail.listMailboxes(), this.deps.settings.get('mailFetch')]);
+    return mailStatusView(mailboxes, state, this.deps.clock.now());
+  }
+
+  /** Calls `listener` whenever `nextDue()` may have changed. Returns the unsubscribe function. */
+  subscribeDue(listener: () => void): () => void {
+    this.dueListeners.add(listener);
+    return () => {
+      this.dueListeners.delete(listener);
+    };
   }
 
   /**
-   * Spec, mail sync steps 3 to 5, 8 and 10. Fetch state changes only when the whole mailbox was
-   * fetched. A first sync before you picked tracked accounts reads from the start of the budget
-   * month, so "Pick the accounts to track" lists the month's accounts; only debits after the
-   * connection are queued.
+   * One fetch of every connected mailbox for `trigger`, each through the fetch policy. A fetch for
+   * the same trigger already running is joined; another trigger's runs after it. `askedAt` is when
+   * the trigger fired: a fetch that reads everything records it as the last successful fetch, so
+   * the time authorizing and searching take never pushes the merge gap past the next follow-up.
    */
-  private async fetchMailbox(mailbox: Mailbox, result: MailFetchResult): Promise<void> {
-    const { mail, trackedAccounts } = this.repos;
-    const startedAt = this.deps.clock.now();
-    const previous = this.state.get(mailbox.id);
-    const firstSync = !previous && !(await this.deps.settings.get('trackedAccountsPicked'));
-    const monthStart = periodStart(periodKeyOf(startedAt));
-    const from = previous ? shift(previous.lastFetchAt, -FETCH_OVERLAP_MS) : mailbox.connectedAt;
+  async fetch(trigger: FetchTrigger, askedAt: string = this.deps.clock.now()): Promise<MailFetchResult> {
+    while (this.running && this.running.trigger !== trigger) await this.running.promise.catch(() => undefined);
+    if (this.running) return this.running.promise;
+    const promise = this.fetchAll(trigger, askedAt).finally(() => {
+      this.running = null;
+    });
+    this.running = { trigger, promise };
+    return promise;
+  }
+
+  private async runDue(extra: FetchTrigger[], now: string): Promise<void> {
+    const triggers: FetchTrigger[] = [];
+    if (this.followUps.some((t) => t <= now)) {
+      this.followUps = this.followUps.filter((t) => t > now);
+      // Follow-ups stop once no payment is pending.
+      if (await this.scanner.hasPending()) triggers.push('follow-up');
+      else this.followUps = [];
+    }
+    for (const [trigger, until] of Object.entries(this.waiting) as [FetchTrigger, string][]) {
+      if (until > now) continue;
+      delete this.waiting[trigger];
+      triggers.push(trigger);
+    }
+    for (const trigger of extra) if (!triggers.includes(trigger)) triggers.push(trigger);
+    let queued = 0;
+    try {
+      for (const trigger of triggers) {
+        const result = await this.fetch(trigger, now);
+        queued += result.queued;
+        this.wait(trigger, result.waitUntil);
+      }
+    } finally {
+      this.notifyDue();
+    }
+    // A fetch only queues: the scan turns what it found into entries and To review rows.
+    if (queued > 0) await this.scanner.scanAndMatch();
+  }
+
+  private wait(trigger: FetchTrigger, until: string | null): void {
+    if (until === null) return;
+    this.waiting[trigger] = earliest(this.waiting[trigger] ?? null, until)!;
+    this.notifyDue();
+  }
+
+  private notifyDue(): void {
+    for (const listener of this.dueListeners) listener();
+  }
+
+  private async fetchAll(trigger: FetchTrigger, askedAt: string): Promise<MailFetchResult> {
+    const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [], skipped: {}, waitUntil: null };
+    const { mail } = this.repos;
+    for (const mailbox of await mail.listMailboxes()) {
+      if (mailbox.state === 'removed') continue;
+      // Spec, mail sync step 1: ask the fetch policy.
+      const state = await this.deps.settings.get('mailFetch');
+      const decision = decideFetch({ trigger, now: this.deps.clock.now(), state, mailboxId: mailbox.id, unitsPerMinute: mail.unitsPerMinute });
+      if (decision.kind === 'skip') {
+        result.skipped[mailbox.id] = decision.reason;
+        continue;
+      }
+      if (decision.kind === 'wait') {
+        result.waitUntil = earliest(result.waitUntil, decision.until);
+        continue;
+      }
+      // Spec, mail sync step 2. Notifying once and the Reconnect row come with tickets 12 and 14.
+      if (mailbox.state === 'needs-reconnect' || (await mail.authorize(mailbox.id)) === 'needs-reconnect') {
+        result.needsReconnect.push(mailbox.id);
+        continue;
+      }
+      await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+    }
+    return result;
+  }
+}
+
+/**
+ * Spec, mail sync steps 3 to 5, 8 and 10, for one mailbox. Every search and read passes the fetch
+ * policy's call gate first and adds its units to the fetch state. Whatever happens, the units, the
+ * ids read and the signals found so far are kept. Only a fetch that read everything it found moves
+ * the search window on. A rate-limit error starts back-off for this mailbox and the fetch goes on
+ * to the next one; any other error is thrown.
+ */
+class MailboxFetch {
+  private readonly previous: MailboxFetchState;
+  private readonly signals: ReadSignal[] = [];
+  private readonly unreadable: UnreadableFound[] = [];
+  private readonly read: Map<string, string>;
+  private readonly receivedAfter: string;
+  /** Spec, first sync: the mailbox has never been fetched in full. Its search starts at the budget month. */
+  private readonly firstSync: boolean;
+  private readonly monthStart: string;
+  /** Accounts the first sync found, for "Pick the accounts to track". */
+  private readonly accounts: AccountKey[] = [];
+
+  constructor(
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts'>,
+    private readonly deps: ServiceDeps,
+    private readonly mailbox: Mailbox,
+    private state: MailFetchState,
+    private readonly result: MailFetchResult,
+    /** When the trigger fired: the last successful fetch when this one reads everything. */
+    private readonly askedAt: string,
+  ) {
+    this.previous = state.mailboxes[mailbox.id] ?? EMPTY_MAILBOX_STATE;
+    // A last fetch ahead of the clock (SPEC.md section 12, clock moved backwards) counts as now, so
+    // the window never starts after the emails it should find.
+    const last = this.previous.lastSuccessAt && this.previous.lastSuccessAt < askedAt ? this.previous.lastSuccessAt : askedAt;
+    const from = this.previous.lastSuccessAt ? shift(last, -FETCH_LIMITS.searchOverlapMs) : mailbox.connectedAt;
+    this.firstSync = !this.previous.lastSuccessAt;
+    this.monthStart = periodStart(periodKeyOf(askedAt));
+    const after = from > mailbox.connectedAt ? from : mailbox.connectedAt;
+    this.receivedAfter = this.firstSync && this.monthStart < after ? this.monthStart : after;
+    this.read = new Map(Object.entries(this.previous.read).filter(([, receivedAt]) => receivedAt >= this.receivedAfter));
+  }
+
+  async run(queue: EmailSignalQueue): Promise<void> {
+    let done = false;
+    let backoff: MailboxFetchState['backoff'] = this.previous.backoff;
+    let failure: { error: unknown } | null = null;
+    try {
+      done = await this.fetch();
+      if (done) backoff = null;
+    } catch (error) {
+      if (error instanceof MailRateLimitError) {
+        backoff = nextBackoff(this.previous.backoff, this.deps.clock.now());
+        this.result.skipped[this.mailbox.id] = 'backoff';
+      } else {
+        failure = { error };
+      }
+    }
+    // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
+    // moved the cursor past the start, and would never read these.
+    queue.push(this.signals, this.deps.clock.now());
+    this.result.queued += this.signals.length;
+    const accountsFailure = await this.saveAccounts();
+    const current = this.state.mailboxes[this.mailbox.id] ?? EMPTY_MAILBOX_STATE;
+    // Ids read are saved only with the accounts they listed: when those failed to save, the next
+    // fetch is still a first sync and reads them again.
+    const mailboxState: MailboxFetchState = accountsFailure
+      ? { ...current, lastSuccessAt: this.previous.lastSuccessAt, read: this.previous.read, backoff }
+      : { ...current, lastSuccessAt: done ? this.askedAt : this.previous.lastSuccessAt, read: Object.fromEntries(this.read), backoff };
+    // Units first: the daily fuse depends on them, whatever fails next.
+    await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
+    // Counted with the ids read, so an alert read in a fetch that stopped partway is still counted once.
+    if (this.unreadable.length > 0) {
+      const { settings } = this.deps;
+      await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), this.unreadable));
+    }
+    // The fetch's own error first: it is why the accounts and ids are partial.
+    if (failure) throw failure.error;
+    if (accountsFailure) throw accountsFailure.error;
+  }
+
+  /** Saves the accounts a first sync found. Returns the error, so the fetch state is saved before it is thrown. */
+  private async saveAccounts(): Promise<{ error: unknown } | null> {
+    if (this.accounts.length === 0) return null;
+    try {
+      await this.repos.trackedAccounts.noteSeen(this.accounts, this.deps.clock.now());
+    } catch (error) {
+      return { error };
+    }
+    this.deps.events.emit({ type: 'accounts-changed' });
+    return null;
+  }
+
+  /** True when the search and every read it needed ran; false when the call gate stopped it. */
+  private async fetch(): Promise<boolean> {
+    const { mail } = this.repos;
     const query: MailQuery = {
       senders: BANK_PROFILES.flatMap((b) => b.senders),
       subjectWords: [...new Set(BANK_PROFILES.flatMap((b) => b.subjectWords))],
-      receivedAfter: firstSync && monthStart < mailbox.connectedAt ? monthStart : from > mailbox.connectedAt ? from : mailbox.connectedAt,
+      receivedAfter: this.receivedAfter,
     };
-    const accounts: AccountKey[] = [];
-    const search = await mail.search(mailbox.id, query);
-    result.units += search.units;
+    if (this.stopped()) return false;
+    const search = await mail.search(this.mailbox.id, query);
+    this.spent(search.units);
 
-    const read = new Map([...(previous?.read ?? new Map<string, string>())].filter(([, receivedAt]) => receivedAt >= query.receivedAfter));
-    const signals: ReadSignal[] = [];
-    const unreadable: UnreadableFound[] = [];
     for (const messageId of search.messageIds) {
-      if (read.has(messageId)) continue;
-      const { message, units } = await mail.read(mailbox.id, messageId);
-      result.units += units;
-      result.read += 1;
-      read.set(messageId, message.receivedAt);
+      if (this.read.has(messageId)) continue;
+      if (this.stopped()) return false;
+      const { message, units } = await mail.read(this.mailbox.id, messageId);
+      this.spent(units);
+      this.result.read += 1;
+      this.read.set(messageId, message.receivedAt);
       const bank = bankForSender(message.from, BANK_PROFILES);
       if (!bank) continue;
       const parsed = safeParse(bank, message);
       if (parsed.kind === 'unreadable') {
-        result.unreadable[bank.id] = (result.unreadable[bank.id] ?? 0) + 1;
-        unreadable.push({ bankId: bank.id, key: `${mailbox.id}/${message.id}`, sample: maskedSample(message) });
+        this.result.unreadable[bank.id] = (this.result.unreadable[bank.id] ?? 0) + 1;
+        this.unreadable.push({ bankId: bank.id, key: `${this.mailbox.id}/${message.id}`, sample: maskedSample(message) });
       }
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
-      if (firstSync && debit.accountLast4 !== null && receivedAt >= monthStart) accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
+      if (this.firstSync && debit.accountLast4 !== null && receivedAt >= this.monthStart) this.accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
       // Spec, first sync: only debits after the connection become signals.
-      if (receivedAt < mailbox.connectedAt) continue;
-      signals.push({
-        id: emailSignalId(mailbox.id, message.id),
+      if (receivedAt < this.mailbox.connectedAt) continue;
+      this.signals.push({
+        id: emailSignalId(this.mailbox.id, message.id),
         source: 'email',
         app: null,
         sender: bank.name,
@@ -183,23 +392,25 @@ export class MailSyncService {
         upiRef: debit.upiRef,
         bankId: bank.id,
         accountLast4: debit.accountLast4,
-        mailboxId: mailbox.id,
+        mailboxId: this.mailbox.id,
         messageId: message.id,
       });
     }
-    if (unreadable.length > 0) {
-      const { settings } = this.deps;
-      await settings.set('unreadableEmails', recordUnreadable(await settings.get('unreadableEmails'), unreadable));
-    }
-    // Queued at the time of the push, not the fetch's start: a scan that ran while this fetch read
-    // moved the cursor past the start, and would never read these.
-    if (accounts.length > 0) {
-      await trackedAccounts.noteSeen(accounts, this.deps.clock.now());
-      this.deps.events.emit({ type: 'accounts-changed' });
-    }
-    this.queue.push(signals, this.deps.clock.now());
-    result.queued += signals.length;
-    this.state.set(mailbox.id, { lastFetchAt: startedAt, read });
+    return true;
+  }
+
+  /** Spec, fetch policy: a spent fuse or pace stops the fetch before the next call. */
+  private stopped(): boolean {
+    const gate = callGate(this.state, this.mailbox.id, this.deps.clock.now(), this.repos.mail.unitsPerMinute);
+    if (!gate) return false;
+    if (gate.kind === 'wait') this.result.waitUntil = earliest(this.result.waitUntil, gate.until);
+    else this.result.skipped[this.mailbox.id] = gate.reason;
+    return true;
+  }
+
+  private spent(units: number): void {
+    this.result.units += units;
+    this.state = recordUnits(this.state, this.mailbox.id, units, this.deps.clock.now());
   }
 }
 

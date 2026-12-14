@@ -49,6 +49,14 @@ export const PhoneIcon = (p: IconProps) => (
   </Line>
 );
 
+/** Bank email: an envelope. */
+export const MailIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Rect x={3} y={5} width={18} height={14} rx={2} />
+    <Path d="m3 7 9 6 9-6" />
+  </Line>
+);
+
 export const MessageIcon = (p: IconProps) => (
   <Line {...p}>
     <Path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />

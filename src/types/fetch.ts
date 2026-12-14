@@ -1,0 +1,50 @@
+// Fetch triggers and fetch state from .scratch/bank-email/spec.md ("Fetch triggers", "Fetch policy",
+// "Data") and SPEC.md section 5, bank email. Device only: kept in the `mailFetch` setting.
+
+/**
+ * What asked for a fetch. `app-open`: bapp opened or came back to the foreground. `refresh`: the
+ * Refresh button. `follow-up`: a pending payment's return, +2, +5 and +10 minute fetches.
+ * `schedule`: the background schedule (ticket 15). A new trigger is a new kind and a new row in
+ * the fetch policy's trigger rules.
+ */
+export type FetchTrigger = 'app-open' | 'refresh' | 'follow-up' | 'schedule';
+
+/** Units spent in one pace window: the window starts at the first call that cost units. */
+export type UnitWindow = { start: string; units: number };
+
+/** Units spent in one local day (`key` is "2026-12-14"). */
+export type DayUnits = { key: string; units: number };
+
+/** Consecutive rate-limit errors and when the last back-off ends. */
+export type Backoff = { step: number; until: string };
+
+export type MailboxFetchState = {
+  /** Start of the last fetch that searched and read everything it found. Null before the first. */
+  lastSuccessAt: string | null;
+  /** Message ids read inside the overlap window, with the time the provider received each. */
+  read: Record<string, string>;
+  /** Units this mailbox spent in its current pace window. */
+  minute: UnitWindow | null;
+  backoff: Backoff | null;
+};
+
+/** Every mailbox's fetch state, and the device's units today for the daily fuse. */
+export type MailFetchState = {
+  mailboxes: Record<string, MailboxFetchState>;
+  day: DayUnits | null;
+};
+
+/**
+ * Why a trigger did not fetch now. `fuse`: the daily fuse is fully spent. `fuse-soft`: 75% of it is
+ * spent, which stops scheduled and follow-up fetches. `backoff`: the provider asked bapp to slow
+ * down. `merge-gap`: the last successful fetch was less than 2 minutes ago. `recent`: app open
+ * within 10 minutes of the last successful fetch. A mailbox that spent its units for the minute
+ * waits (`pace`) rather than skips.
+ */
+export type FetchSkipReason = 'fuse' | 'fuse-soft' | 'backoff' | 'merge-gap' | 'recent';
+
+/** Fetch now; wait until a time, then ask again; or skip this trigger. `until` says when the reason ends. */
+export type FetchDecision =
+  | { kind: 'fetch' }
+  | { kind: 'wait'; reason: 'pace'; until: string }
+  | { kind: 'skip'; reason: FetchSkipReason; until: string };

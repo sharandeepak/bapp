@@ -128,15 +128,16 @@ export class SignalSimulatorService {
   }
 
   /**
-   * Drops an HDFC UPI debit alert, sent now, into the first connected fake mailbox: for the pending
+   * Drops an HDFC UPI debit alert, sent now, into every connected fake mailbox (ticket 14: with two,
+   * the same alert lands in both, and Refresh still makes one signal): for the pending
    * payment `entryId` (its amount, UPI ID and name; a masked VPA when it has no UPI ID), or ₹85 to
    * an unknown payee, which lands in To review. From account `account` (last four digits): another
    * one than XX4321 tries the new-account question. Tap Refresh to fetch it.
    */
   async simulateBankEmail(entryId: string | null, account = '4321'): Promise<MailMessage> {
     const { mail } = this.repos;
-    const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
-    if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
+    const mailboxes = (await mail.listMailboxes()).filter((m) => m.state === 'connected');
+    if (!mail.deliver || mailboxes.length === 0) throw new EmailSimulatorUnavailableError();
     let [amount, vpa, name] = [8500, 'ravi.k@okaxis', 'RAVI KUMAR'];
     if (entryId !== null) {
       const entry = await this.repos.entries.get(entryId);
@@ -155,7 +156,7 @@ export class SignalSimulatorService {
       receivedAt: now,
       sentAt: now,
     };
-    mail.deliver(mailbox.id, message);
+    for (const mailbox of mailboxes) mail.deliver(mailbox.id, message);
     return message;
   }
 

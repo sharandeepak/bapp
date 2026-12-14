@@ -9,7 +9,7 @@ import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites } from './ledger-writes';
 import { EmailSignalQueue } from './mail-sync';
 import { buildCardState } from './outside-card';
-import { freshSignals, planRelease, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome } from './scan-planner';
+import { planRelease, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome, unseenSignals } from './scan-planner';
 import { SignalAssigner } from './signal-assign';
 import { signalReaders, type SignalReader } from './signal-readers';
 import { AccountQuestions } from './tracked-accounts';
@@ -112,7 +112,8 @@ export class SmsService {
         this.deps.settings.get('trackedAccountsPicked'),
       ]);
       // Only signals not saved before pair, match or join, so a read of repeats (most polls) loads nothing more.
-      const windows = scanWindows(freshSignals(read, seen));
+      // Sized before the same-alert rule: which copy of an alert is a repeat depends on the saved signals these windows load.
+      const windows = scanWindows(unseenSignals(read, seen));
       const [nearby, confirmed] = windows
         ? await Promise.all([paymentSignals.listReceivedBetween(windows.saved.from, windows.saved.to), debitsBetween(entries, windows.confirmed)])
         : [[], []];

@@ -90,8 +90,16 @@ export type RefreshResult = {
 /** Connect Gmail while the limit is already reached. The screen hides Connect then, so this is a guard. */
 export class MailboxLimitError extends Error {
   constructor() {
-    super(MAILBOX_LIMIT === 1 ? 'Gmail is already connected. Remove it first to connect another account.' : `You can connect up to ${MAILBOX_LIMIT} Gmail accounts.`);
+    super(`You can connect up to ${MAILBOX_LIMIT} Gmail accounts. Remove one to add another.`);
     this.name = 'MailboxLimitError';
+  }
+}
+
+/** Add Gmail account: the account picked is one bapp already reads. Nothing changed. */
+export class MailboxAlreadyConnectedError extends Error {
+  constructor(readonly address: string) {
+    super(`${address} is already connected. Pick another account.`);
+    this.name = 'MailboxAlreadyConnectedError';
   }
 }
 
@@ -131,11 +139,24 @@ export class MailSyncService {
    * goes on at `nextDue()`.
    */
   async refresh(): Promise<RefreshResult> {
-    const fetch = await this.fetch('refresh');
+    const fetch = await this.scanAfter(() => this.fetch('refresh'));
     await this.wait('refresh', fetch.waitUntil);
     const reasons = Object.values(fetch.skipped);
     const nothingFetched = fetch.units === 0 && reasons.length > 0;
     return { fetch, scan: await this.scanner.scanAndMatch(), paused: nothingFetched ? pausedText(reasons) : null };
+  }
+
+  /**
+   * Runs `fetch`. When it fails (one mailbox failed after the others fetched), the scan still runs,
+   * so what the other mailbox queued reaches wallets and To review, then the error is thrown.
+   */
+  private async scanAfter<T>(fetch: () => Promise<T>): Promise<T> {
+    try {
+      return await fetch();
+    } catch (error) {
+      await this.scanner.scanAndMatch();
+      throw error;
+    }
   }
 
   /**
@@ -261,8 +282,11 @@ export class MailSyncService {
    */
   async connect(): Promise<Mailbox | null> {
     const { mail } = this.repos;
-    if ((await mail.listMailboxes()).filter((m) => m.state !== 'removed').length >= MAILBOX_LIMIT) throw new MailboxLimitError();
+    const listed = (await mail.listMailboxes()).filter((m) => m.state !== 'removed');
+    if (listed.length >= MAILBOX_LIMIT) throw new MailboxLimitError();
     const mailbox = await cancelledAsNull(mail.connect());
+    // Add Gmail account picked the account already connected: it keeps its id, state and connection time.
+    if (mailbox && listed.some((m) => m.id === mailbox.id && m.state === 'connected')) throw new MailboxAlreadyConnectedError(mailbox.address);
     if (mailbox) await this.connected(mailbox.id);
     return mailbox;
   }
@@ -369,7 +393,7 @@ export class MailSyncService {
     let queued = 0;
     try {
       for (const trigger of triggers) {
-        const result = await this.fetch(trigger, now);
+        const result = await this.scanAfter(() => this.fetch(trigger, now));
         queued += result.queued;
         await this.wait(trigger, result.waitUntil);
       }
@@ -488,40 +512,54 @@ export class MailSyncService {
     for (const listener of this.dueListeners) listener();
   }
 
+  /**
+   * Each mailbox on its own: an error in one (Gmail down, no network) does not stop the next. Once
+   * every mailbox ran, the first error is thrown; what the others queued stays queued.
+   */
   private async fetchAll(trigger: FetchTrigger, askedAt: string, from: FetchFrom): Promise<MailFetchResult> {
     const result: MailFetchResult = { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: [], skipped: {}, waitUntil: null };
-    const { mail } = this.repos;
-    for (const mailbox of await mail.listMailboxes()) {
+    let failure: { error: unknown } | null = null;
+    for (const mailbox of await this.repos.mail.listMailboxes()) {
       if (mailbox.state === 'removed') continue;
-      // Spec, mail sync step 1: ask the fetch policy.
-      const state = await this.deps.settings.get('mailFetch');
-      const decision = decideFetch({ trigger, now: this.deps.clock.now(), state, mailboxId: mailbox.id, unitsPerMinute: mail.unitsPerMinute });
-      if (decision.kind === 'skip') {
-        result.skipped[mailbox.id] = decision.reason;
-        continue;
-      }
-      if (decision.kind === 'wait') {
-        result.waitUntil = earliest(result.waitUntil, decision.until);
-        continue;
-      }
-      // Spec, mail sync step 2: a disconnected mailbox waits for Reconnect; one that just lost consent notifies once.
-      if (mailbox.state === 'needs-reconnect') {
-        result.needsReconnect.push(mailbox.id);
-        continue;
-      }
-      if ((await mail.authorize(mailbox.id)) === 'needs-reconnect') {
-        await this.lostConsent(mailbox, result, from);
-        continue;
-      }
       try {
-        await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+        await this.fetchMailbox(trigger, askedAt, mailbox, result, from);
       } catch (error) {
-        // Consent lost between authorize and a search or read: this mailbox stops, the next one goes on.
-        if (!(error instanceof MailboxNotConnectedError)) throw error;
-        await this.lostConsent(mailbox, result, from);
+        failure ??= { error };
       }
     }
+    if (failure) throw failure.error;
     return result;
+  }
+
+  private async fetchMailbox(trigger: FetchTrigger, askedAt: string, mailbox: Mailbox, result: MailFetchResult, from: FetchFrom): Promise<void> {
+    const { mail } = this.repos;
+    // Spec, mail sync step 1: ask the fetch policy.
+    const state = await this.deps.settings.get('mailFetch');
+    const decision = decideFetch({ trigger, now: this.deps.clock.now(), state, mailboxId: mailbox.id, unitsPerMinute: mail.unitsPerMinute });
+    if (decision.kind === 'skip') {
+      result.skipped[mailbox.id] = decision.reason;
+      return;
+    }
+    if (decision.kind === 'wait') {
+      result.waitUntil = earliest(result.waitUntil, decision.until);
+      return;
+    }
+    // Spec, mail sync step 2: a disconnected mailbox waits for Reconnect; one that just lost consent notifies once.
+    if (mailbox.state === 'needs-reconnect') {
+      result.needsReconnect.push(mailbox.id);
+      return;
+    }
+    if ((await mail.authorize(mailbox.id)) === 'needs-reconnect') {
+      await this.lostConsent(mailbox, result, from);
+      return;
+    }
+    try {
+      await new MailboxFetch(this.repos, this.deps, mailbox, state, result, askedAt).run(this.queue);
+    } catch (error) {
+      // Consent lost between authorize and a search or read: this mailbox stops, the next one goes on.
+      if (!(error instanceof MailboxNotConnectedError)) throw error;
+      await this.lostConsent(mailbox, result, from);
+    }
   }
 }
 

@@ -106,6 +106,14 @@ describe('MailSyncService.background: the schedule', () => {
     expect(s.searches()).toEqual(expected);
   });
 
+  it('two mailboxes (ticket 14): one wake searches both', async () => {
+    const s = await setup({ mailboxes: [mailbox('mb1'), mailbox('mb2')] });
+    await s.services.mailSync.left();
+    await untilClosed(s, at(30 * MIN));
+    expect(s.searches()).toEqual([at(30 * MIN), at(30 * MIN)]);
+    expect(s.jobs.next).toBe(at(60 * MIN));
+  });
+
   it('Android runs a wake 40 minutes late: one fetch then, and the next 30 minutes after it', async () => {
     const s = await setup();
     await s.services.mailSync.left();
@@ -142,6 +150,7 @@ describe('MailSyncService: when bapp wakes in the background', () => {
     { case: 'a connected mailbox: the next scheduled fetch', mailboxes: [mailbox('mb1')], expected: at(30 * MIN) },
     { case: 'no mailbox: no wake', mailboxes: [], expected: null },
     { case: 'only a disconnected mailbox: no wake until Reconnect', mailboxes: [mailbox('mb1', { state: 'needs-reconnect' })], expected: null },
+    { case: 'two mailboxes, one disconnected (ticket 14): the other still wakes bapp', mailboxes: [mailbox('mb1', { state: 'needs-reconnect' }), mailbox('mb2')], expected: at(30 * MIN) },
   ])('$case', async ({ mailboxes, expected }) => {
     const s = await setup({ mailboxes });
     await s.services.mailSync.left();

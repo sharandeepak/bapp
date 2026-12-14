@@ -7,16 +7,20 @@ import type { Mailbox } from '@/types/mail';
 import { timeAgo } from './detection-view';
 import { backoffActive, FETCH_LIMITS, unitsToday } from './fetch-policy';
 
-/** How many mailboxes can be connected at once. Ticket 14 raises it to two. */
-export const MAILBOX_LIMIT = 1;
+/** How many mailboxes can be connected at once (spec: up to two, Gmail only at launch). */
+export const MAILBOX_LIMIT = 2;
 
 /** `disconnected`: consent was lost; the row offers Reconnect. Every row offers Remove. */
 export type MailboxStatusRow = { id: string; address: string; line: string; disconnected: boolean };
 /**
- * `canConnect`: fewer than `MAILBOX_LIMIT` are listed, so "Connect Gmail" shows. `supportedBanks`:
+ * `canConnect`: fewer than `MAILBOX_LIMIT` are listed, so the Connect row shows, labelled
+ * `connectLabel`: "Connect Gmail" with none listed, "Add Gmail account" with one. `supportedBanks`:
  * names, for the list shown before connecting, and `supportedBanksText` joined (null when none).
- * `connectedAddress`: the first connected mailbox, for onboarding's "Connected: <address>".
- * `reconnectId`: the first disconnected mailbox, which onboarding offers to reconnect.
+ * `connectedAddresses`: the connected mailboxes in connect order, for onboarding's "Connected: ...".
+ * `reconnectId` and `reconnectAddress`: the first disconnected mailbox, which onboarding offers to
+ * reconnect. `connectedText`: "Connected: a and b", null with none connected. `addAnotherLabel`:
+ * onboarding's second action once one is connected: "Reconnect Gmail" for a disconnected mailbox,
+ * else "Add Gmail account" while one more fits, else null.
  * `connectHint`: the Connect row's second line. `backgroundNote` (ticket 15): how bank email is
  * checked with bapp closed, and that a force-stop stops it; null while no mailbox is connected.
  */
@@ -24,10 +28,14 @@ export type MailStatusView = {
   mailboxes: MailboxStatusRow[];
   paused: string | null;
   canConnect: boolean;
+  connectLabel: 'Connect Gmail' | 'Add Gmail account';
   supportedBanks: string[];
   supportedBanksText: string | null;
-  connectedAddress: string | null;
+  connectedAddresses: string[];
   reconnectId: string | null;
+  reconnectAddress: string | null;
+  connectedText: string | null;
+  addAnotherLabel: 'Add Gmail account' | 'Reconnect Gmail' | null;
   connectHint: string;
   backgroundNote: string | null;
 };
@@ -64,6 +72,8 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
     return backoff ? backoffActive(backoff, now) : false;
   };
   if (listed.some((m) => backingOff(m.id))) reasons.push('backoff');
+  const connected = listed.filter((m) => m.state === 'connected').map((m) => m.address);
+  const disconnected = listed.find((m) => m.state === 'needs-reconnect');
   const names = banks.map((b) => b.name);
   const banksText = names.length > 0 ? names.join(', ') : null;
   return {
@@ -74,10 +84,14 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
     }),
     paused: pausedText(reasons),
     canConnect: listed.length < MAILBOX_LIMIT,
+    connectLabel: listed.length === 0 ? 'Connect Gmail' : 'Add Gmail account',
     supportedBanks: names,
     supportedBanksText: banksText,
-    connectedAddress: listed.find((m) => m.state === 'connected')?.address ?? null,
-    reconnectId: listed.find((m) => m.state === 'needs-reconnect')?.id ?? null,
+    connectedAddresses: connected,
+    reconnectId: disconnected?.id ?? null,
+    reconnectAddress: disconnected?.address ?? null,
+    connectedText: connected.length > 0 ? `Connected: ${connected.join(' and ')}` : null,
+    addAnotherLabel: connected.length === 0 ? null : disconnected ? 'Reconnect Gmail' : listed.length < MAILBOX_LIMIT ? 'Add Gmail account' : null,
     connectHint: banksText ? `Read-only. Supported: ${banksText}` : 'Read-only',
     backgroundNote: listed.some((m) => m.state === 'connected') ? BACKGROUND_NOTE : null,
   };

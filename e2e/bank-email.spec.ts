@@ -124,13 +124,12 @@ test.describe('Bank email', () => {
     expect(text.replace("1 couldn't be read", '')).not.toMatch(/\d/);
   });
   // SPEC.md section 5, connected mailboxes: Remove asks once, then revokes; Connect Gmail shows while
-  // none is connected. On web the fake mailbox stands in for Google's consent screen.
+  // none is listed. On web the fake mailbox stands in for Google's consent screen.
   test('Remove asks once and revokes, then Connect Gmail connects a mailbox', async ({ page }) => {
     await seedApp(page);
     await page.getByTestId('nav-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('detection-mailbox-web')).toContainText('you@example.com');
-    await expect(page.getByTestId('detection-mail-connect')).toHaveCount(0);
 
     await page.getByTestId('detection-mailbox-web-remove').click();
     await expect(page.getByTestId('detection-mailbox-web')).toContainText('Entries already made stay.');
@@ -140,10 +139,48 @@ test.describe('Bank email', () => {
     await page.getByTestId('detection-mailbox-web-remove').click();
     await page.getByTestId('detection-mailbox-web-confirm-remove').click();
     await expect(page.getByTestId('detection-mailbox-web')).toHaveCount(0);
+    await expect(page.getByTestId('detection-mail-connect')).toContainText('Connect Gmail');
     await expect(page.getByTestId('detection-mail-connect')).toContainText('Supported: HDFC Bank');
 
     await page.getByTestId('detection-mail-connect').click();
-    await expect(page.getByTestId('detection-mail-connect')).toHaveCount(0);
     await expect(page.getByTestId('detection-mailbox-mb2')).toContainText('mailbox2@example.com');
+    await expect(page.getByTestId('detection-mail-connect')).toContainText('Add Gmail account');
+  });
+
+  // Ticket 14: up to two mailboxes. "Add Gmail account" connects a second fake mailbox, then no
+  // third can be added. The simulated alert lands in both mailboxes, and Refresh makes one entry.
+  test('a second mailbox: no third can be added, and one payment in both makes one entry', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('payment-detection-row').click();
+    await expect(page.getByTestId('detection-mail-connect')).toContainText('Add Gmail account');
+    await page.getByTestId('detection-mail-connect').click();
+    await expect(page.getByTestId('detection-mailbox-mb2')).toContainText('mailbox2@example.com');
+    await expect(page.getByTestId('detection-mailbox-web')).toContainText('you@example.com');
+    await expect(page.getByTestId('detection-mail-connect')).toHaveCount(0);
+
+    // In-app navigation: a reload would start the fake mailboxes again with one.
+    await page.goBack();
+    await page.getByTestId('nav-home').click();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await page.getByRole('button', { name: 'Scan and pay' }).click();
+    await page.getByTestId('scan-link-input').fill(LINK);
+    await page.getByTestId('scan-link-submit').click();
+    await page.getByTestId('pay-amount').fill('200');
+    await page.getByRole('button', { name: 'Pay ₹200 with GPay' }).click();
+    await page.getByTestId('pay-done').click();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate').click();
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Bank email in the fake mailbox. Tap Refresh.');
+    await page.getByTestId('notif-simulator-close').click();
+    await page.getByTestId('home-refresh').click();
+    await expect(page.getByTestId('payment-toast')).toHaveText('₹200 paid from Food. ₹800 left.');
+
+    // A second Refresh finds nothing new: the copy from the other mailbox never made a second entry.
+    await page.getByTestId('nav-review').click();
+    await page.getByTestId('review-refresh').click();
+    await expect(page.getByTestId('review-empty')).toBeVisible();
   });
 });

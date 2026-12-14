@@ -41,12 +41,11 @@ class PaymentNotificationListener : NotificationListenerService() {
     if (config.samples) NotificationSignalStore.addSample(this, app, sbn.postTime, title, body, debit != null)
     if (!config.enabled || debit == null) return
 
+    // The duplicate window and app names come from the card's published state (CardRules).
+    val rules = OutsideCardStore.readState(this)?.rules
     // Null: Android updated a notification already queued ("Processing" then "Paid" counts once).
-    val id = NotificationSignalStore.append(this, sbn.key, app, sbn.postTime, debit) ?: return
+    val id = NotificationSignalStore.append(this, sbn.key, app, sbn.postTime, debit, rules?.samePaymentMs) ?: return
     val signal = CardSignal(id, "notification", debit.amount, debit.upiRef, debit.payeeUpiId, System.currentTimeMillis())
-    PaymentCard.handle(this, debit, signal, sourceEnabled = true, sourceLabel = APP_NAMES[app])
+    PaymentCard.handle(this, debit, signal, sourceEnabled = true, sourceLabel = rules?.appNames?.get(app))
   }
 }
-
-/** Display names, as UPI_APP_NAMES in src/services/payment-service.ts. */
-private val APP_NAMES = mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM")

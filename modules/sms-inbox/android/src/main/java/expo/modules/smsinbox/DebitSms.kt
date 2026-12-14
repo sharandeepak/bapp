@@ -8,8 +8,9 @@ data class DebitSms(val amount: Long, val payeeUpiId: String?, val payeeName: St
 /**
  * Kotlin copy of `parseBankSms` in src/services/sms-parse.ts (SPEC.md section 5, parsing). The card
  * runs before the JavaScript app starts, so it cannot call the TypeScript parser. Keep the two in
- * step: change a pattern in both, and add the sample to sms-parse.test.ts. The TypeScript parser
- * still decides what is saved; a mismatch here shows one card too many or too few.
+ * step: change a pattern in both, and add the sample to modules/sms-inbox/contract/card-rules.json,
+ * which both run. The TypeScript parser still decides what is saved; a mismatch here shows one card
+ * too many or too few.
  */
 object DebitSmsParser {
   private val I = RegexOption.IGNORE_CASE

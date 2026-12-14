@@ -78,6 +78,16 @@ class SmsInboxModule : Module() {
       OutsideCardStore.removeChoices(context, ids)
     }
 
+    // Opens the card for one signal from a source the native side does not read itself (bank email).
+    // Takes a `NativeCardRequest` (src/repositories/wallet-card/native.ts) as JSON. Every card rule
+    // still applies (PaymentCard.handle). True when the card opened; false when a rule kept it shut,
+    // including while bapp itself is in front. A malformed request throws.
+    AsyncFunction("showCardAsync") { json: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      val request = CardRequestJson.parse(json) ?: throw CardRequestException()
+      PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel)
+    }
+
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.
     AsyncFunction("readSinceAsync") { sinceMs: Double, limit: Int ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -114,3 +124,35 @@ class SmsInboxModule : Module() {
 }
 
 class SmsPermissionException : CodedException("READ_SMS permission is not granted")
+
+class CardRequestException : CodedException("The wallet card request has no signal id, source, amount or time")
+
+/** What `showCardAsync` asks for: the debit the card shows and the signal the duplicate rule records. */
+data class CardRequest(val debit: DebitSms, val signal: CardSignal, val sourceLabel: String?)
+
+/** Reads `NativeCardRequest` JSON. Null when it is broken or has no id, amount or time. */
+object CardRequestJson {
+  fun parse(json: String): CardRequest? =
+    try {
+      val o = org.json.JSONObject(json)
+      val id = o.optString("signalId").takeIf { it.isNotEmpty() && !o.isNull("signalId") }
+      val source = o.optString("source").takeIf { it.isNotEmpty() && !o.isNull("source") }
+      val amount = o.optLong("amount", 0L)
+      val atMs = o.optLong("signalAtMs", 0L)
+      if (id == null || source == null || amount <= 0L || atMs <= 0L) {
+        null
+      } else {
+        val upiRef = text(o, "upiRef")
+        val payeeUpiId = text(o, "payeeUpiId")
+        CardRequest(
+          debit = DebitSms(amount, payeeUpiId, text(o, "payeeName"), upiRef),
+          signal = CardSignal(id, source, amount, upiRef, payeeUpiId, atMs),
+          sourceLabel = text(o, "sourceLabel"),
+        )
+      }
+    } catch (e: Exception) {
+      null
+    }
+
+  private fun text(o: org.json.JSONObject, key: String): String? = if (o.isNull(key)) null else o.optString(key).takeIf { it.isNotEmpty() }
+}

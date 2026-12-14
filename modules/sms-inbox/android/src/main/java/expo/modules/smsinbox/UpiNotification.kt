@@ -6,8 +6,8 @@ import java.math.BigDecimal
  * Kotlin copy of `parseUpiNotification` in src/services/notification-parse.ts
  * (.scratch/payment-signals/spec.md, parsing notifications). The listener parses on the phone and
  * keeps only the parsed fields, so it cannot call the TypeScript parser. Keep the two in step:
- * change a pattern in both, and add the sample to notification-parse.test.ts.
- * notification-parse-kotlin.test.ts fails when the pattern lists drift.
+ * change a pattern in both, and add the sample to modules/sms-inbox/contract/card-rules.json,
+ * which both run.
  */
 object UpiNotificationParser {
   private val I = RegexOption.IGNORE_CASE

@@ -1,18 +1,33 @@
 // SPEC.md section 5, payments made outside bapp: card choices and the state the card reads. Pure.
 import { nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
 import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
-import type { CardChoice, CardState, MerchantMemory } from '@/types/payments';
+import type { CardChoice, CardRules, CardState, MerchantMemory } from '@/types/payments';
 import type { ThemePreference } from '@/types/settings';
 import type { MerchantNameMemory } from '@/types/signals';
 
 import { balancesByWallet, spendCountsByWallet } from './balance';
-import { brandRules } from './categories';
+import { BRAND_PREFIX_MIN, brandRules } from './categories';
+import { UPI_APP_NAMES } from './payment-service';
+import { SAME_PAYMENT_MS } from './signal-dedup';
 import { MATCH_AFTER_MS, MATCH_BEFORE_MS } from './sms-match';
 
 /** A choice with no shared reference belongs to an SMS that arrived within this of the card. */
 export const CHOICE_MATCH_MS = 2 * 60_000;
 /** A choice that matched nothing for this long is dropped. */
 export const CHOICE_TTL_MS = 24 * 60 * 60_000;
+
+/**
+ * The rule numbers the native card applies, published in its state so Kotlin keeps no copy. Each
+ * comes from the rule that owns it. A pending payment hides the card when it started up to 30
+ * minutes before the signal (`MATCH_AFTER_MS`: the signal came after it) or 1 minute after.
+ */
+export const CARD_RULES: CardRules = {
+  samePaymentMs: SAME_PAYMENT_MS,
+  holdBeforeMs: MATCH_AFTER_MS,
+  holdAfterMs: MATCH_BEFORE_MS,
+  brandPrefixMin: BRAND_PREFIX_MIN,
+  appNames: UPI_APP_NAMES,
+};
 
 type SmsKey = { amount: number; upiRef: string | null; receivedAt: string };
 
@@ -76,8 +91,8 @@ export type CardStateInput = {
 
 /**
  * What the card reads: which sources may open it, active wallets with amount left, spent and usage
- * rank, UPI ID memory, name memory and brand words to active wallets, pending debits, the theme and
- * when the period resets.
+ * rank, UPI ID memory, name memory and brand words to active wallets, pending debits, the theme,
+ * when the period resets, and the rule numbers the card applies.
  */
 export function buildCardState(input: CardStateInput): CardState {
   const period = periodKeyOf(input.now);
@@ -114,5 +129,6 @@ export function buildCardState(input: CardStateInput): CardState {
     nameMemory,
     brands: brandRules(input.wallets),
     holds: input.pending.filter((e) => e.kind === 'debit' && e.status === 'pending').map((e) => ({ amount: e.amount, startedAt: e.occurredAt })),
+    rules: CARD_RULES,
   };
 }

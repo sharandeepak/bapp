@@ -1,5 +1,6 @@
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry, Wallet } from '@/types/ledger';
@@ -65,9 +66,10 @@ type Setup = {
 };
 
 async function run(s: Setup) {
-  const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+  const smsInbox = new MemorySmsInboxRepository('granted');
+  const walletCard = new MemoryWalletCardRepository('ready');
   const paymentNotifications = new MemoryPaymentNotificationsRepository(s.access ?? 'granted');
-  const repos = { ...memoryRepositories(), smsInbox, paymentNotifications };
+  const repos = { ...memoryRepositories(), smsInbox, walletCard, paymentNotifications };
   const services = createServices(repos, { clock: fixedClock(NOW), ids: sequentialIds() });
   const settings: Partial<Settings> = { smsEnabled: true, notificationsEnabled: true, onboardedAt: ONBOARDED, upiApps: ['gpay', 'phonepe'], ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, NOW);
@@ -79,7 +81,7 @@ async function run(s: Setup) {
   for (const step of s.steps) {
     for (const n of step.notifications ?? []) paymentNotifications.simulate(n, null);
     for (const m of step.inbox ?? []) smsInbox.simulate(m);
-    for (const c of step.choices ?? []) smsInbox.addCardChoice(c);
+    for (const c of step.choices ?? []) walletCard.addChoice(c);
     // Every scan re-reads from the start, as the 2-minute overlap would for a late signal.
     await repos.settings.set('lastSmsScanAt', null, NOW);
     results.push(await services.sms.scanAndMatch());

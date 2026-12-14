@@ -2,6 +2,7 @@ import type { MemoryDeviceSettingsRepository } from '@/repositories/device-setti
 import type { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import type { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { CardAccess } from '@/types/payments';
@@ -20,7 +21,7 @@ const NOW = '2026-12-09T12:00:00.000Z';
 type Setup = { access?: PermissionState; overlay?: PermissionState; sms?: PermissionState; card?: CardAccess };
 
 function setup({ access = 'unavailable', overlay = 'unavailable', sms = 'unavailable', card = 'unavailable' }: Setup = {}) {
-  const repos = { ...memoryRepositories(), smsInbox: new MemorySmsInboxRepository(sms, card) };
+  const repos = { ...memoryRepositories(), smsInbox: new MemorySmsInboxRepository(sms), walletCard: new MemoryWalletCardRepository(card) };
   const clock = fixedClock(NOW);
   const settings = new SettingsService(repos.settings, clock);
   const haptics = new HapticsService(repos.haptics, settings);

@@ -17,6 +17,19 @@ data class CardState(
   val nameMemory: Map<String, String>, // OutsideCard.payeeNameKey of the payee name to wallet id
   val brands: List<Pair<String, String?>>, // word to wallet id; null when its tag has no wallet, so the word still wins
   val holds: List<Pair<Long, Long>>, // amount in paise, start time in epoch ms
+  val rules: CardRules,
+)
+
+/**
+ * The rule numbers the card applies (`CardRules` in src/types/payments.ts). The app publishes them
+ * with the state, so no window or brand length is copied into Kotlin source.
+ */
+data class CardRules(
+  val samePaymentMs: Long, // duplicate rule window, inclusive
+  val holdBeforeMs: Long, // rule 4: a bapp payment started up to this long before the signal hides the card
+  val holdAfterMs: Long, // or up to this long after it
+  val brandPrefixMin: Int, // brand words this long or longer also match the start of a longer word
+  val appNames: Map<String, String>, // UPI app id to the name the card shows ("GPay")
 )
 
 /**
@@ -69,11 +82,7 @@ object OutsideCardStore {
   @Synchronized
   fun readState(context: Context): CardState? {
     val raw = prefs(context).getString(STATE, null) ?: return null
-    return try {
-      parseState(JSONObject(raw))
-    } catch (e: Exception) {
-      null
-    }
+    return CardStateJson.parse(raw)
   }
 
   /** Remembers `upiId` for `walletId` in the card's copy, so the next card knows the merchant before the app runs. */
@@ -161,8 +170,24 @@ object OutsideCardStore {
     put("by", c.by)
     put("decidedAtMs", c.decidedAtMs)
   }
+}
 
-  private fun parseState(o: JSONObject): CardState {
+/**
+ * Reads the state JSON the app publishes (`CardState` in src/types/payments.ts). No Android
+ * calls, so CardContractTest.kt runs it on the JVM against the contract's sample state.
+ */
+object CardStateJson {
+  /** The state, or null when the JSON is broken or has no rules. */
+  fun parse(raw: String): CardState? =
+    try {
+      parseState(JSONObject(raw))
+    } catch (e: Exception) {
+      null
+    }
+
+  private fun parseState(o: JSONObject): CardState? {
+    // A copy written before the rules were published opens no card until the app publishes again.
+    val rules = parseRules(o.optJSONObject("rules") ?: return null) ?: return null
     val wallets = o.optJSONArray("wallets") ?: JSONArray()
     val memory = o.optJSONObject("memory") ?: JSONObject()
     val nameMemory = o.optJSONObject("nameMemory") ?: JSONObject()
@@ -204,6 +229,24 @@ object OutsideCardStore {
         val h = holds.optJSONObject(i) ?: return@mapNotNull null
         isoToMs(h.optString("startedAt"))?.let { h.optLong("amount", 0L) to it }
       },
+      rules = rules,
+    )
+  }
+
+  /** Null when a number is missing or not positive: a card with no rules would decide wrongly. */
+  private fun parseRules(o: JSONObject): CardRules? {
+    val samePaymentMs = o.optLong("samePaymentMs", 0L)
+    val holdBeforeMs = o.optLong("holdBeforeMs", 0L)
+    val holdAfterMs = o.optLong("holdAfterMs", 0L)
+    val brandPrefixMin = o.optInt("brandPrefixMin", 0)
+    if (samePaymentMs <= 0L || holdBeforeMs <= 0L || holdAfterMs <= 0L || brandPrefixMin <= 0) return null
+    val names = o.optJSONObject("appNames") ?: JSONObject()
+    return CardRules(
+      samePaymentMs = samePaymentMs,
+      holdBeforeMs = holdBeforeMs,
+      holdAfterMs = holdAfterMs,
+      brandPrefixMin = brandPrefixMin,
+      appNames = names.keys().asSequence().mapNotNull { key -> textOrNull(names, key)?.let { key to it } }.toMap(),
     )
   }
 

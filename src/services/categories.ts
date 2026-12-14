@@ -65,15 +65,18 @@ const BRANDS: readonly [CategoryTag, readonly string[]][] = [
   ['entertainment', ['bookmyshow', 'netflix', 'spotify', 'hotstar', 'jiohotstar', 'pvr', 'inox', 'district']],
 ];
 
-/** Every brand word in match order. The outside-payment card (Kotlin) gets the same list, resolved to wallets. */
+/** Every brand word in match order. The wallet card (Kotlin) gets the same list, resolved to wallets. */
 export const BRAND_WORDS: readonly { word: string; tag: CategoryTag }[] = BRANDS.flatMap(([tag, words]) => words.map((word) => ({ word, tag })));
 
-/** Words of 5 or more letters also match the start of a longer word (`swiggyupi`). Shorter ones must match whole. */
-const PREFIX_MIN = 5;
+/**
+ * Words of 5 or more letters also match the start of a longer word (`swiggyupi`). Shorter ones
+ * must match whole. The card reads it from its published state (`CARD_RULES` in outside-card.ts).
+ */
+export const BRAND_PREFIX_MIN = 5;
 
-/** Same rule as `wordMatches` in OutsideCard.kt. */
+/** Same rule as `wordMatches` in OutsideCard.kt (card-rules.json checks both). */
 function wordMatches(brand: string, word: string): boolean {
-  return word === brand || (brand.length >= PREFIX_MIN && word.startsWith(brand));
+  return word === brand || (brand.length >= BRAND_PREFIX_MIN && word.startsWith(brand));
 }
 
 /** Lower-case words of the payee name and of the UPI ID before `@`. */
@@ -89,6 +92,17 @@ export function tagForPayee(name: string | null, upiId: string | null): Category
   return BRAND_WORDS.find((b) => words.some((w) => wordMatches(b.word, w)))?.tag ?? null;
 }
 
+/**
+ * SPEC.md section 5, brands: the wallet of the first brand word in `brands` order that matches the
+ * payee, or null when none does or the first match has no wallet. `brands` is `brandRules` output,
+ * the list the card also reads (`OutsideCard.brandWallet` in Kotlin).
+ */
+export function brandWallet(brands: readonly { word: string; walletId: string | null }[], payeeName: string | null, payeeUpiId: string | null): string | null {
+  const words = payeeWords(payeeName, payeeUpiId);
+  if (words.length === 0) return null;
+  return brands.find((b) => words.some((w) => wordMatches(b.word, w)))?.walletId ?? null;
+}
+
 export type KnownWallet = { walletId: string; reason: 'memory' | 'brand' };
 
 const activeSorted = (wallets: Wallet[]) => wallets.filter((w) => w.archivedAt === null).sort(bySortOrder);
@@ -101,9 +115,8 @@ export function knownWallet(input: { wallets: Wallet[]; memory: MerchantMemory |
   const active = activeSorted(input.wallets);
   const remembered = input.memory && active.find((w) => w.id === input.memory!.walletId);
   if (remembered) return { walletId: remembered.id, reason: 'memory' };
-  const tag = tagForPayee(input.payeeName, input.payeeUpiId);
-  const tagged = tag && active.find((w) => w.categoryTag === tag);
-  return tagged ? { walletId: tagged.id, reason: 'brand' } : null;
+  const branded = brandWallet(brandRules(input.wallets), input.payeeName, input.payeeUpiId);
+  return branded ? { walletId: branded, reason: 'brand' } : null;
 }
 
 /**

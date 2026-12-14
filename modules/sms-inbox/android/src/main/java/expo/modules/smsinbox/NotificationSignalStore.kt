@@ -66,14 +66,18 @@ object NotificationSignalStore {
   /**
    * Queues a parsed payment and returns its new signal id ("n-<app>-<uuid>"), or null when `key` is an
    * update of a notification already queued for the same payment (same amount, no reference
-   * conflict, within 10 minutes): Android updated it in place, so it stays one signal.
+   * conflict, within `windowMs`): Android updated it in place, so it stays one signal. `windowMs` is
+   * the duplicate window from the card's published state. Null (the app has not published since
+   * install or update) keeps only the window-free part: the same key with the same amount and the
+   * same reference is the same payment. Anything less is queued, because a payment counted twice
+   * shows in the app and can be deleted, while one dropped here would be lost without a trace.
    */
   @Synchronized
-  fun append(context: Context, key: String, app: String, postedAtMs: Long, debit: DebitSms): String? {
+  fun append(context: Context, key: String, app: String, postedAtMs: Long, debit: DebitSms, windowMs: Long?): String? {
     val p = prefs(context)
     val keys = jsonObject(p.getString(KEYS, null))
     val earlier = keys.optJSONObject(key)
-    if (earlier != null && isUpdate(earlier, debit, postedAtMs)) return null
+    if (earlier != null && isUpdate(earlier, debit, postedAtMs, windowMs)) return null
 
     // Same shape as notificationSignalId in notification-parse.ts: Entry detail reads the app from it.
     val id = "n-$app-" + UUID.randomUUID().toString()
@@ -158,11 +162,12 @@ object NotificationSignalStore {
     }.toString()
   }
 
-  private fun isUpdate(earlier: JSONObject, debit: DebitSms, postedAtMs: Long): Boolean {
+  private fun isUpdate(earlier: JSONObject, debit: DebitSms, postedAtMs: Long, windowMs: Long?): Boolean {
     if (earlier.optLong("amount", -1L) != debit.amount) return false
     val ref = if (earlier.isNull("upiRef")) null else earlier.optString("upiRef")
-    if (ref != null && debit.upiRef != null && ref != debit.upiRef) return false
-    return Math.abs(postedAtMs - earlier.optLong("postedAtMs", 0L)) <= SignalDedup.SAME_PAYMENT_MS
+    if (ref != null && debit.upiRef != null) return ref == debit.upiRef
+    if (windowMs == null) return false
+    return Math.abs(postedAtMs - earlier.optLong("postedAtMs", 0L)) <= windowMs
   }
 
   private fun jsonObject(raw: String?): JSONObject =

@@ -326,7 +326,7 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - The text must have an amount (`₹`, `Rs`, `INR`) and a success word: paid, sent, debited, successful.
 - It is rejected for received, request, requested, failed, declined, pending, processing, cashback, reward, offer, reminder, due, refund, credited, reversed or won.
 - It extracts the payee name ("to <name>", else the title when it is a plain name), the payee UPI ID and the 12-digit UPI reference when present.
-- The Kotlin copy in the listener must match: `notification-parse-kotlin.test.ts` compares the pattern lists.
+- The Kotlin copy in the listener must match: it runs the same rows as the TypeScript parser, from `modules/sms-inbox/contract/card-rules.json`.
 
 ### Matching a pending payment
 

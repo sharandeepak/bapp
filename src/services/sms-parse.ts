@@ -1,5 +1,6 @@
 // SPEC.md section 5, parsing. Pure: no storage, no clock. Tuned against masked samples in
-// sms-parse.test.ts; add a row there before changing a pattern.
+// modules/sms-inbox/contract/card-rules.json, which DebitSms.kt also runs; add a row there before
+// changing a pattern here or there.
 import { parseAmountInput } from '@/lib/money';
 import type { ParsedDebitSms } from '@/types/payments';
 
@@ -38,14 +39,6 @@ const NAME_PATTERNS = [
 ];
 
 const HAS_LETTER = /[a-z]/i;
-
-/**
- * Every pattern, in the order DebitSms.kt declares its copies. The outside-payment card parses SMS
- * in Kotlin before the app starts; sms-parse-kotlin.test.ts fails when the two lists drift.
- */
-export const PARSE_PATTERNS: readonly RegExp[] = [
-  BANK_SENDER, DEBIT_WORD, CREDIT_WORD, NOT_YET, UPI_WORD, ...AMOUNT_PATTERNS, UPI_ID, ...REF_PATTERNS, ...NAME_PATTERNS, HAS_LETTER,
-];
 
 /** SPEC.md section 5: true for a bank sender ID such as `AX-HDFCBK` or `JD-ICICIT-S`, false for a phone number. */
 export function isBankSender(sender: string): boolean {

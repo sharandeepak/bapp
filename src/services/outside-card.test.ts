@@ -92,8 +92,13 @@ const input = (over: Partial<Input> = {}): Input => ({
 });
 /** 1 January 2027, 00:00 in India (tests run with TZ=Asia/Kolkata). */
 const JAN_1 = '2026-12-31T18:30:00.000Z';
+/** The rule numbers from SPEC.md section 5 and .scratch/payment-signals/spec.md, published for the card. */
+const RULES: CardState['rules'] = {
+  samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5,
+  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
+};
 const base = (over: Partial<CardState> = {}): CardState => ({
-  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], ...over,
+  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], rules: RULES, ...over,
 });
 
 describe('buildCardState', () => {

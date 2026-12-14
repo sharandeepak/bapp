@@ -74,7 +74,7 @@ export class SmsService {
   }
 
   private async scan(force: readonly SignalSource[]): Promise<ScanResult> {
-    const { entries, paymentSignals, smsInbox, wallets, merchants } = this.repos;
+    const { entries, paymentSignals, walletCard, wallets, merchants } = this.repos;
     const now = this.deps.clock.now();
     // Read before the signals, so a payment you cancel or mark paid while they are read is caught by the guarded writes.
     const pending = await entries.listPending();
@@ -82,7 +82,7 @@ export class SmsService {
     let input: ScanInput = { now, signals: [], saved: [], entries: [], pending, confirmed: [], choices: [], waiting: [], wallets: [], memory: [], names: [] };
     if (read) {
       // Read after the signals: a choice for a signal this read missed waits for the next scan.
-      const choices = await smsInbox.listCardChoices();
+      const choices = await walletCard.listChoices();
       const [seen, waiting, active, memory, names] = await Promise.all([
         read.length > 0 ? paymentSignals.listSeen(read.map((s) => s.id), read.flatMap((s) => s.upiRef ?? [])) : [],
         choices.length > 0 ? paymentSignals.listByStatus('unassigned') : [],
@@ -134,7 +134,7 @@ export class SmsService {
   }
 
   private async apply(write: ScanWrite): Promise<WriteOutcome> {
-    const { paymentSignals, smsInbox } = this.repos;
+    const { paymentSignals, walletCard } = this.repos;
     const now = this.deps.clock.now();
     switch (write.kind) {
       case 'save':
@@ -158,7 +158,7 @@ export class SmsService {
       case 'auto-confirm':
         return (await this.writes.updateIf(write.entryId, 'pending', write.patch)) ? { kind: 'saved' } : { kind: 'changed', current: await this.repos.entries.get(write.entryId) };
       case 'drop-choices':
-        await smsInbox.removeCardChoices(write.ids);
+        await walletCard.removeChoices(write.ids);
         return { kind: 'saved' };
     }
   }
@@ -182,7 +182,7 @@ export class SmsService {
       this.repos.entries.totals(),
     ]);
     const now = this.deps.clock.now();
-    await this.repos.smsInbox.publishCardState(
+    await this.repos.walletCard.publishState(
       buildCardState({ smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, now }),
     );
   }

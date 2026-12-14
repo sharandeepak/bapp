@@ -141,6 +141,42 @@ export type CardState = {
   brands: { word: string; walletId: string | null }[];
   /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
   holds: { amount: Paise; startedAt: string }[];
+  /** The rule numbers the card applies, so Kotlin keeps no copy of them. */
+  rules: CardRules;
+};
+
+/**
+ * Rule constants the native card reads from the published state instead of its own source. Each
+ * comes from the TypeScript rule that owns it (`CARD_RULES` in src/services/outside-card.ts).
+ */
+export type CardRules = {
+  /** Duplicate rule: two signals of one payment arrive within this (inclusive). */
+  samePaymentMs: number;
+  /** Rule 4: a bapp payment started up to this long before the signal hides the card. */
+  holdBeforeMs: number;
+  /** Rule 4: or up to this long after it. */
+  holdAfterMs: number;
+  /** Brand words this long or longer also match the start of a longer word. */
+  brandPrefixMin: number;
+  /** UPI app id to the name the card shows ("GPay"). */
+  appNames: Record<UpiAppId, string>;
+};
+
+/**
+ * A request to open the wallet card for one payment signal. The native card still applies every
+ * card rule (settings, access, duplicate rule, pending bapp payment, "Ask about new merchants").
+ */
+export type CardRequest = {
+  signalId: string;
+  source: SignalSource;
+  amount: Paise;
+  upiRef: string | null;
+  payeeUpiId: string | null;
+  payeeName: string | null;
+  /** The signal time (glossary). */
+  signalAt: string;
+  /** Where the card says the payment was seen ("GPay"). Null keeps the card's "Bank SMS". */
+  sourceLabel: string | null;
 };
 
 /** Whether the card can show: SMS receive permission, then "Display over other apps". */

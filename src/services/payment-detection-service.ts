@@ -14,7 +14,7 @@ import { UPI_APP_NAMES } from './payment-service';
 import { setupSummary, type SetupRow } from './setup-summary';
 import { configureListener, LISTENER_KEYS } from './signal-readers';
 
-type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'files' | 'sharer'>;
+type Repos = Pick<Repositories, 'paymentNotifications' | 'deviceSettings' | 'smsInbox' | 'walletCard' | 'files' | 'sharer'>;
 
 /** Story 28: what sharing the samples did. `fileName` is null when there was nothing to share. */
 export type SamplesShareResult = { count: number; shared: boolean; fileName: string | null };
@@ -47,12 +47,12 @@ export class PaymentDetectionService {
 
   /** Whether the wallet card can show on this phone (SPEC.md section 5, payments made outside bapp). */
   cardAccess(): Promise<CardAccess> {
-    return this.repos.smsInbox.cardAccess();
+    return this.repos.walletCard.access();
   }
 
   /** Asks for SMS receive permission, then opens "Display over other apps" if still needed. */
   requestCardAccess(): Promise<CardAccess> {
-    return this.repos.smsInbox.requestCardAccess();
+    return this.repos.walletCard.requestAccess();
   }
 
   /** The saved notification samples, newest first. Empty when sample capture is off. */

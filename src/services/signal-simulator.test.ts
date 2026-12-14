@@ -84,11 +84,8 @@ describe('SignalSimulatorService: bank SMS', () => {
   });
 
   it('a reader without simulate throws', async () => {
-    const card = new MemorySmsInboxRepository();
     const smsInbox: SmsInboxRepository = {
       permission: async () => 'granted' as const, requestPermission: async () => 'granted' as const, readSince: async () => [],
-      cardAccess: () => card.cardAccess(), requestCardAccess: () => card.requestCardAccess(), publishCardState: (s) => card.publishCardState(s),
-      listCardChoices: () => card.listCardChoices(), removeCardChoices: (ids) => card.removeCardChoices(ids),
     };
     const services = createServices({ ...memoryRepositories(), smsInbox }, { clock: fixedClock(NOW), ids: sequentialIds() });
     expect(services.simulator.canSimulate()).toBe(false);

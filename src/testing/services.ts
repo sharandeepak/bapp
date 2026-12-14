@@ -15,6 +15,7 @@ import { MemorySettingsRepository } from '@/repositories/settings/memory';
 import { MemorySharerRepository } from '@/repositories/sharer/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { MemoryUpiAppsRepository } from '@/repositories/upi-apps/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { MemoryWalletsRepository } from '@/repositories/wallets/memory';
 
 import { fixedClock } from '@/services/clock';
@@ -32,6 +33,7 @@ export function memoryRepositories() {
     paymentSignals: new MemoryPaymentSignalsRepository(entries),
     maintenance: new MemoryMaintenanceRepository(),
     smsInbox: new MemorySmsInboxRepository(),
+    walletCard: new MemoryWalletCardRepository(),
     paymentNotifications: new MemoryPaymentNotificationsRepository(),
     deviceSettings: new MemoryDeviceSettingsRepository(),
     upiApps: new MemoryUpiAppsRepository(),

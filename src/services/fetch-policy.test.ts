@@ -1,7 +1,7 @@
 // Runs with TZ=Asia/Kolkata (jest setup): local midnight is 18:30 UTC.
-import type { FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
+import type { BackgroundFetchState, FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 
-import { backoffActive, backoffMs, callGate, decideFetch, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, paceUnits, recordUnits, unitsToday } from './fetch-policy';
+import { backoffActive, backoffMs, callGate, decideFetch, EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, nextScheduleAt, nextWake, paceUnits, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
 
 const T0 = Date.parse('2026-12-14T05:00:00.000Z'); // 10:30 in India
 const SEC = 1000;
@@ -209,5 +209,64 @@ describe('unitsToday', () => {
     { case: 'at local midnight: a new day', state: state({}, 640), now: MIDNIGHT, expected: 0 },
   ])('$case', ({ state: s, now, expected }) => {
     expect(unitsToday(s, now)).toBe(expected);
+  });
+});
+
+// Ticket 15, background fetching. Spec, fetch triggers: schedule 07:00 to 23:00 every 30 minutes,
+// 23:00 to 07:00 every 2 hours, device local time. India is UTC+5:30, so 07:00 is 01:30 UTC and 23:00
+// is 17:30 UTC. Night never waits past 07:00: the first day fetch is at 07:00.
+describe('nextScheduleAt', () => {
+  const ist = (day: string, hhmm: string) => new Date(Date.parse(`${day}T${hhmm}:00.000+05:30`)).toISOString();
+  it.each<{ case: string; now: string; expected: string }>([
+    { case: 'day, 10:00: 10:30', now: ist('2026-12-14', '10:00'), expected: ist('2026-12-14', '10:30') },
+    { case: 'day starts, exactly 07:00: 07:30', now: ist('2026-12-14', '07:00'), expected: ist('2026-12-14', '07:30') },
+    { case: 'last day minute, 22:59: 23:29', now: ist('2026-12-14', '22:59'), expected: ist('2026-12-14', '23:29') },
+    { case: 'day, 22:45: 23:15, the day interval still', now: ist('2026-12-14', '22:45'), expected: ist('2026-12-14', '23:15') },
+    { case: 'night starts, exactly 23:00: 01:00 the next day', now: ist('2026-12-14', '23:00'), expected: ist('2026-12-15', '01:00') },
+    { case: 'night, 23:20: 01:20', now: ist('2026-12-14', '23:20'), expected: ist('2026-12-15', '01:20') },
+    { case: 'night after midnight, 00:30: 02:30', now: ist('2026-12-15', '00:30'), expected: ist('2026-12-15', '02:30') },
+    { case: 'night, 04:59: 06:59', now: ist('2026-12-15', '04:59'), expected: ist('2026-12-15', '06:59') },
+    { case: 'night, exactly 05:00: 07:00', now: ist('2026-12-15', '05:00'), expected: ist('2026-12-15', '07:00') },
+    { case: 'night, 05:30: 07:00, not 07:30', now: ist('2026-12-15', '05:30'), expected: ist('2026-12-15', '07:00') },
+    { case: 'last night minute, 06:59: 07:00', now: ist('2026-12-15', '06:59'), expected: ist('2026-12-15', '07:00') },
+  ])('$case', ({ now, expected }) => {
+    expect(nextScheduleAt(now)).toBe(expected);
+  });
+
+  it('a whole day on the moving clock: 32 day fetches and 4 night fetches from 07:00 to 07:00', () => {
+    const times: string[] = [];
+    for (let t = ist('2026-12-14', '07:00'); t < ist('2026-12-15', '07:00'); t = nextScheduleAt(t)) times.push(t);
+    expect(times.length).toBe(36);
+    expect(times.slice(30)).toEqual([ist('2026-12-14', '22:00'), ist('2026-12-14', '22:30'), ist('2026-12-14', '23:00'), ist('2026-12-15', '01:00'), ist('2026-12-15', '03:00'), ist('2026-12-15', '05:00')]);
+  });
+});
+
+// Ticket 15: whether the schedule fetches at a background wake. A next time further ahead than the
+// longest interval was set before the clock moved back (SPEC.md section 12), and is due now.
+describe('scheduleDue', () => {
+  it.each<{ case: string; nextAt: string | null; expected: boolean }>([
+    { case: 'never scheduled: due', nextAt: null, expected: true },
+    { case: 'one second early: not due', nextAt: at(SEC), expected: false },
+    { case: 'exactly on time: due', nextAt: at(0), expected: true },
+    { case: 'an hour late (Android held the job): due', nextAt: at(-60 * MIN), expected: true },
+    { case: 'exactly 2 hours ahead: not due', nextAt: at(120 * MIN), expected: false },
+    { case: 'clock moved back, 2 hours and 1 second ahead: due', nextAt: at(120 * MIN + SEC), expected: true },
+  ])('$case', ({ nextAt, expected }) => {
+    expect(scheduleDue(nextAt, at(0))).toBe(expected);
+  });
+});
+
+// Ticket 15: one background wake at the earliest of the follow-ups, the paced waits and the next
+// scheduled fetch. at(0) is 10:30 in India, so a schedule never set is next at 11:00.
+describe('nextWake', () => {
+  it.each<{ case: string; state: BackgroundFetchState; expected: string }>([
+    { case: 'nothing pending: the next scheduled fetch', state: { followUps: [], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(20 * MIN) },
+    { case: 'schedule never set: 30 minutes from now (day)', state: EMPTY_BACKGROUND_STATE, expected: at(30 * MIN) },
+    { case: 'follow-ups at +5 and +10 before the schedule: +5', state: { followUps: [at(10 * MIN), at(5 * MIN)], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(5 * MIN) },
+    { case: 'a paced first sync goes on at +1 minute', state: { followUps: [at(5 * MIN)], waits: { schedule: at(MIN) }, nextScheduleAt: at(20 * MIN) }, expected: at(MIN) },
+    { case: 'an overdue follow-up: wake now (in the past)', state: { followUps: [at(-MIN)], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(-MIN) },
+    { case: 'clock moved back, schedule 5 hours ahead: 30 minutes from now', state: { followUps: [], waits: {}, nextScheduleAt: at(300 * MIN) }, expected: at(30 * MIN) },
+  ])('$case', ({ state, expected }) => {
+    expect(nextWake(state, at(0))).toBe(expected);
   });
 });

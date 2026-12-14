@@ -116,7 +116,7 @@ type Entry = {
 
 ### Monthly cycle
 
-A pure function `runCycle(state, now)` runs when the app starts and each time it returns to the foreground. No background jobs.
+A pure function `runCycle(state, now)` runs when the app starts and each time it returns to the foreground. It never runs in a background wake (bank email, section 5).
 
 1. Work out the current `periodKey` from `now`.
 2. For each period after `lastCycleKey` up to the current one, in order, for each active wallet:
@@ -239,7 +239,7 @@ settings
 
 Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
-Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting).
+Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the follow-ups and paced waits the background wakes still run, and the next scheduled fetch time).
 
 Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
@@ -441,11 +441,13 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 | Trigger | When | Rule |
 |---------|------|------|
 | Gmail notification | The Gmail app posts a notification whose sender is a supported bank | The notification listener reads only the sender name and asks for a fetch. Its text is never parsed. Needs "Faster email detection", which asks you to turn on Gmail notifications for Updates. |
-| Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h | Best effort. Android may hold background work for hours when bapp is rarely opened. |
+| Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h, device local time, while bapp is not in the foreground | Each scheduled fetch sets the next: 30 minutes later by day, 2 hours later at night but never past 07:00. Best effort: Android may run a wake late, and may hold background work for hours when bapp is rarely opened. A wake that runs late fetches once and counts the next time from then. |
 | App open | bapp opens or returns to the foreground | Only when the last successful fetch is more than 10 minutes old |
 | Refresh | You tap Refresh on Home or To review | Always fetches once, unless the daily fuse is spent or back-off is on. Then a toast gives the paused reason. |
-| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes while bapp stays open. Stops once no payment is pending. |
+| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes, in the foreground or, once you leave bapp, in the background. A new return starts them again from the return. Stops once no payment is pending. |
 | Retry | A Gmail-notification fetch found nothing | Once, 60 s later. Gmail's search can lag a new email by a few seconds. |
+
+**Background fetches.** With bapp closed, one background wake is held at a time (`modules/background-jobs`: an Android WorkManager request with a network constraint, which starts bapp's JS with no screen through expo-task-manager). It is set when bapp leaves the foreground, for the earliest of: the next scheduled fetch, a follow-up still due, or a fetch that stopped at the pace (a first sync goes on in the background). Each wake runs what is due through the fetch limits below, then sets the next. The day's discovery search runs in the first fetch of a local day whatever its trigger, so with bapp closed it is the first wake of the day; its sender checks count toward the fuse. A background fetch only queues signals (kept on the device in the `emailQueue` setting); the next scan writes entries, as for SMS. In the background bapp shows no UI: a lost mailbox posts "Gmail disconnected" only when the notification permission was already granted. No wake is held while no mailbox is connected. Reset app drops the wake. Force-stopping bapp drops it until bapp next opens; Payment detection says so.
 
 **Fetch limits.** Gmail's limits are per minute (6,000 units per user, 1.2M per project). A search costs 5 units, reading one email 60. A normal day is about 3,400 units per mailbox.
 
@@ -672,7 +674,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
 | Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
 | Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
-| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. |
+| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes. |
 | Data | Reset app | Two-step confirm. Revokes and forgets every connected mailbox, forgets fetch state and queued email signals, clears notification samples, deletes the database (unreadable-email counts and tracked accounts included) and returns to onboarding. If revoking a mailbox fails, nothing is deleted. |
 | About | Version, "This app holds no money" | |
 
@@ -681,7 +683,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 - Sources:
   - UPI app notifications: On with "Last payment seen 12 min ago" (or "No payment seen yet"), or Off with a tap that opens Notification access.
   - Bank SMS: the Read bank SMS toggle.
-  - Bank email: one row per connected mailbox with "Last fetched 4 min ago", or "Gmail disconnected" with Reconnect, and Remove, which asks "Remove <address>?" once. "Connect Gmail" with the supported banks while none is listed, "Add Gmail account" with one, nothing with two. When fetching is paused: "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down".
+  - Bank email: one row per connected mailbox with "Last fetched 4 min ago", or "Gmail disconnected" with Reconnect, and Remove, which asks "Remove <address>?" once. "Connect Gmail" with the supported banks while none is listed, "Add Gmail account" with one, nothing with two. When fetching is paused: "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down". While a mailbox is connected: "While bapp is closed, bank email is checked every 30 min by day and every 2 hours at night, when Android allows. If you force-stop bapp, checks stop until you open it again."
   - Tracked accounts: each account with Track or Ignore, and any unanswered "Track its debits?" question.
   - Faster email detection: On or Off, with the steps to turn on Gmail notifications for Updates.
   - Unreadable bank emails: "3 bank emails couldn't be read" with Share sample, when the count is above zero. Share sample writes `bapp-bank-email-sample-<date>.txt` (per bank: name, count and the masked sample) and opens the share sheet; web downloads it. The count stays until Reset app.

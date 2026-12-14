@@ -43,6 +43,12 @@ describe('buildExport', () => {
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
     },
     {
+      // Ticket 15: working state for the next scan and the background wakes.
+      case: 'queued email signals and background wake state stay on the device',
+      tables: { settings: [{ key: 'emailQueue', value: [] }, { key: 'theme', value: 'dark' }, { key: 'backgroundFetch', value: { followUps: [], waits: {}, nextScheduleAt: null } }] },
+      expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
+    },
+    {
       // Ticket 19: device-only, like the other bank email state; it names emails in your mailbox.
       case: 'unsupported-bank counts stay on the device',
       tables: { settings: [{ key: 'theme', value: 'dark' }, { key: 'unsupportedBanks', value: { canara: { name: 'Canara Bank', count: 1, seen: ['mb1/c1'], latest: { mailboxId: 'mb1', messageId: 'c1', receivedAt: NOW } } } }] },

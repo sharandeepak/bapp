@@ -15,6 +15,7 @@ const fetched = (lastSuccessAt: string | null, backoffUntil: string | null = nul
 });
 const SLOW = 'Paused: Gmail asked bapp to slow down';
 const FUSE = 'Paused: daily limit reached, resumes at midnight';
+const BACKGROUND_NOTE = 'While bapp is closed, bank email is checked every 30 min by day and every 2 hours at night, when Android allows. If you force-stop bapp, checks stop until you open it again.';
 
 // SPEC.md section 8, Payment detection, and .scratch/bank-email/spec.md, settings: one row per
 // mailbox with when it was last fetched, and the fuse or back-off reason when fetching is paused.
@@ -154,6 +155,20 @@ describe('mailStatusView: onboarding second action', () => {
   ])('$case', ({ mailboxes, expected }) => {
     const { connectedText, addAnotherLabel, reconnectAddress } = mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, BANKS);
     expect({ connectedText, addAnotherLabel, reconnectAddress }).toEqual(expected);
+  });
+});
+
+// Ticket 15: Payment detection says how bank email is checked while bapp is closed, and that a
+// force-stopped bapp is not checked until you open it (Android drops its background work).
+describe('mailStatusView: background note', () => {
+  it.each<{ case: string; mailboxes: Mailbox[]; expected: string | null }>([
+    { case: 'no mailbox: no note', mailboxes: [], expected: null },
+    { case: 'connected: the schedule and force-stop', mailboxes: [mb('mb1')], expected: BACKGROUND_NOTE },
+    { case: 'only disconnected: no note, nothing is checked', mailboxes: [mb('mb1', 'needs-reconnect')], expected: null },
+    { case: 'only removed: no note', mailboxes: [mb('mb1', 'removed')], expected: null },
+    { case: 'one disconnected, one connected: the note', mailboxes: [mb('mb1', 'needs-reconnect'), mb('mb2')], expected: BACKGROUND_NOTE },
+  ])('$case', ({ mailboxes, expected }) => {
+    expect(mailStatusView(mailboxes, { mailboxes: {}, day: null }, NOW, BANKS).backgroundNote).toBe(expected);
   });
 });
 

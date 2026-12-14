@@ -1,5 +1,5 @@
 // Setting keys and value types from SPEC.md section 3.
-import type { MailFetchState } from './fetch';
+import type { BackgroundFetchState, MailFetchState, QueuedEmailSignal } from './fetch';
 import type { UnreadableEmails, UnsupportedBanks } from './mail';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -58,6 +58,13 @@ export type Settings = {
    * with a phone notification, so each is asked once. Device only.
    */
   accountsAsked: string[];
+  /**
+   * Ticket 15: bank email debits a fetch queued for the next scan. Kept here because a background
+   * fetch runs in a JS process that ends before the scan. Device only.
+   */
+  emailQueue: QueuedEmailSignal[];
+  /** Ticket 15: the follow-ups, paced waits and scheduled time the background wakes run. Device only. */
+  backgroundFetch: BackgroundFetchState;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

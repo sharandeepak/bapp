@@ -1,5 +1,6 @@
 // Fetch triggers and fetch state from .scratch/bank-email/spec.md ("Fetch triggers", "Fetch policy",
 // "Data") and SPEC.md section 5, bank email. Device only: kept in the `mailFetch` setting.
+import type { ReadSignal } from './signals';
 
 /**
  * What asked for a fetch. `app-open`: bapp opened or came back to the foreground. `refresh`: the
@@ -53,3 +54,18 @@ export type FetchDecision =
   | { kind: 'fetch' }
   | { kind: 'wait'; reason: 'pace'; until: string }
   | { kind: 'skip'; reason: FetchSkipReason; until: string };
+
+/**
+ * Ticket 15: what the background wakes still have to run, kept on the device because a wake starts a
+ * new JS process. `followUps`: a pending payment's follow-up times left when bapp left the
+ * foreground. `waits`: triggers that hit a mailbox's pace, and when to ask again. `nextScheduleAt`:
+ * when the schedule fetches next, null before bapp first left the foreground.
+ */
+export type BackgroundFetchState = {
+  followUps: string[];
+  waits: Partial<Record<FetchTrigger, string>>;
+  nextScheduleAt: string | null;
+};
+
+/** Ticket 15: a bank email debit waiting for the scan, with the time it was queued (the scan's cursor reads by it). */
+export type QueuedEmailSignal = { signal: ReadSignal; queuedAt: string };

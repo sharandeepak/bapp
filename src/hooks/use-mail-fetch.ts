@@ -13,8 +13,9 @@ export type { MailboxStatusRow, MailStatusView } from '@/services/mail-status-vi
 /**
  * .scratch/bank-email/spec.md, fetch triggers in the foreground: app open on start and on each
  * return, and a pending payment's follow-ups while bapp stays open. The service decides what runs;
- * this hook only keeps one timer at `mailSync.nextDue()`. Leaving the foreground stops the
- * follow-ups. Mount once in the root layout. A failed fetch is kept in `error` for the banner.
+ * this hook only keeps one timer at `mailSync.nextDue()`. Leaving the foreground hands the
+ * follow-ups and the schedule to the background wakes (ticket 15). Mount once in the root layout. A
+ * failed fetch, or a wake that could not be held, is kept in `error` for the banner.
  */
 export function useMailFetchTriggers(): { error: Error | null; retry: () => void } {
   const { mailSync } = useServices();
@@ -39,14 +40,15 @@ export function useMailFetchTriggers(): { error: Error | null; retry: () => void
     report(mailSync.opened());
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') report(mailSync.opened());
-      else if (next === 'background') mailSync.left();
+      else if (next === 'background') report(mailSync.left());
     });
     return () => {
       active = false;
       unsubscribe();
       appState.remove();
       if (timer) clearTimeout(timer);
-      mailSync.left();
+      // Unmounted: no banner is left to show a failure, and the next leave or open tries again.
+      mailSync.left().catch(() => undefined);
     };
   }, [mailSync, attempt]);
 

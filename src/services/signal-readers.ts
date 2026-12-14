@@ -73,7 +73,7 @@ function emailReader(queue: EmailSignalQueue): SignalReader {
   return {
     source: 'email',
     async prepare() {
-      return queue.size > 0;
+      return queue.any();
     },
     async readSince(from) {
       return queue.since(from);

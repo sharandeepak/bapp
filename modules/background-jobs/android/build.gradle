@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.bapp'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.backgroundjobs"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // One-time work with an initial delay: the background wake (ticket 15). The version
+  // expo-background-task 58 uses, so the app has one WorkManager. Spike 06 ran 2.12.0.
+  implementation 'androidx.work:work-runtime-ktx:2.10.5'
+}

@@ -2,7 +2,9 @@
 // last saw a payment, each UPI app's notifications, and a warning when Android may have paused
 // bapp's notification reader. Bank email: one Sources row per mailbox with when it was last fetched,
 // or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" or "Add Gmail account" while
-// fewer than two are listed; and a note at the top when fetching is paused. Tracked accounts: each with Track or Ignore (SPEC.md section 5).
+// fewer than two are listed; and a note at the top when fetching is paused. A line on how bank
+// email is checked with bapp closed, and that a force-stop stops it (ticket 15). Tracked accounts:
+// each with Track or Ignore (SPEC.md section 5).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -28,7 +30,7 @@ import { AppNotifSheet } from './app-notif-sheet';
 import { UnreadableEmailsSection } from './unreadable-emails';
 
 export function PaymentDetection() {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, size } = useTheme();
   const column = useScrollColumn();
   const detection = usePaymentDetection();
   const sms = useSmsSetting();
@@ -112,6 +114,16 @@ export function PaymentDetection() {
                   control={<TextLink label="Try again" onPress={mail.retry} testID="detection-mail-retry" />}
                   testID="detection-mail-error"
                 />
+              ) : null}
+              {/* Lined up with the row labels so it reads as part of Bank email; the hairline keeps it off the Wallet card row. */}
+              {mail.state.status === 'ready' && mail.state.data.backgroundNote ? (
+                <AppText
+                  variant="label"
+                  style={[styles.empty, rowDivider(false, colors.hairline), { color: muted, paddingLeft: size.iconButtonInRow + ROW_GAP }]}
+                  testID="detection-mail-background"
+                >
+                  {mail.state.data.backgroundNote}
+                </AppText>
               ) : null}
               <Row
                 icon={LayersIcon}

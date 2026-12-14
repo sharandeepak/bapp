@@ -34,7 +34,7 @@ const fieldsOf = (w: WalletView): WalletFields => ({
   unusedMoney: w.unusedMoney,
 });
 
-export type SaveOutcome = { status: 'created'; id: string } | { status: 'updated' } | { status: 'invalid' } | { status: 'failed' };
+export type SaveOutcome = { status: 'created'; id: string } | { status: 'updated' } | { status: 'invalid' } | { status: 'failed' } | { status: 'busy' };
 
 /**
  * Edit wallet and New wallet (SPEC.md F7, design `edit`). Edit mode loads the wallet and keeps the
@@ -43,7 +43,7 @@ export type SaveOutcome = { status: 'created'; id: string } | { status: 'updated
  */
 export function useWalletForm(walletId?: string) {
   // New wallet: nothing to load, so no read of a wallet that cannot exist.
-  const wallet = useServiceQuery(`wallet-form:${walletId ?? 'new'}`, (s) => (walletId ? s.wallets.get(walletId) : Promise.resolve(null)), onLedgerChange);
+  const wallet = useServiceQuery(`wallet-form:${walletId ?? 'new'}`, (s) => (walletId ? s.wallets.get(walletId) : Promise.resolve(null)), { events: onLedgerChange });
   const actions = useWalletActions();
   const { wallets } = useServices();
   // Resolves true on success: the archive write itself resolves void.
@@ -69,6 +69,8 @@ export function useWalletForm(walletId?: string) {
   };
 
   const save = async (): Promise<SaveOutcome> => {
+    // A second tap while the first save runs writes nothing; the first tap's outcome drives the screen.
+    if (actions.create.isRunning() || actions.update.isRunning()) return { status: 'busy' };
     const monthlyAmount = isSystem ? 0 : typedAmount;
     if (monthlyAmount === null || (!isSystem && monthlyAmount <= 0)) {
       setAmountError('Enter a monthly amount');
@@ -113,10 +115,14 @@ export function useWalletForm(walletId?: string) {
     /** "New amount applies from 1 Jan", while the typed amount differs from the saved one. */
     appliesFromLabel: amountChanged ? `New amount applies from ${shortDateOf(nextCredit)}` : null,
     saving: saveState.status === 'running',
+    /** True from a save tap until it settles, before the screen re-renders. Check it before a tap's haptic. */
+    isSaving: () => actions.create.isRunning() || actions.update.isRunning(),
     saveError: saveState.status === 'error' ? saveState.error.message : null,
     archiving: archiveAction.state.status === 'running',
     archiveError: archiveAction.state.status === 'error' ? archiveAction.state.error.message : null,
     save,
     archive,
+    /** True from the archive tap until it settles, before the screen re-renders. */
+    isArchiving: archiveAction.isRunning,
   };
 }

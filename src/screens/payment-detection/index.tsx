@@ -133,7 +133,7 @@ function SamplesSection() {
   const samples = useNotificationSamples();
   const muted = colors.textMuted;
   const count = samples.samples.status === 'ready' ? samples.samples.data.length : 0;
-  const on = samples.enabled.status === 'ready' && samples.enabled.value;
+  const on = samples.enabled.status === 'ready' && samples.enabled.data;
   const failure =
     samples.toggleState.status === 'error' ? samples.toggleState.error.message : samples.shareState.status === 'error' ? "Couldn't share the samples. Try again." : null;
 

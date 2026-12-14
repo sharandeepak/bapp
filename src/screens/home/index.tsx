@@ -34,7 +34,9 @@ export function Home() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const scroll = useScrolled();
 
+  // A second tap while the first write runs is ignored, so it must not show the failure toast.
   const onCancel = async (id: string) => {
+    if (cancelPending.isRunning()) return;
     haptics.impact('light');
     const done = await cancelPending.run(id);
     if (done === undefined) {
@@ -44,6 +46,7 @@ export function Home() {
   };
 
   const onPaid = async (id: string) => {
+    if (markPaid.isRunning()) return;
     if ((await markPaid.run(id)) === undefined) {
       haptics.notify('error');
       setToast({ id: Date.now(), text: "Couldn't mark it as paid. Try again.", kind: 'error' });

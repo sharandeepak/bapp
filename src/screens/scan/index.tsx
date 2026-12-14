@@ -72,7 +72,7 @@ export function Scan() {
 
   // Ask once when the camera has never been asked (SPEC.md section 10: first tap on Scan).
   const asked = useRef(false);
-  const permissionValue = permission.status === 'ready' ? permission.value : null;
+  const permissionValue = permission.status === 'ready' ? permission.data : null;
   useEffect(() => {
     if (permissionValue === 'undetermined' && !asked.current) {
       asked.current = true;

@@ -79,7 +79,7 @@ export function useEntries(filter: EntryFilter) {
  */
 export function useEntry(id: string) {
   const { ledger } = useServices();
-  const query = useServiceQuery(`entry:${id}`, (s) => s.ledger.getEntry(id), onLedgerChange);
+  const query = useServiceQuery(`entry:${id}`, (s) => s.ledger.getEntry(id), { events: onLedgerChange });
   return {
     ...query,
     cancel: useAction(() => ledger.cancelPending(id)),
@@ -95,7 +95,7 @@ export function useEntry(id: string) {
  */
 export function usePendingEntries(walletId?: string) {
   const { ledger } = useServices();
-  const query = useServiceQuery(`pending:${walletId ?? '*'}`, (s) => s.ledger.listPending(walletId), onLedgerChange);
+  const query = useServiceQuery(`pending:${walletId ?? '*'}`, (s) => s.ledger.listPending(walletId), { events: onLedgerChange });
   return { ...query, cancel: useAction((id: string) => ledger.cancelPending(id)) };
 }
 

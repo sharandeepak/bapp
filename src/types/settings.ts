@@ -65,6 +65,11 @@ export type Settings = {
   emailQueue: QueuedEmailSignal[];
   /** Ticket 15: the follow-ups, paced waits and scheduled time the background wakes run. Device only. */
   backgroundFetch: BackgroundFetchState;
+  /**
+   * Ticket 17, "Faster email detection": the notification listener also watches the Gmail app and
+   * asks for a fetch when a notification's sender name is a supported bank. Off until you turn it on.
+   */
+  emailFaster: boolean;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

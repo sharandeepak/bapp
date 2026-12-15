@@ -30,6 +30,7 @@ import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
+import { FasterEmailService } from './gmail-trigger';
 import { EmailSignalQueue, MailSyncService } from './mail-sync';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
@@ -100,6 +101,8 @@ export type Services = {
   simulator: SignalSimulatorService;
   /** Tracked accounts: the first pick, and Track or Ignore in Settings or on the new-account notification. */
   trackedAccounts: TrackedAccountsService;
+  /** Ticket 17: "Faster email detection", the listener's Gmail watch, on or off. */
+  fasterEmail: FasterEmailService;
   data: DataService;
 };
 
@@ -127,6 +130,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     mailSync,
     simulator: new SignalSimulatorService(repos, deps, sms),
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
+    fasterEmail: new FasterEmailService(repos, deps),
     data: new DataService(repos, deps, mailSync),
   };
 }

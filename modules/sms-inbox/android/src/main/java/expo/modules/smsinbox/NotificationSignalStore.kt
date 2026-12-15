@@ -8,6 +8,9 @@ import java.util.UUID
 /** What the app asked the listener to read (`configureAsync`). `packages` maps package name to app id. */
 data class ReaderConfig(val enabled: Boolean, val samples: Boolean, val packages: Map<String, String>)
 
+/** Ticket 17 (`configureGmailAsync`): whether to watch the Gmail app, and the bank sender names to match. */
+data class GmailConfig(val enabled: Boolean, val senderNames: List<String>)
+
 /**
  * Device-only storage for the payment notification listener (.scratch/payment-signals/spec.md):
  * the app's config, the queue of parsed payments the app reads on each scan, opt-in masked samples,
@@ -24,6 +27,9 @@ object NotificationSignalStore {
   private const val CONNECTED_AT = "connectedAtMs"
   private const val LAST_PAYMENT_AT = "lastPaymentAtMs"
   private const val LAST_BY_APP = "lastPaymentByApp"
+  private const val GMAIL_CONFIG = "gmailConfig"
+  /** Ticket 17: when a Gmail notification last asked for a fetch, until the app takes it. */
+  private const val GMAIL_REQUEST_AT = "gmailRequestAtMs"
 
   /** The app reads the queue on every open; older rows are long read. */
   private const val MAX_QUEUE = 200
@@ -61,6 +67,42 @@ object NotificationSignalStore {
     } catch (e: Exception) {
       ReaderConfig(false, false, emptyMap())
     }
+  }
+
+  @Synchronized
+  fun writeGmailConfig(context: Context, json: String) {
+    prefs(context).edit().putString(GMAIL_CONFIG, json).commit()
+  }
+
+  /** Watches nothing until the app has sent a config. */
+  @Synchronized
+  fun gmailConfig(context: Context): GmailConfig {
+    val raw = prefs(context).getString(GMAIL_CONFIG, null) ?: return GmailConfig(false, emptyList())
+    return try {
+      val o = JSONObject(raw)
+      val names = o.optJSONArray("senderNames") ?: JSONArray()
+      GmailConfig(o.optBoolean("enabled", false), (0 until names.length()).map { names.optString(it) }.filter { it.isNotBlank() })
+    } catch (e: Exception) {
+      GmailConfig(false, emptyList())
+    }
+  }
+
+  /**
+   * Keeps the newest request not yet taken: several before the app reads them are one fetch, and a
+   * fetch that started after the newest served them all. The one asked last, even if the clock moved back.
+   */
+  @Synchronized
+  fun markGmailRequest(context: Context, atMs: Long) {
+    prefs(context).edit().putLong(GMAIL_REQUEST_AT, atMs).commit()
+  }
+
+  /** The request's time in epoch ms, 0 for none, and clears it. */
+  @Synchronized
+  fun takeGmailRequest(context: Context): Long {
+    val p = prefs(context)
+    val at = p.getLong(GMAIL_REQUEST_AT, 0L)
+    if (at != 0L) p.edit().remove(GMAIL_REQUEST_AT).commit()
+    return at
   }
 
   /**

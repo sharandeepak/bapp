@@ -2,7 +2,8 @@
 // section 5, bank email). Optional. Shows a sample bank alert email, what bapp reads, and the
 // supported banks before you connect. "Connect Gmail" opens Google's account picker and consent;
 // once connected, the address crossfades in. While one more mailbox fits (up to two), "Add Gmail
-// account" connects a second account; a disconnected one is offered Reconnect instead.
+// account" connects a second account; a disconnected one is offered Reconnect instead. Once one is
+// connected, the optional "Faster email detection" card follows (ticket 17).
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -13,6 +14,7 @@ import { useMailboxActions, useMailStatus } from '@/hooks/use-mail-fetch';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
 import { fontFamily, useTheme } from '@/theme';
 
+import { FasterEmailCard } from '../payment-detection/faster-email';
 import { OnboardingFrame } from './frame';
 import { AllowBlock, Card, CheckLine, goToStep, useCrossfadeIn, type AllowView } from './parts';
 
@@ -100,6 +102,8 @@ export function OnboardingGmail() {
           </AppText>
         ) : null}
       </Card>
+      {/* Only with a mailbox connected, so a failed read never shows an error before you connect. */}
+      {view === 'allowed' ? <FasterEmailCard /> : null}
       <Card notch>
         <CheckLine ok text="Read-only: bapp can't send, delete or change email" />
         <CheckLine ok text="Opens only alert emails from supported banks" />

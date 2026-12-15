@@ -1,5 +1,5 @@
 import type { PermissionState } from '@/types/device';
-import type { NotificationListenerStatus, NotificationReaderConfig, NotificationSample, NotificationSignal } from '@/types/signals';
+import type { GmailTriggerConfig, NotificationListenerStatus, NotificationReaderConfig, NotificationSample, NotificationSignal } from '@/types/signals';
 
 /**
  * Reads payment notifications from UPI apps (.scratch/payment-signals/spec.md). Same shape as the
@@ -21,6 +21,17 @@ export interface PaymentNotificationsRepository {
   /** Story 28: the last 20 notifications from the selected apps, digits masked, newest first. */
   listSamples(): Promise<NotificationSample[]>;
   clearSamples(): Promise<void>;
+  /**
+   * Ticket 17, faster email detection: tells the listener whether to watch the Gmail app and which
+   * sender names to match. A Gmail notification whose sender name matches asks Android for a
+   * background wake at once and saves the time it asked; nothing of the notification is kept.
+   */
+  configureGmail(config: GmailTriggerConfig): Promise<void>;
+  /**
+   * Ticket 17: when the listener last asked for a fetch, if it asked since the last call, or null.
+   * Clears it. The newest, not the earliest: a fetch that started after it served every earlier one.
+   */
+  takeGmailRequest(): Promise<string | null>;
   /**
    * Fake readers only (web, Expo Go): the "Simulate UPI notification" dev panel pushes a parsed
    * notification here, with its masked sample when samples are on. `signal` is null for one the

@@ -59,6 +59,11 @@ export type BankProfile = {
   senders: readonly string[];
   subjectWords: readonly string[];
   parse?: (email: BankEmail) => BankEmailParse;
+  /**
+   * Ticket 17: the sender names the Gmail app shows for this bank's alerts, when they do not hold
+   * `name` (SBI for State Bank of India). Missing: `name` alone.
+   */
+  senderNames?: readonly string[];
 };
 
 /**

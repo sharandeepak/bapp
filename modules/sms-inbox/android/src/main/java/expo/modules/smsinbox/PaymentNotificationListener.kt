@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 
 /**
  * Reads payment notifications from the UPI apps selected in Settings (.scratch/payment-signals/spec.md).
+ * A Gmail app notification goes to GmailTrigger (ticket 17), which reads only its sender name.
  * Notifications from any other package are ignored. Each one is parsed here; only the parsed
  * amount, payee, reference and time are queued for the app's next scan, and the outside-payment
  * card opens under the same rules as for a bank SMS, including the duplicate rule.
@@ -27,6 +28,10 @@ class PaymentNotificationListener : NotificationListenerService() {
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null) return
+    if (sbn.packageName in GmailTrigger.PACKAGES) {
+      GmailTrigger.handle(this, sbn)
+      return
+    }
     val config = NotificationSignalStore.config(this)
     if (!config.enabled && !config.samples) return
     val app = config.packages[sbn.packageName] ?: return

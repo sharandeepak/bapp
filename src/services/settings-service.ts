@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accountsAsked: [],
   emailQueue: [],
   backgroundFetch: EMPTY_BACKGROUND_STATE,
+  emailFaster: false,
 };
 
 type Listener = (key: SettingKey) => void;

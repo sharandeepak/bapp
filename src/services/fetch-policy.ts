@@ -20,6 +20,8 @@ export const FETCH_LIMITS = {
   softFuseShare: 0.75,
   /** A trigger this soon after the last successful fetch is merged into it. */
   mergeGapMs: 2 * MIN,
+  /** Ticket 17: a Gmail-notification fetch that found nothing tries once more after this. */
+  emptyRetryMs: MIN,
   /** App open fetches only when the last successful fetch is older than this. */
   appOpenAfterMs: 10 * MIN,
   /** Back-off after a rate-limit error: this, doubled for each error in a row, up to the cap. */
@@ -38,18 +40,25 @@ export const FETCH_LIMITS = {
 } as const;
 
 /**
- * How each trigger meets the limits. `mergeGap`: `skip` drops a trigger inside the gap, `ignore`
- * fetches anyway. `softFuse`: stops at 75% of the daily fuse. `minAgeMs`: the last successful
- * fetch must be older than this. Every trigger stops at 100% of the fuse, during back-off and
- * waits for the pace. Ticket 17's Gmail-notification trigger adds a row whose gap rule waits.
+ * How each trigger meets the limits. `mergeGap`: `skip` drops a trigger inside the gap, `wait` runs
+ * it when the gap ends, `ignore` fetches anyway. `softFuse`: stops at 75% of the daily fuse.
+ * `minAgeMs`: the last successful fetch must be older than this. Every trigger stops at 100% of the
+ * fuse, during back-off and waits for the pace.
+ *
+ * Ticket 17: a Gmail notification means an email is there, so it is never dropped; several inside
+ * one gap wait for the same end and make one fetch. Its retry comes 60 s after the fetch it repeats,
+ * inside that fetch's gap, so it ignores the gap. Both start without you, like the schedule, so 75%
+ * of the fuse stops them.
  */
-export type TriggerRule = { mergeGap: 'skip' | 'ignore'; softFuse: boolean; minAgeMs: number };
+export type TriggerRule = { mergeGap: 'skip' | 'wait' | 'ignore'; softFuse: boolean; minAgeMs: number };
 
 export const TRIGGER_RULES: Record<FetchTrigger, TriggerRule> = {
   'app-open': { mergeGap: 'skip', softFuse: false, minAgeMs: FETCH_LIMITS.appOpenAfterMs },
   refresh: { mergeGap: 'ignore', softFuse: false, minAgeMs: 0 },
   'follow-up': { mergeGap: 'skip', softFuse: true, minAgeMs: 0 },
   schedule: { mergeGap: 'skip', softFuse: true, minAgeMs: 0 },
+  gmail: { mergeGap: 'wait', softFuse: true, minAgeMs: 0 },
+  retry: { mergeGap: 'ignore', softFuse: true, minAgeMs: 0 },
 };
 
 export const EMPTY_FETCH_STATE: MailFetchState = { mailboxes: {}, day: null };
@@ -103,16 +112,21 @@ export function callGate(state: MailFetchState, mailboxId: string, now: string, 
   return null;
 }
 
-export type FetchQuestion = { trigger: FetchTrigger; now: string; state: MailFetchState; mailboxId: string; unitsPerMinute: number };
+/**
+ * `since`, for a trigger that waits out the merge gap (a Gmail notification): when it asked. A
+ * mailbox whose last successful fetch started at or after it was already fetched for it. For a
+ * retry: when its run started, so a mailbox fetched earlier in that run is not searched again.
+ */
+export type FetchQuestion = { trigger: FetchTrigger; now: string; state: MailFetchState; mailboxId: string; unitsPerMinute: number; since?: string };
 
 /**
  * Whether one mailbox fetches for `trigger` now. Checks in order: full fuse, back-off, 75% fuse
- * (scheduled and follow-up only), merge gap, the trigger's minimum age, then the pace. The merge
+ * (the automatic triggers only), merge gap, the trigger's minimum age, then the pace. The merge
  * gap counts from the last successful fetch, so a fetch that failed or paused never blocks the
  * one that finishes its work. SPEC.md section 12, clock moved backwards: a last fetch ahead of the
  * clock starts no gap, and a back-off ending further ahead than its cap is over.
  */
-export function decideFetch({ trigger, now, state, mailboxId, unitsPerMinute }: FetchQuestion): FetchDecision {
+export function decideFetch({ trigger, now, state, mailboxId, unitsPerMinute, since }: FetchQuestion): FetchDecision {
   const rule = TRIGGER_RULES[trigger];
   const mailbox = state.mailboxes[mailboxId] ?? EMPTY_MAILBOX_STATE;
   const nowMs = Date.parse(now);
@@ -126,7 +140,14 @@ export function decideFetch({ trigger, now, state, mailboxId, unitsPerMinute }: 
   const last = mailbox.lastSuccessAt;
   const age = last === null ? null : nowMs - Date.parse(last);
   if (last !== null && age !== null && age >= 0) {
-    if (rule.mergeGap === 'skip' && age < FETCH_LIMITS.mergeGapMs) return { kind: 'skip', reason: 'merge-gap', until: shift(last, FETCH_LIMITS.mergeGapMs) };
+    const until = shift(last, FETCH_LIMITS.mergeGapMs);
+    // Ticket 17: the last fetch started after the notification asked, so it was that one fetch,
+    // inside its gap or after it (a wake Android ran late). Without this, two mailboxes with
+    // different gap ends fetched again in turn, and a late wake started a second retry.
+    // A retry's `since` is when its run started: a Gmail fetch earlier in that run searched the
+    // mailbox at the same moment and keeps its own retry.
+    if ((rule.mergeGap === 'wait' || trigger === 'retry') && since !== undefined && last >= since) return { kind: 'skip', reason: 'merge-gap', until };
+    if (rule.mergeGap !== 'ignore' && age < FETCH_LIMITS.mergeGapMs) return { kind: rule.mergeGap, reason: 'merge-gap', until };
     if (rule.minAgeMs > 0 && age <= rule.minAgeMs) return { kind: 'skip', reason: 'recent', until: shift(last, rule.minAgeMs) };
   }
   return callGate(state, mailboxId, now, unitsPerMinute) ?? { kind: 'fetch' };
@@ -150,6 +171,17 @@ export function backoffMs(step: number): number {
 export function nextBackoff(previous: Backoff | null, now: string): Backoff {
   const step = (previous?.step ?? 0) + 1;
   return { step, until: shift(now, backoffMs(step)) };
+}
+
+/**
+ * Ticket 17, retry: when a fetch for `trigger` at `now` tries once more. Only a Gmail-notification
+ * fetch that searched and read no new email does, 60 s later: Gmail's search may not have caught up
+ * with the email the notification announced. A retry is never retried, and no other trigger retries.
+ * `fetchedBefore`: a mailbox was already fetched for the same notification by an earlier run (its
+ * gap ended sooner), and that run decided the retry.
+ */
+export function emptyRetryAt(trigger: FetchTrigger, found: { searched: boolean; read: number; fetchedBefore: boolean }, now: string): string | null {
+  return trigger === 'gmail' && found.searched && found.read === 0 && !found.fetchedBefore ? shift(now, FETCH_LIMITS.emptyRetryMs) : null;
 }
 
 /** A pending payment's follow-up fetch times after a return to bapp at `returnAt`. */

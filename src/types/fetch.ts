@@ -65,12 +65,11 @@ export type FetchDecision =
 
 /**
  * Ticket 15: what the background wakes still have to run, kept on the device because a wake starts a
- * new JS process. `followUps`: a pending payment's follow-up times left when bapp left the
- * foreground. `waits`: triggers that hit a mailbox's pace, and when to ask again. `nextScheduleAt`:
- * when the schedule fetches next, null before bapp first left the foreground.
+ * new JS process. `waits`: triggers that hit a mailbox's pace or a merge gap, and a Gmail fetch's
+ * retry, with when to ask again. `nextScheduleAt`: when the schedule fetches next, null before the
+ * first wake. A pending payment's follow-ups never run with bapp closed (ADR 0002).
  */
 export type BackgroundFetchState = {
-  followUps: string[];
   waits: Partial<Record<FetchTrigger, string>>;
   nextScheduleAt: string | null;
   /**
@@ -78,6 +77,8 @@ export type BackgroundFetchState = {
    * since then is not fetched again for it. Missing before the first, and in state saved before it.
    */
   gmailAt?: string;
+  /** The interval the repeating background job was last given, in ms. Missing while none is held. */
+  repeatMs?: number;
 };
 
 /** Ticket 15: a bank email debit waiting for the scan, with the time it was queued (the scan's cursor reads by it). */

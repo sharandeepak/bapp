@@ -232,7 +232,7 @@ settings
 
 Settings keys: `theme` (system, light, dark), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `notificationsEnabled` (bool, default off; "Read payment notifications"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `setupHidden` (bool, default off: the Home Finish setup card was closed), `cardOffered` (bool, default off: the wallet card offer was shown, F1), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
-Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the follow-ups and paced waits the background wakes still run, and the next scheduled fetch time).
+Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the paced and gap waits a background wake still runs, the Gmail-notification request, the next scheduled fetch time, and the repeat interval Android holds). ADR 0002 adds the background log: the newest 200 lines of what the background wakes did (section 8, Background checks), in Android's SharedPreferences file `bapp_background_log`, outside the database.
 
 Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
@@ -435,13 +435,18 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 | Trigger | When | Rule |
 |---------|------|------|
 | Gmail notification | The Gmail app (or Gmail Go) posts a notification whose sender name holds a supported bank's name as whole words ("HDFC Bank InstaAlerts" holds "HDFC Bank") | The notification listener reads only the sender name, keeps only the time, and asks Android for a background wake at once; with bapp open the wake runs in bapp and fetches in the foreground. Its text is never parsed, stored or logged. Needs a connected mailbox and Notification access; there is no separate switch. Several requests before a wake runs are one fetch. |
-| Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h, device local time, while bapp is not in the foreground | Each scheduled fetch sets the next: 30 minutes later by day, 2 hours later at night but never past 07:00. Best effort: Android may run a wake late, and may hold background work for hours when bapp is rarely opened. A wake that runs late fetches once and counts the next time from then. |
+| Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h, device local time, while bapp is not in the foreground | A repeating Android job (ADR 0002). Each run sets the interval for the next run and switches it only when it changes: 30 minutes by day, 2 hours at night, and at night never past 07:00 (a run at 05:10 sets 1 h 50 min, a run after 06:30 sets 30 minutes). The first run after 23:00 can come up to 30 minutes late. A failed switch keeps the old interval. Best effort: Android may run a job late, and may hold background work for hours when bapp is rarely opened. A missed run is not made up, and a run whose JS never starts does not stop the next one. A run within 5 minutes after another wake fetched is skipped by the 2-minute gap. |
 | App open | bapp opens or returns to the foreground | Only when the last successful fetch is more than 10 minutes old |
 | Refresh | You tap Refresh on Home or To review | Always fetches once, unless the daily fuse is spent or back-off is on. Then a toast gives the paused reason. |
-| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes, in the foreground or, once you leave bapp, in the background. A new return starts them again from the return. Stops once no payment is pending. |
-| Retry | A Gmail-notification fetch searched and read no new email | Once, 60 s later, inside that fetch's 2-minute gap. Gmail's search can lag a new email by a few seconds. A retry is never retried, and no other trigger retries. |
+| Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes, while bapp stays in the foreground. Leaving bapp drops the follow-ups still due: with bapp closed only the schedule and Gmail notifications fetch. A new return starts them again from the return. Stops once no payment is pending. |
+| Retry | A Gmail-notification fetch searched and read no new email | Once, 60 s later, inside that fetch's 2-minute gap. In the background the wake waits the 60 s itself. Gmail's search can lag a new email by a few seconds. A retry is never retried, and no other trigger retries. |
 
-**Background fetches.** With bapp closed, one background wake is held at a time (`modules/background-jobs`: an Android WorkManager request with a network constraint, which starts bapp's JS with no screen through expo-task-manager). It is set when bapp leaves the foreground, for the earliest of: the next scheduled fetch, a follow-up still due, or a fetch that stopped at the pace (a first sync goes on in the background). Each wake runs what is due through the fetch limits below, then sets the next. The day's discovery search runs in the first fetch of a local day whatever its trigger, so with bapp closed it is the first wake of the day; its sender checks count toward the fuse. A background fetch only queues signals (kept on the device in the `emailQueue` setting); the next scan writes entries, as for SMS. In the background bapp shows no UI: a lost mailbox posts "Gmail disconnected" only when the notification permission was already granted. No wake is held while no mailbox is connected. Force-stopping bapp drops it until bapp next opens; Payment detection says so.
+**Background fetches.** With bapp closed, two kinds of Android WorkManager work start bapp's JS with no screen through expo-task-manager (`modules/background-jobs`), both with a network constraint, and run the same task:
+
+- The schedule: one repeating job (`bapp-background-repeat`), registered while a mailbox is connected (at app start and when bapp leaves the foreground) and cancelled when none is.
+- A one-off wake (`bapp-background-fetch`): asked by a Gmail notification, or when bapp leaves the foreground with a paced or gap wait still due. It runs as expedited work when Android's quota allows, else as normal work. It books nothing after it.
+
+Each wake runs what is due through the fetch limits below. Two wakes never run at once: the second waits for the first. A wake waits inside itself for a retry, a pace or a gap ending, at most 2 minutes per wait and 4 minutes from its start; longer waits go to the next scheduled run. The day's discovery search runs in the first fetch of a local day whatever its trigger, so with bapp closed it is the first wake of the day; its sender checks count toward the fuse. A background fetch only queues signals (kept on the device in the `emailQueue` setting); the next scan writes entries, as for SMS. In the background bapp shows no UI: a lost mailbox posts "Gmail disconnected" only when the notification permission was already granted. Force-stopping bapp drops both kinds of work until bapp next opens; Payment detection says so. Each wake writes lines to the background log (section 8, Background checks).
 
 **Fetch limits.** Gmail's limits are per minute (6,000 units per user, 1.2M per project). A search costs 5 units, reading one email 60. A normal day is about 3,400 units per mailbox.
 
@@ -647,6 +652,7 @@ Expo Router file routes.
 | `/(tabs)/settings` | Settings |
 | `/settings/payment-detection` | Payment detection |
 | `/settings/tracked-accounts` | Pick the accounts to track |
+| `/settings/background-checks` | Background checks |
 | `/scan` | Scan (modal) |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |
@@ -668,7 +674,7 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Wallets | Manage wallets | Reorder, add, edit, archive, restore |
 | Payments | UPI apps | Select, reorder. The first picked app is the default and shows a "Default" chip; every other picked app shows "Set default", which moves it to the top. Unchecking the default makes the next picked app the default. |
 | Payments | Payment detection | One status line: "Needs attention" in warning ink when the screen's attention card has items, SMS is blocked or a mailbox is disconnected; else "All on", or "3 of 4 on" (Bank SMS, a working mailbox, Instant email alerts, Wallet card). Opens the Payment detection screen. Android custom build only. |
-| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes. |
+| Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes, and the background log. |
 | Footer | "Your transactions stay on this phone." | A check icon and the line in the success ink colour, label size, centred below the last section. |
 
 ### Payment detection screen
@@ -684,6 +690,7 @@ Same pattern as onboarding screen 3 (F1): each source is a row with an icon, a t
   - Bank email: "Connect" while no mailbox is listed. Then one row per mailbox with "Checked 4 min ago" and Remove, or, in warning ink, "Disconnected. Reconnect to keep reading." with Reconnect and Remove. Remove asks in place: "Remove <address>? bapp stops reading it. Its entries stay." with Cancel and Remove. "Add Gmail account" shows while fewer than two are listed. When fetching is paused, the mailbox line reads "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down". "Why?" says email is checked every 30 min by day and every 2 hours at night, when Android allows, and that a force-stop stops checks until bapp is opened.
   - Instant email alerts, while a mailbox is listed: "Turn on" (opens Notification access) or "On". No toggle. "Why?" links "Gmail not notifying?", the sheet with the Gmail app steps (F1).
   - Wallet card: "Turn on" (opens "Display over other apps") or "On". "Why?" has the Autostart note for Xiaomi, Oppo and Vivo.
+  - Background checks: "What bapp did while closed". Opens the Background checks screen.
   - A source greyed out by Android shows the restricted settings panel under its row (F1).
   - Off Android each source says "Android app only".
 - Bank accounts: Tracked accounts, "2 of 3 accounts", opens Pick the accounts to track. Any unanswered "Track its debits?" question shows there.
@@ -691,6 +698,23 @@ Same pattern as onboarding screen 3 (F1): each source is a row with an icon, a t
 - "Everything stays on this phone." at the bottom.
 
 Times read "just now" under a minute, then "12 min ago", "2 h ago", "1 day ago", "3 days ago".
+
+### Background checks screen
+
+Shows what bapp did while closed, read from the background log, so you can see on the phone whether background fetching runs.
+
+- "Fetched today": the number of fetch lines since local midnight. When the log is full (200 lines) and its oldest line is from today, it reads "12 or more".
+- The log, newest first. Each line has its local time ("09:05:07" today, "13 Dec, 23:10:02" before) and one sentence:
+  - "Bank email notification seen" (the Gmail notification matched a bank)
+  - "Asked Android for a check now"
+  - "Check started by the schedule" or "Check started by a one-off wake"
+  - "Background task started", or "Background task not found, nothing fetched"
+  - "Gmail notification: fetched 1 mailbox, read 1 email, asked 1 card", or "Schedule: skipped, fetched under 2 minutes ago", "... waiting 45 s", "... fetch failed", "Nothing due"
+  - "Check ended after 12 s"
+  - "Wallet card opened" or "Wallet card stayed shut"
+- Clear empties the log after one tap.
+- A line holds a time, an event and counts only: never email text, a sender, an address or a mailbox. It stays on the phone: not in Export, not synced. Clear empties it.
+- States: loading, "No background checks yet" when empty, an error with Retry. Off Android the log stays empty.
 
 ## 9. Theming, motion and haptics
 
@@ -901,6 +925,8 @@ src/
 - Bank email found by the night schedule, signal time 90 minutes ago: still fresh for a bank email, so it joins the card queue. 25 hours ago: stale, no card; its brand places it, else To review.
 - Same bank alert in both connected mailboxes: one signal.
 - Gmail notification arrives 1 minute after a scheduled fetch: the fetch runs when the 2-minute gap ends.
+- A scheduled run whose JS never starts (task not found): nothing fetched; the next run 30 minutes or 2 hours later tries again. The log shows "Background task not found".
+- Pending payment and bapp closed 1 minute after return: the +2, +5 and +10 follow-ups do not run. The schedule or a Gmail notification finds the email.
 - bapp opened and closed five times in 3 minutes: at most one fetch, and none if the last fetch was under 10 minutes ago.
 - Debit from an account you ignored: dropped, no card, not in To review.
 - Debit with no account number and two tracked accounts at that bank: To review.

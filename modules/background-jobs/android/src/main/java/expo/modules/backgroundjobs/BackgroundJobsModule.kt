@@ -7,10 +7,10 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Background jobs for bank email (ticket 15): one WorkManager wake at a time, which runs bapp's JS
- * task through expo-task-manager. expo-background-task was not used: it has one fixed repeat
- * interval for the whole app and no one-off wake at a time, which the +2, +5 and +10 minute
- * follow-ups and the day and night schedule need.
+ * Background jobs for bank email (ticket 15, ADR 0002): a WorkManager periodic job and one-off
+ * expedited wakes, which run bapp's JS task through expo-task-manager, and the background log.
+ * expo-background-task was not used: it has one fixed repeat interval for the whole app and no
+ * one-off wake, which the day and night schedule and the Gmail notification wake need.
  */
 class BackgroundJobsModule : Module() {
   private val taskManager by lazy { appContext.legacyModule<TaskManagerInterface>() }
@@ -23,14 +23,34 @@ class BackgroundJobsModule : Module() {
       manager.registerTask(taskName, BackgroundJobsConsumer::class.java, emptyMap<String, Any>())
     }
 
-    AsyncFunction("wakeInAsync") { delayMs: Double ->
+    AsyncFunction("repeatEveryAsync") { intervalMs: Double ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      BackgroundJobsScheduler.wakeIn(context.applicationContext, delayMs.toLong())
+      BackgroundJobsScheduler.repeatEvery(context.applicationContext, intervalMs.toLong())
+    }
+
+    AsyncFunction("wakeNowAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      BackgroundJobsScheduler.wakeNow(context.applicationContext, wait = true)
     }
 
     AsyncFunction("cancelAsync") {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       BackgroundJobsScheduler.cancel(context.applicationContext)
+    }
+
+    AsyncFunction("appendLogAsync") { json: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      BackgroundLog.appendJson(context.applicationContext, json)
+    }
+
+    AsyncFunction("readLogAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      BackgroundLog.read(context.applicationContext)
+    }
+
+    AsyncFunction("clearLogAsync") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      BackgroundLog.clear(context.applicationContext)
     }
   }
 }

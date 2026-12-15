@@ -1,11 +1,9 @@
-// Ticket 15: the JS side of the WorkManager wake. The Kotlin module itself is checked on the phone.
+// Ticket 15: the JS side of the WorkManager wakes. The Kotlin module itself is checked on the phone.
 import * as TaskManager from 'expo-task-manager';
 
 import { BACKGROUND_TASK, NativeBackgroundJobsRepository } from './native';
 
 jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
-
-const NOW = Date.parse('2026-12-14T05:00:00.000Z');
 
 function fakeModule(failRegister = 0) {
   const calls: string[] = [];
@@ -20,8 +18,11 @@ function fakeModule(failRegister = 0) {
           throw new Error('no task manager');
         }
       },
-      async wakeInAsync(ms: number) {
-        calls.push(`wake ${ms}`);
+      async repeatEveryAsync(ms: number) {
+        calls.push(`repeat ${ms}`);
+      },
+      async wakeNowAsync() {
+        calls.push('wake now');
       },
       async cancelAsync() {
         calls.push('cancel');
@@ -30,32 +31,36 @@ function fakeModule(failRegister = 0) {
   };
 }
 
-describe('NativeBackgroundJobsRepository.wakeAt', () => {
-  it.each<{ case: string; at: string[]; expected: string[] }>([
-    { case: '30 minutes ahead: a delay of 30 minutes', at: ['2026-12-14T05:30:00.000Z'], expected: [`register ${BACKGROUND_TASK}`, 'wake 1800000'] },
-    { case: 'exactly now: no delay', at: ['2026-12-14T05:00:00.000Z'], expected: [`register ${BACKGROUND_TASK}`, 'wake 0'] },
-    { case: 'in the past (an overdue follow-up): no delay, never negative', at: ['2026-12-14T04:59:00.000Z'], expected: [`register ${BACKGROUND_TASK}`, 'wake 0'] },
-    { case: 'twice: the task registers once per process', at: ['2026-12-14T05:02:00.000Z', '2026-12-14T05:05:00.000Z'], expected: [`register ${BACKGROUND_TASK}`, 'wake 120000', 'wake 300000'] },
-  ])('$case', async ({ at, expected }) => {
+type Step = 'repeat day' | 'repeat night' | 'wake now' | 'cancel';
+const run = (repo: NativeBackgroundJobsRepository, step: Step) =>
+  step === 'repeat day' ? repo.repeatEvery(1_800_000) : step === 'repeat night' ? repo.repeatEvery(7_200_000) : step === 'wake now' ? repo.wakeNow() : repo.cancel();
+
+describe('NativeBackgroundJobsRepository', () => {
+  it.each<{ case: string; steps: Step[]; expected: string[] }>([
+    { case: 'repeat by day: registers the task, then 30 minutes', steps: ['repeat day'], expected: [`register ${BACKGROUND_TASK}`, 'repeat 1800000'] },
+    { case: 'wake now: registers the task, then wakes', steps: ['wake now'], expected: [`register ${BACKGROUND_TASK}`, 'wake now'] },
+    { case: 'day then night: the task registers once per process', steps: ['repeat day', 'repeat night', 'wake now'], expected: [`register ${BACKGROUND_TASK}`, 'repeat 1800000', 'repeat 7200000', 'wake now'] },
+    { case: 'cancel needs no task', steps: ['cancel'], expected: ['cancel'] },
+  ])('$case', async ({ steps, expected }) => {
     const fake = fakeModule();
-    const repo = new NativeBackgroundJobsRepository(fake.module, () => NOW);
-    for (const time of at) await repo.wakeAt(time);
+    const repo = new NativeBackgroundJobsRepository(fake.module);
+    for (const step of steps) await run(repo, step);
     expect(fake.calls).toEqual(expected);
   });
 
-  it('a failed registration throws, and the next wake registers again', async () => {
+  it('a failed registration throws, holds nothing, and the next call registers again', async () => {
     const fake = fakeModule(1);
-    const repo = new NativeBackgroundJobsRepository(fake.module, () => NOW);
-    await expect(repo.wakeAt('2026-12-14T05:30:00.000Z')).rejects.toThrow('no task manager');
-    await repo.wakeAt('2026-12-14T05:30:00.000Z');
-    expect(fake.calls).toEqual([`register ${BACKGROUND_TASK}`, `register ${BACKGROUND_TASK}`, 'wake 1800000']);
+    const repo = new NativeBackgroundJobsRepository(fake.module);
+    await expect(repo.repeatEvery(1_800_000)).rejects.toThrow('no task manager');
+    await repo.repeatEvery(1_800_000);
+    expect(fake.calls).toEqual([`register ${BACKGROUND_TASK}`, `register ${BACKGROUND_TASK}`, 'repeat 1800000']);
   });
 });
 
 describe('NativeBackgroundJobsRepository.onWake', () => {
   it('defines the task, which runs the handler', async () => {
     const handler = jest.fn(async () => undefined);
-    new NativeBackgroundJobsRepository(fakeModule().module, () => NOW).onWake(handler);
+    new NativeBackgroundJobsRepository(fakeModule().module).onWake(handler);
     const [name, executor] = (TaskManager.defineTask as jest.Mock).mock.calls[0] as [string, () => Promise<void>];
     await executor();
     expect({ name, runs: handler.mock.calls.length }).toEqual({ name: BACKGROUND_TASK, runs: 1 });

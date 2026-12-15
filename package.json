@@ -63,7 +63,8 @@
     "test:watch": "TZ=Asia/Kolkata jest --watch",
     "db:generate": "drizzle-kit generate",
     "e2e": "playwright test",
-    "verify": "npm run lint && npm run typecheck && npm test"
+    "verify": "npm run lint && npm run typecheck && npm test",
+    "eas-build-on-success": "bash scripts/eas-kotlin-tests.sh"
   },
   "private": true,
   "jest": {

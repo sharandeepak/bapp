@@ -144,6 +144,19 @@ export function PaymentDetection() {
 
             <FasterEmailSection />
 
+            <Section title="Background checks">
+              <Row
+                icon={BellIcon}
+                label="Background checks"
+                status={{ text: 'What bapp did while closed', color: muted }}
+                onPress={() => router.push('/settings/background-checks')}
+                // A pressable row reads only its label by default; include the second line.
+                accessibilityLabel="Background checks. What bapp did while closed"
+                divider={false}
+                testID="background-checks-row"
+              />
+            </Section>
+
             <UnreadableEmailsSection />
 
             <Section title="UPI apps">

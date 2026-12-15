@@ -16,7 +16,11 @@ android {
 }
 
 dependencies {
-  // One-time work with an initial delay: the background wake (ticket 15). The version
-  // expo-background-task 58 uses, so the app has one WorkManager. Spike 06 ran 2.12.0.
+  // The repeating job (PeriodicWorkRequest, ExistingPeriodicWorkPolicy.UPDATE from 2.8) and the
+  // expedited one-off wake (ticket 15, ADR 0002). The version expo-background-task 58 uses, so the
+  // app has one WorkManager. Spike 06 ran 2.12.0.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
+  testImplementation 'junit:junit:4.13.2'
+  // android.jar's org.json throws on the JVM; the real one builds the log lines.
+  testImplementation 'org.json:json:20240303'
 }

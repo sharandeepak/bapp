@@ -27,16 +27,25 @@ export const FETCH_LIMITS = {
   /** Back-off after a rate-limit error: this, doubled for each error in a row, up to the cap. */
   backoffFirstMs: SEC,
   backoffCapMs: 15 * MIN,
-  /** A pending payment's follow-up fetches, after you return to bapp. */
+  /** A pending payment's follow-up fetches, after you return to bapp. Only while bapp stays open. */
   followUpOffsetsMs: [0, 2 * MIN, 5 * MIN, 10 * MIN] as readonly number[],
   /** Each search starts this long before the last successful fetch, so a slow email is not missed. */
   searchOverlapMs: 10 * MIN,
   /** Schedule (ticket 15), device local time: day runs from this hour to `nightStartHour`. */
   dayStartHour: 7,
   nightStartHour: 23,
-  /** Schedule: every 30 minutes by day, every 2 hours at night. Best effort: Android may run later. */
+  /**
+   * Schedule: every 30 minutes by day, every 2 hours at night. The repeating background job runs at
+   * the same intervals. Best effort: Android may run later.
+   */
   dayIntervalMs: 30 * MIN,
   nightIntervalMs: 2 * HOUR,
+  /** A wake up to this long before the scheduled time still runs the schedule. */
+  scheduleSlackMs: 5 * MIN,
+  /** A wake waits inside itself for a wait due within this long (a Gmail retry, a gap end, a pace window). */
+  wakeWaitMaxMs: 2 * MIN,
+  /** A wake that waits inside itself ends by this long after it started. */
+  wakeSpanMs: 4 * MIN,
 } as const;
 
 /**
@@ -200,40 +209,62 @@ export function recordUnits(state: MailFetchState, mailboxId: string, units: num
   };
 }
 
-export const EMPTY_BACKGROUND_STATE: BackgroundFetchState = { followUps: [], waits: {}, nextScheduleAt: null };
+export const EMPTY_BACKGROUND_STATE: BackgroundFetchState = { waits: {}, nextScheduleAt: null };
+
+/** Whether `now` is in the day (07:00 to 23:00, device local time). */
+function isDay(now: string): boolean {
+  const nowMs = Date.parse(now);
+  const midnight = Date.parse(dayStart(dayKeyOf(now)));
+  return nowMs >= midnight + FETCH_LIMITS.dayStartHour * HOUR && nowMs < midnight + FETCH_LIMITS.nightStartHour * HOUR;
+}
 
 /**
  * Spec, fetch triggers: when the schedule fetches next after one at `now`. By day (07:00 to 23:00
  * local), 30 minutes later; at night, 2 hours later but never past 07:00, so the day starts on time.
  */
 export function nextScheduleAt(now: string): string {
+  if (isDay(now)) return shift(now, FETCH_LIMITS.dayIntervalMs);
   const nowMs = Date.parse(now);
-  const midnight = Date.parse(dayStart(dayKeyOf(now)));
-  const dayFrom = midnight + FETCH_LIMITS.dayStartHour * HOUR;
-  const nightFrom = midnight + FETCH_LIMITS.nightStartHour * HOUR;
-  if (nowMs >= dayFrom && nowMs < nightFrom) return shift(now, FETCH_LIMITS.dayIntervalMs);
+  const dayFrom = Date.parse(dayStart(dayKeyOf(now))) + FETCH_LIMITS.dayStartHour * HOUR;
   const dayStarts = nowMs < dayFrom ? dayFrom : Date.parse(nextLocalMidnight(now)) + FETCH_LIMITS.dayStartHour * HOUR;
   return new Date(Math.min(nowMs + FETCH_LIMITS.nightIntervalMs, dayStarts)).toISOString();
 }
 
 /**
- * Whether the schedule fetches at a wake at `now`: never scheduled, or its time came. A time
- * further ahead than the longest interval was set before the clock moved back (SPEC.md section 12),
- * and is due now rather than hours late.
+ * The repeating background job's interval at `now`: 30 minutes by day, 2 hours at night. The last
+ * night interval ends at 07:00, as the schedule does (`nextScheduleAt`), so the day starts on time
+ * rather than up to 2 hours late; it is never shorter than the day interval. The job keeps the
+ * interval it was given until a wake or bapp itself finds a different one.
+ */
+export function repeatInterval(now: string): number {
+  if (isDay(now)) return FETCH_LIMITS.dayIntervalMs;
+  return Math.max(FETCH_LIMITS.dayIntervalMs, Date.parse(nextScheduleAt(now)) - Date.parse(now));
+}
+
+/**
+ * Whether the schedule fetches at a wake at `now`: never scheduled, or its time came, or comes
+ * within the slack. A time further ahead than the longest interval was set before the clock moved
+ * back (SPEC.md section 12), and is due now rather than hours late.
  */
 export function scheduleDue(nextAt: string | null, now: string): boolean {
   if (nextAt === null) return true;
   const ahead = Date.parse(nextAt) - Date.parse(now);
-  return ahead <= 0 || ahead > FETCH_LIMITS.nightIntervalMs;
+  return ahead <= FETCH_LIMITS.scheduleSlackMs || ahead > FETCH_LIMITS.nightIntervalMs;
+}
+
+/** The earliest paced wait, retry or gap wait the background still runs, or null. */
+export function earliestWait(state: BackgroundFetchState): string | null {
+  return Object.values(state.waits).reduce<string | null>((a, b) => (a === null || b < a ? b : a), null);
 }
 
 /**
- * The one background wake: the earliest follow-up, paced wait or scheduled fetch. A schedule never
- * set, or set before the clock moved back, counts from `now`. A time in the past wakes at once.
+ * How long a wake that started at `startedAt` waits inside itself for work due at `againAt`, or null
+ * when it ends now and leaves that work to the next repeating run. One wait is at most 2 minutes,
+ * and the wake ends by 4 minutes after its start.
  */
-export function nextWake(state: BackgroundFetchState, now: string): string {
-  const scheduled = state.nextScheduleAt;
-  const stale = scheduled === null || Date.parse(scheduled) - Date.parse(now) > FETCH_LIMITS.nightIntervalMs;
-  const schedule = stale ? nextScheduleAt(now) : scheduled;
-  return [...state.followUps, ...Object.values(state.waits)].reduce((a, b) => (b < a ? b : a), schedule);
+export function wakeAgainIn(againAt: string, startedAt: string, now: string): number | null {
+  const wait = Date.parse(againAt) - Date.parse(now);
+  if (wait > FETCH_LIMITS.wakeWaitMaxMs) return null;
+  if (Date.parse(againAt) - Date.parse(startedAt) > FETCH_LIMITS.wakeSpanMs) return null;
+  return Math.max(0, wait);
 }

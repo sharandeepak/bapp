@@ -3,6 +3,7 @@
 // without editing this file.
 import { LocalAuthRepository } from '@/repositories/auth/local';
 import { createBackgroundJobsRepository } from '@/repositories/background-jobs/create';
+import { createBackgroundLogRepository } from '@/repositories/background-log/create';
 import { createPaymentSignalsRepository } from '@/repositories/payment-signals/create';
 import { createCameraRepository } from '@/repositories/camera/create';
 import type { AppDb } from '@/repositories/db/client';
@@ -47,5 +48,6 @@ export function createRepositories(db: AppDb): Repositories {
     trackedAccounts: createTrackedAccountsRepository(db),
     phoneNotifications: createPhoneNotificationsRepository(),
     backgroundJobs: createBackgroundJobsRepository(),
+    backgroundLog: createBackgroundLogRepository(),
   };
 }

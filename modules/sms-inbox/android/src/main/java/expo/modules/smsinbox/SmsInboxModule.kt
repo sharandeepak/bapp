@@ -82,20 +82,26 @@ class SmsInboxModule : Module() {
     // Takes a `NativeCardRequest` (src/repositories/wallet-card/native.ts) as JSON. Every card rule
     // still applies (PaymentCard.handle). True when it joined the card queue; false when a rule kept
     // it out, including while bapp itself is in front. A malformed request throws. Kept for callers
-    // from before design pass 1; the app now sends `showCardsAsync`.
+    // from before design pass 1; the app now sends `showCardsAsync`. Writes card-asked to the
+    // background log, with whether it joined.
     AsyncFunction("showCardAsync") { json: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val request = CardRequestJson.parse(json) ?: throw CardRequestException()
-      PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
+      val shown = PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
+      BackgroundLogWriter.event(context, "card-asked", "shown" to shown)
+      shown
     }
 
     // Design pass 1: every debit one fetch found, as a JSON array of `NativeCardRequest`, oldest
     // first. Each that passes the card rules joins the card queue in that order, then the card shows
-    // once. Returns how many joined. A malformed request throws before any joins.
+    // once. Returns how many joined. A malformed request throws before any joins. Writes card-asked
+    // to the background log, with whether any joined.
     AsyncFunction("showCardsAsync") { json: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val requests = CardRequestJson.parseAll(json) ?: throw CardRequestException()
-      PaymentCard.handleAll(context, requests.map { CardAsk(it.debit, it.signal, it.sourceLabel, it.account) })
+      val joined = PaymentCard.handleAll(context, requests.map { CardAsk(it.debit, it.signal, it.sourceLabel, it.account) })
+      BackgroundLogWriter.event(context, "card-asked", "shown" to (joined > 0))
+      joined
     }
 
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.

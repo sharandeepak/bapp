@@ -263,33 +263,33 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
     {
       case: 'first sync searches HDFC from the start of the budget month and reads the alert',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 1 } },
     },
     {
       case: 'the next fetch searches from the last fetch minus 10 minutes and skips messages read before',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }, { ms: 40 * MIN }],
-      expected: { searches: [MONTH_START, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START, at(-7 * MIN)], reads: ['m1'], fetch: { read: 0, queued: 0, unreadable: {}, units: SEARCH_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 0 } },
     },
     {
       case: 'an unreadable alert is counted for its bank',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Your UPI payment has been debited.' })] }],
-      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: { hdfc: 1 }, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 0 } },
     },
     {
       case: 'a credit is read but not queued and not unreadable',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { sentence: 'Rs.500.00 is successfully credited to your account **4321 on 14-12-26.' })] }],
-      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 0, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 0 } },
     },
     {
       case: 'a new mailbox after the pick still reads the budget month, for the accounts it holds',
       settings: { trackedAccountsPicked: true },
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null } },
+      expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 0 } },
     },
     {
       case: 'lost consent: no search, the mailbox is reported',
       steps: [{ ms: 3 * MIN, loseConsent: true, emails: [hdfcEmail('m1', MIN)] }],
-      expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'], skipped: {}, waitUntil: null } },
+      expected: { searches: [], reads: [], fetch: { read: 0, queued: 0, unreadable: {}, units: 0, needsReconnect: ['mb1'], skipped: {}, waitUntil: null, mailboxes: 0, cards: 0 } },
     },
   ])('$case', async ({ settings, steps, expected }) => {
     const { mail, results } = await run({ settings, steps });

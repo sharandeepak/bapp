@@ -2,6 +2,7 @@
 // only edit their own service and repository files. Add a field here only through the coordinator.
 import type { AuthRepository } from '@/repositories/auth';
 import type { BackgroundJobsRepository } from '@/repositories/background-jobs';
+import type { BackgroundLogRepository } from '@/repositories/background-log';
 import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
@@ -22,6 +23,7 @@ import type { WalletCardRepository } from '@/repositories/wallet-card';
 import type { WalletsRepository } from '@/repositories/wallets';
 
 import { AuthService } from './auth-service';
+import { BackgroundLogService } from './background-log';
 import type { Clock } from './clock';
 import { CycleService } from './cycle-service';
 import { DataService } from './data-service';
@@ -65,6 +67,8 @@ export type Repositories = {
   phoneNotifications: PhoneNotificationsRepository;
   /** Wakes bapp with no screen for background fetches (ticket 15). */
   backgroundJobs: BackgroundJobsRepository;
+  /** The last 200 background events, on the device (ticket 15 follow-up). */
+  backgroundLog: BackgroundLogRepository;
 };
 
 export type ServiceDeps = {
@@ -101,6 +105,8 @@ export type Services = {
   trackedAccounts: TrackedAccountsService;
   /** Ticket 17: "Faster email detection", the listener's Gmail watch, on or off. */
   fasterEmail: FasterEmailService;
+  /** Settings > Payment detection > Background checks: the background log. */
+  backgroundLog: BackgroundLogService;
   data: DataService;
 };
 
@@ -129,6 +135,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     simulator: new SignalSimulatorService(repos, deps, sms),
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),
+    backgroundLog: new BackgroundLogService(repos, base.clock),
     data: new DataService(repos, deps),
   };
 }

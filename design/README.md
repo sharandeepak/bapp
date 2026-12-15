@@ -1,6 +1,8 @@
 # Design source
 
-These files come from the Claude Design project "Wallets" (project id `f55e6d13-72b9-4049-9392-cc215be4a38a`), copied byte for byte on 2026-11-26. Do not edit them. Build the app from them; when the design changes, copy the files again.
+These files come from the Claude Design project "Wallets" (project id `f55e6d13-72b9-4049-9392-cc215be4a38a`), copied byte for byte on 2026-11-26. On 2026-12-14 the outside payment card was added here by hand to `WalletsApp.dc.html` and `Wallets Screens.dc.html` (section "Outside payment card" below). From that date the files in this folder are the source; edit them here and keep `support.js` as it is.
+
+To view the files, serve this folder (`python3 -m http.server 8765 --directory design`) and open `http://127.0.0.1:8765/WalletsApp.dc.html`. Opened from `file://`, some browsers do not run `support.js`.
 
 To view a file, open it in a browser from this folder. Each `.dc.html` loads `support.js` beside it.
 
@@ -162,9 +164,16 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `review` | Review tab | Intro line, cards per unmatched debit (amount, payee, time, "Assign to wallet" and "Ignore" pills), badge on nav |
 | `review-assign` | Assign to wallet | Bottom sheet with wallet tiles to pick, toast on pick |
 | `review-empty` | Review, empty | Empty state "Nothing to review" |
+| `card-pick` | Outside payment card, suggested wallet preselected | Header (initials, payee, source, 44 close circle), amount with "Paid outside bapp" chip, one-line status ("Food: ₹640 left. ₹400 after this."), 2x2 wallet tiles, "All wallets (5)", "Not a spend" and "Add to Food" |
+| `card-new` | Outside payment card, new merchant | Nothing picked, status reads "Add to which wallet?", button reads "Pick a wallet" at 35% |
+| `card-all` | Outside payment card, All wallets | List of every wallet in the space the tiles used, back circle |
+| `card-added` | Outside payment card, added | Accent panel ("Left in Food", count, bar, days left) in the tiles' space; "₹240 added to Food" with Undo and the 2.5 s hold line in the buttons' space |
+| `card-over` | Outside payment card, overspent | "Over budget in Entertainment", Overspent chip, empty bar |
+| `card-landscape` | Outside payment card, 844 x 390 | Card 440 wide and centred; amount in the header row; tiles scroll |
+| `card-fold` | Outside payment card, 720 x 840 | Card 440 wide and centred |
 | `settings` | Settings tab | Grouped cards: Appearance (Theme segmented, Wallet cards segmented Soft / Vivid / Plain, Haptics toggle), Wallets (Manage wallets, Archived), Payments (UPI apps, Read bank SMS toggle with Allowed status, Auto-confirm after 30 min), Cycle (Credit day), Data (Export, Reset app), About (Version, "Wallets never holds your money.") |
 
-The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump list, haptic log) is a design tool, not app UI. "Simulate bank SMS now" is the web dev panel from SPEC.md section 5.
+The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump list, haptic log, and on card screens the Frame switch and "Replay card") is a design tool, not app UI. "Simulate bank SMS now" is the web dev panel from SPEC.md section 5.
 
 ## Components
 
@@ -235,3 +244,33 @@ The design wins on look and on the items it adds. SPEC.md fills the gaps, built 
 | Entry detail, Add expense | Keep the SPEC.md routes, presented as sheets (`presentation: 'formSheet'`). | 2 |
 | Assign toast, "Couldn't save" | Build as designed. | 9, 6 |
 | Delete manual entry, Manage wallets, Archived list, loading, paste input, share QR, export, reset | Build per SPEC.md with design system components and tokens. | 7, 8, 9 |
+
+## Outside payment card
+
+The card from SPEC.md section 5 that shows over any app after a UPI payment made outside bapp (`OutsideCardActivity.kt`). It was not in the Claude Design files; the screen keys `card-*` above are its design.
+
+### Audit of the current card (2026-12-14)
+
+| # | Problem | Cause in `OutsideCardActivity.kt` |
+|---|---------|-----------------------------------|
+| 1 | After Add, the card's top edge drops by about 150 dp in one frame. Undo snaps it back up. | `startSettle` sets the tiles and buttons to `GONE` and the panel to `VISIBLE`. The card is anchored at the bottom and wraps its content, and only the panel's content fades. |
+| 2 | Every pick rebuilds all four tiles. | `refreshChoose` calls `tileRows.removeAllViews()`. The press-scale animation of the tapped tile is cut off, and the ring and check appear with no transition. |
+| 3 | The picked suggested tile can change height. | Its "Suggested" chip (11 sp text with padding) is swapped for a 20 dp check. At font scale 1.3 and above the chip is taller than the check. |
+| 4 | The first pick reflows the header. | The top-right balance is `INVISIBLE` with empty text before a pick, then gains a label of up to 140 dp, so the payee column narrows. |
+| 5 | No width limit. | The card is `MATCH_PARENT` with 12 dp margins. On an unfolded phone or tablet it spans the window and each tile is over 400 dp wide. |
+| 6 | No height limit. | There is no scroll container. In landscape (about 360 dp tall) or with the All wallets search keyboard up, the header is cut off at the top. |
+| 7 | No exit motion. | `finish()` under `Theme.Translucent` removes the card at once; the entry slides up over 360 ms. |
+| 8 | The 40 sp amount does not shrink. | At font scale 1.3 a long amount such as ₹12,34,567.50 does not fit a 360 dp phone. |
+
+### Rules for the revamp
+
+1. One height for the card's whole life. The pick, All wallets and added states share one cell. On Android: one `FrameLayout` holds the tiles, the list and the panel, with unused ones `INVISIBLE`, never `GONE`. The buttons and the Undo row share a second cell. The list is sized to the cell and never sets its height. A card that opens on "added" (merchant memory) is the same height, so Undo does not move it.
+2. Picking changes views in place, it never rebuilds them. The ring and check fade over 120 ms. The check slot is reserved on every tile; only the suggested tile also holds the "Suggested" chip, in the same slot.
+3. The picked wallet's balance is the one-line status above the tiles ("Food: ₹640 left. ₹400 after this.", danger ink when it goes below zero; "Other has no limit. ₹340 spent so far."). It ellipsizes, never wraps. The header's right side is a 44 dp close circle.
+4. Width: `min(window − 24 dp, 440 dp)`, centred at the bottom. Tiles stay 2 x 2.
+5. Height: at most the window minus the system bars, the cutout and the keyboard, minus 24 dp. When the card would be taller, only the middle (tiles, list or panel) scrolls; the header and buttons stay. Below 480 dp of window height the amount moves into the header row at 24 sp and the chip text joins the source line.
+6. The amount and the panel's count shrink to fit one line, down to 70%.
+7. Motion. Enter: card rises 360 ms, scrim fades 240 ms. Exit (Not a spend, close, tap outside, Back, end of hold): card drops and scrim fades over 240 ms. Phase change: outgoing fades over 120 ms, incoming fades in and rises 8 dp over 240 ms after 60 ms. Count 600 ms ease-out, bar 360 ms, one glint, hold line 2.5 s. Remove animations: Android sets every animator's duration to zero, so changes are instant and the count jumps. The prototype's Reduce motion shows a 160 ms crossfade instead.
+8. Font scale 1.5 on a window under 360 dp: tiles stack in one column and the middle scrolls (rule 5).
+
+SPEC.md section 5 still describes the old header balance and has no close button or size limits. Update it with the implementation.

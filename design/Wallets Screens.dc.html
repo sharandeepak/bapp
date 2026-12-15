@@ -33,13 +33,13 @@
         <div style="display:flex;gap:40px;align-items:flex-start">
           <div style="width:72px;flex:none;padding-top:2px;font:500 13px/18px Poppins;color:#5C5C63">{{ row.label }}</div>
           <sc-for list="{{ row.items }}" as="s" hint-placeholder-count="4">
-            <div style="width:390px;flex:none;display:flex;flex-direction:column;gap:12px">
+            <div style="width:{{ s.w }};flex:none;display:flex;flex-direction:column;gap:12px">
               <div style="display:flex;align-items:center;gap:8px">
                 <span style="font:500 11px/14px ui-monospace,Menlo,monospace;padding:3px 7px;border-radius:6px;background:rgba(0,0,0,.08)">{{ s.id }}</span>
                 <span style="font:500 15px/22px Poppins">{{ s.name }}</span>
               </div>
-              <div style="width:390px;height:844px;border-radius:44px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06), 0 20px 48px rgba(0,0,0,.10)">
-                <dc-import name="WalletsApp" screen="{{ s.key }}" theme="{{ row.theme }}" bare="true" hint-size="390px,844px"></dc-import>
+              <div style="width:{{ s.w }};height:{{ s.h }};border-radius:44px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06), 0 20px 48px rgba(0,0,0,.10)">
+                <dc-import name="WalletsApp" screen="{{ s.key }}" theme="{{ row.theme }}" bare="true" hint-size="{{ s.hint }}"></dc-import>
               </div>
               <div style="font:400 13px/19px Poppins;color:#5C5C63;text-wrap:pretty">{{ s.note }}</div>
             </div>
@@ -96,11 +96,20 @@ class Component extends DCLogic {
       ['review-empty','Review · empty','Shown once every debit is matched.'],
       ['settings','Settings','Theme segment crossfades the whole app (240 ms). Toggles: selection tick. Reset: heavy impact.'],
     ]],
+    ['card','07','Outside payment card','Over any app after a UPI payment made outside bapp. One height for its whole life.',[
+      ['card-pick','Pick · suggested','Card rises 360 ms (emphasis), scrim fades 240 ms. Picking a tile: ring and check fade in place over 120 ms, selection tick. Nothing rebuilds and the height never changes.'],
+      ['card-new','Pick · new merchant','Nothing preselected. Header balance slot stays reserved and empty, so the payee line does not reflow on the first pick. “Pick a wallet” at 35%.'],
+      ['card-all','All wallets','Grid crossfades to the list (out 120, in 240 ms with an 8 px rise). The list fills the grid’s height and scrolls; the card does not grow.'],
+      ['card-added','Added · by memory','Grid and buttons crossfade to the panel and the Undo row in the same space. Count 600 ms ease-out, bar 360 ms, one glint, then the hold line runs out over 2.5 s and the card drops (240 ms).'],
+      ['card-over','Added · overspent','“Over budget in Entertainment”, Overspent chip, empty bar. Warning haptic when the count ends.'],
+      ['card-landscape','Landscape phone','Card caps at 440 wide and centres. When the window is shorter than the card, only the stage scrolls; header and buttons stay put.',844,390],
+      ['card-fold','Unfolded','Same 440 cap on a 720 wide window. Tiles stay 2 × 2.',720,840],
+    ]],
   ];
   renderVals(){
     let n = 0;
     const flows = Component.FLOWS.map(([id,num,title,note,items])=>{
-      const base = items.map(([key,name,sn])=>({key,name,note:sn}));
+      const base = items.map(([key,name,sn,w,h])=>({key,name,note:sn,w:(w||390)+'px',h:(h||844)+'px',hint:`${w||390}px,${h||844}px`}));
       const ids = base.map(()=>(++n));
       return {id,num,title,note,rows:['light','dark'].map(theme=>({theme,label:theme==='light'?'Light':'Dark',
         items:base.map((b,i)=>({...b,id:String(ids[i]).padStart(2,'0')+(theme==='light'?'L':'D')}))}))};

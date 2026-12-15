@@ -39,6 +39,10 @@ a{color:var(--ink);text-decoration:none}a:hover{opacity:.7}
 @keyframes wBlink{0%,50%{opacity:1}51%,100%{opacity:0}}
 @keyframes wSpin{to{transform:rotate(360deg)}}
 @keyframes wPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes wCardIn{from{transform:translateY(calc(100% + 24px))}to{transform:none}}
+@keyframes wCardOut{from{transform:none}to{transform:translateY(calc(100% + 24px))}}
+@keyframes wGlint{0%{transform:translateX(-120%)}25%,100%{transform:translateX(120%)}}
+@keyframes wGlintOnce{from{transform:translateX(-120%)}to{transform:translateX(120%)}}
 </style>
 </helmet>
 <div data-wt="{{ theme }}" data-bare="{{ bareFlag }}" style="font-family:Poppins,system-ui,sans-serif;color:var(--text);background:var(--page);min-height:var(--rootmh);padding:var(--rootpad);display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:56px">
@@ -58,6 +62,17 @@ a{color:var(--ink);text-decoration:none}a:hover{opacity:.7}
     <span style="font:400 13px/18px Poppins;white-space:nowrap">Reduce motion</span>
     <span style="flex:none;width:44px;height:26px;border-radius:999px;background:{{ rail.reduceT.bg }};padding:3px;transition:background 240ms"><span style="display:block;width:20px;height:20px;border-radius:999px;background:{{ rail.reduceT.knob }};transform:translateX({{ rail.reduceT.x }});transition:transform 280ms cubic-bezier(.3,1.25,.5,1)"></span></span>
   </div>
+  <sc-if value="{{ rail.isCard }}">
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="font:500 11px/14px Poppins;letter-spacing:.2px;color:var(--muted);padding:0 12px">Frame</div>
+      <div style="position:relative;height:44px;border-radius:999px;background:var(--card);padding:4px;display:grid;grid-template-columns:1fr 1fr 1fr">
+        <span style="position:absolute;top:4px;bottom:4px;left:{{ rail.frameSeg.left }};width:{{ rail.frameSeg.width }};border-radius:999px;background:var(--ink);transition:left 240ms cubic-bezier(.2,0,0,1)"></span>
+        <sc-for list="{{ rail.frameSeg.opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.pick }}" style="position:relative;border:0;background:none;font:500 12px/16px Poppins;color:{{ o.color }};cursor:pointer;transition:color 240ms">{{ o.label }}</button></sc-for>
+      </div>
+      <div style="font:400 12px/16px Poppins;color:var(--muted);padding:0 12px">{{ rail.frameNote }}</div>
+      <button onClick="{{ act.cardReplay }}" style="height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 13px/18px Poppins;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-reset"></use></svg>Replay card</button>
+    </div>
+  </sc-if>
   <sc-if value="{{ rail.canSms }}">
     <button onClick="{{ act.confirmSms }}" style="height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--onink);font:500 13px/18px Poppins;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-msg"></use></svg>Simulate bank SMS now</button>
   </sc-if>
@@ -70,7 +85,7 @@ a{color:var(--ink);text-decoration:none}a:hover{opacity:.7}
 </div>
 </sc-if>
 
-<div style="position:relative;width:390px;height:844px;flex:none;border-radius:44px;overflow:hidden;background:var(--canvas);box-shadow:var(--bezel);color:var(--text);isolation:isolate">
+<div style="position:relative;width:{{ frame.w }};height:{{ frame.h }};flex:none;border-radius:44px;overflow:hidden;background:var(--canvas);box-shadow:var(--bezel);color:var(--text);isolation:isolate">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="wi-back" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m15 18-6-6 6-6"></path></g></symbol>
 <symbol id="wi-chevr" viewBox="0 0 24 24"><g style="fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="m9 18 6-6-6-6"></path></g></symbol>
@@ -326,6 +341,129 @@ a{color:var(--ink);text-decoration:none}a:hover{opacity:.7}
 </div>
 </div>
 </sc-if>
+<sc-if value="{{ is.card }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;overflow:hidden;background:var(--canvas)">
+  <!-- Another app's screen under the card: the UPI app the payment was made in. Neutral, no brand. -->
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:{{ card.bdTop }};gap:10px;color:var(--text)">
+    <span style="width:72px;height:72px;border-radius:999px;background:color-mix(in srgb, var(--ok) 18%, transparent);color:var(--okink);display:grid;place-items:center"><svg width="34" height="34" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+    <div style="font:400 13px/18px Poppins;color:var(--muted)">Your UPI app · payment successful</div>
+    <div style="font:500 40px/44px Poppins;letter-spacing:-.8px">₹240</div>
+    <div style="font:400 15px/22px Poppins;color:var(--muted)">Paid to Annapoorna Mess</div>
+  </div>
+  <sc-if value="{{ card.closed }}">
+    <div style="position:absolute;left:0;right:0;bottom:40px;display:flex;justify-content:center">
+      <button onClick="{{ act.cardReplay }}" style="height:44px;border:0;border-radius:999px;background:var(--card);color:var(--text);padding:0 18px;font:500 15px/1 Poppins;cursor:pointer">Card closed · Replay</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{ card.open }}">
+    <!-- Scrim: 6 px blur under the scrim colour. Tapping it closes the card. -->
+    <div onClick="{{ act.cardClose }}" style="position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:{{ card.scrimAnim }}"></div>
+    <!-- Card slot: bottom centred, at most 440 wide, never taller than the space between the insets. -->
+    <div style="position:absolute;left:0;right:0;top:{{ card.top }};bottom:{{ card.bottom }};padding:0 12px;display:flex;align-items:flex-end;justify-content:center;pointer-events:none">
+      <div style="pointer-events:auto;width:100%;max-width:440px;max-height:100%;display:flex;flex-direction:column;background:var(--sheet);border-radius:28px;box-shadow:var(--shadow);outline:{{ card.edge }};padding:20px;animation:{{ card.anim }}">
+
+        <!-- Header: initials, payee, source, and a close button. The picked wallet's balance lives in the one-line status above the tiles, so picking never reflows the header. -->
+        <div style="display:flex;align-items:center;gap:12px;flex:none">
+          <span style="width:44px;height:44px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font:500 15px/1 Poppins">AM</span>
+          <div style="flex:1;min-width:0">
+            <div style="font:500 15px/22px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Annapoorna Mess</div>
+            <div style="font:400 13px/18px Poppins;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ card.meta }}</div>
+          </div>
+          <sc-if value="{{ card.compact }}"><span style="font:500 24px/30px Poppins;letter-spacing:-.4px;white-space:nowrap;flex:none">₹240</span></sc-if>
+          <button onClick="{{ act.cardClose }}" aria-label="Close" style="width:44px;height:44px;flex:none;border:0;padding:0;border-radius:999px;background:var(--alt);color:var(--text);display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-x"></use></svg></button>
+        </div>
+
+        <!-- Amount: one line, shrinks to fit down to 70% before the chip wraps under it. On a window under 480 tall it joins the header row instead. -->
+        <sc-if value="{{ card.full }}"><div style="display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;row-gap:4px;margin-top:16px;flex:none">
+          <span style="font:500 40px/44px Poppins;letter-spacing:-.8px;white-space:nowrap">₹240</span>
+          <span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:var(--alt);color:var(--muted);white-space:nowrap">Paid outside bapp</span>
+        </div></sc-if>
+
+        <!-- Stage: every panel shares one grid cell, so the card keeps the pick's height in every phase.
+             All wallets is absolutely placed and never sets the height. Scrolls only when the window is too short. -->
+        <div style="position:relative;display:grid;flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;margin-top:16px">
+
+          <div style="grid-area:1/1;display:flex;flex-direction:column;gap:10px;opacity:{{ card.pick.o }};transform:{{ card.pick.t }};transition:{{ card.pick.tr }};pointer-events:{{ card.pick.pe }}">
+            <div style="font:400 13px/18px Poppins;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ card.askA }} <span style="font-weight:500;color:{{ card.askColor }}">{{ card.askB }}</span></div>
+            <div style="display:grid;grid-template-columns:{{ card.cols }};gap:8px">
+              <sc-for list="{{ card.tiles }}" as="t" hint-placeholder-count="4">
+                <button onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="min-width:0;text-align:left;border:0;cursor:pointer;background:var(--alt);color:var(--text);border-radius:20px;padding:12px 14px 14px;display:flex;flex-direction:column;box-shadow:inset 0 0 0 2px {{ t.ring }};transition:box-shadow {{ card.micro }}, transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.985)">
+                  <span style="display:flex;align-items:center;gap:6px;min-height:22px;width:100%">
+                    <span style="font-size:16px;line-height:1">{{ t.emoji }}</span>
+                    <span style="flex:1;min-width:0;font:400 13px/18px Poppins;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.name }}</span>
+                    <span style="display:grid;justify-items:end;align-items:center;flex:none;min-width:20px">
+                      <sc-if value="{{ t.sugg }}"><span style="grid-area:1/1;opacity:{{ t.chipO }};transition:opacity {{ card.micro }};font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 8px;border-radius:999px;background:var(--card);color:var(--text);white-space:nowrap">Suggested</span></sc-if>
+                      <span style="grid-area:1/1;width:20px;height:20px;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;opacity:{{ t.checkO }};transition:opacity {{ card.micro }}"><svg width="12" height="12" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+                    </span>
+                  </span>
+                  <span style="margin-top:2px;width:100%;font:500 17px/22px Poppins;color:{{ t.amtColor }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.amt }}</span>
+                  <span style="display:block;margin-top:8px;width:100%;height:6px;border-radius:999px;background:{{ t.track }};overflow:hidden"><span style="display:block;height:100%;width:{{ t.share }};background:{{ t.fill }};border-radius:999px"></span></span>
+                </button>
+              </sc-for>
+            </div>
+            <sc-if value="{{ card.showAll }}">
+              <button onClick="{{ act.cardAll }}" style="height:44px;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 14px 0 18px;display:flex;align-items:center;gap:8px;font:500 15px/22px Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.985)"><span style="flex:1;text-align:left">{{ card.allLabel }}</span><svg width="20" height="20" viewBox="0 0 24 24"><use href="#wi-chevr"></use></svg></button>
+            </sc-if>
+          </div>
+
+          <div style="grid-area:1/1;display:flex;opacity:{{ card.added.o }};transform:{{ card.added.t }};transition:{{ card.added.tr }};pointer-events:{{ card.added.pe }}">
+            <div style="flex:1;position:relative;overflow:hidden;border-radius:24px;background:{{ card.heroBg }};color:{{ card.heroFg }};padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+              <span style="position:absolute;inset:0;background:linear-gradient(100deg, transparent 35%, rgba(255,255,255,.45) 50%, transparent 65%);transform:translateX(-120%);animation:{{ card.heroGlint }};pointer-events:none"></span>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="flex:1;min-width:0;font:400 13px/18px Poppins;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ card.heroLabel }}</span>
+                <sc-if value="{{ card.over }}"><span style="font:500 11px/14px Poppins;letter-spacing:.2px;padding:3px 9px;border-radius:999px;background:var(--sheet);color:var(--badink)">Overspent</span></sc-if>
+              </div>
+              <div>
+                <div style="font:500 40px/44px Poppins;letter-spacing:-.8px;white-space:nowrap">{{ card.heroAmt }}</div>
+                <div style="font:400 13px/18px Poppins;opacity:.85">{{ card.heroSub }}</div>
+                <sc-if value="{{ card.hasBar }}"><div style="margin-top:16px;height:8px;border-radius:999px;background:{{ card.heroTrack }};overflow:hidden"><div style="height:100%;width:{{ card.heroShare }};background:{{ card.heroFg }};border-radius:999px;transition:{{ card.barTr }}"></div></div></sc-if>
+                <div style="margin-top:12px;font:400 13px/18px Poppins;opacity:.85">{{ card.days }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;opacity:{{ card.all.o }};transform:{{ card.all.t }};transition:{{ card.all.tr }};pointer-events:{{ card.all.pe }}">
+            <div style="display:flex;align-items:center;gap:12px;flex:none">
+              <button onClick="{{ act.cardBack }}" aria-label="Back to the pick" style="width:44px;height:44px;flex:none;border:0;padding:0;border-radius:999px;background:var(--alt);color:var(--text);display:grid;place-items:center;cursor:pointer"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#wi-back"></use></svg></button>
+              <span style="font:500 15px/22px Poppins">All wallets</span>
+            </div>
+            <div style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:none">
+              <sc-for list="{{ card.rows }}" as="r" hint-placeholder-count="5">
+                <button onClick="{{ r.pick }}" style="width:100%;min-height:56px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:8px 0;display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left">
+                  <span style="width:40px;height:40px;flex:none;border-radius:999px;background:var(--alt);display:grid;place-items:center;font-size:18px;line-height:1">{{ r.emoji }}</span>
+                  <span style="flex:1;min-width:0;font:400 15px/22px Poppins;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span>
+                  <span style="font:500 15px/22px Poppins;color:{{ r.amtColor }};white-space:nowrap">{{ r.amt }}</span>
+                  <span style="width:20px;height:20px;flex:none;border-radius:999px;background:var(--ink);color:var(--onink);display:grid;place-items:center;opacity:{{ r.checkO }};transition:opacity {{ card.micro }}"><svg width="12" height="12" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+                </button>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer: the buttons and the "added" row share one cell, so the bottom edge never moves either. -->
+        <div style="display:grid;margin-top:16px;flex:none">
+          <div style="grid-area:1/1;display:flex;gap:8px;align-items:flex-start;opacity:{{ card.actions.o }};transform:{{ card.actions.t }};transition:{{ card.actions.tr }};pointer-events:{{ card.actions.pe }}">
+            <button onClick="{{ act.cardSkip }}" style="height:56px;flex:none;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 20px;font:500 15px/22px Poppins;cursor:pointer;transition:transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.985)">Not a spend</button>
+            <button onClick="{{ act.cardAdd }}" style="flex:1;min-width:0;height:56px;position:relative;overflow:hidden;border:0;border-radius:999px;background:var(--ink);color:var(--onink);padding:0 16px;font:500 16px/22px Poppins;cursor:{{ card.ctaCursor }};opacity:{{ card.ctaO }};transition:opacity {{ card.micro }}, transform 120ms cubic-bezier(.2,0,0,1)" style-active="transform:scale(.985)">
+              <span style="position:absolute;inset:0;background:linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--onink) 28%, transparent) 50%, transparent 65%);transform:translateX(-120%);animation:{{ card.ctaGlint }};pointer-events:none"></span>
+              <span style="position:relative;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ card.cta }}</span>
+            </button>
+          </div>
+          <div style="grid-area:1/1;display:flex;flex-direction:column;gap:12px;opacity:{{ card.done.o }};transform:{{ card.done.t }};transition:{{ card.done.tr }};pointer-events:{{ card.done.pe }}">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="width:32px;height:32px;flex:none;border-radius:999px;background:var(--ok);color:#FFFFFF;display:grid;place-items:center"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#wi-check"></use></svg></span>
+              <span style="flex:1;min-width:0;font:400 15px/22px Poppins">{{ card.addedText }}</span>
+              <button onClick="{{ act.cardUndo }}" style="height:44px;flex:none;border:0;border-radius:999px;background:var(--alt);color:var(--text);padding:0 18px;font:500 15px/22px Poppins;cursor:pointer;display:flex;align-items:center;gap:6px"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#wi-undo"></use></svg>Undo</button>
+            </div>
+            <div style="height:2px;border-radius:999px;background:var(--line);overflow:hidden;opacity:{{ card.holdO }}"><div style="height:100%;background:var(--ink);transform-origin:left;transform:{{ card.holdT }};transition:{{ card.holdTr }}"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</sc-if>
+
 <sc-if value="{{ is.detail }}" hint-placeholder-val="{{ false }}">
 <div style="position:absolute;inset:0;background:var(--canvas);animation:{{ screenAnim }}">
 <div data-wscroll="" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:58px 20px 40px;display:flex;flex-direction:column;gap:24px">
@@ -1055,6 +1193,7 @@ class Component extends DCLogic {
     ['Payment flow',[['home','Home'],['scan','Scan · searching'],['scan-detected','Scan · detected'],['scan-invalid','Scan · not a UPI QR'],['scan-denied','Scan · camera off'],['pay','Pay'],['pay-locked','Pay · amount set by shop'],['pay-notenough','Not enough balance'],['pay-apps','Switch UPI app'],['pay-opening','Opening GPay'],['home-pending','Home · waiting for SMS'],['confirmed','Confirmed by SMS']]],
     ['Wallet',[['detail','Wallet detail'],['detail-filter','Date filter'],['detail-range','Custom range'],['detail-empty','Empty range'],['entry-pending','Entry · pending'],['entry-confirmed','Entry · confirmed'],['add','Add expense'],['edit','Edit wallet']]],
     ['Tabs',[['activity','Activity'],['activity-wallet','Activity · Food, money out'],['activity-filter','Activity · date filter'],['review','Review'],['review-assign','Assign to wallet'],['review-empty','Review · empty'],['settings','Settings']]],
+    ['Outside payment card',[['card-pick','Pick · suggested'],['card-new','Pick · new merchant'],['card-all','All wallets'],['card-added','Added · by memory'],['card-over','Added · overspent'],['card-landscape','Landscape phone'],['card-fold','Unfolded']]],
     ['Onboarding',[['onb-1','Welcome'],['onb-2','Your wallets'],['onb-2-sheet','Edit wallet sheet'],['onb-3','UPI apps'],['onb-4','Permissions']]],
   ];
 
@@ -1077,6 +1216,7 @@ class Component extends DCLogic {
       haptics:true,smsAllowed:true,editNew:false,actWallet:'all',accents:{},tileStyle:['Soft','Vivid','Plain'].includes(this.props.tileStyle)?this.props.tileStyle:'Soft',
       ew:{name:'Food',emoji:'🍜',accent:'lav',amount:'1000',unused:0,cats:['Restaurants','Tea & snacks','Delivery']},
       addAmount:'',addWallet:'food',log:[],
+      frame:'phone',cPhase:'pick',cPicked:'food',cSugg:'food',cExtra:null,cLeft:null,cBar:null,cHold:false,cOut:false,cClosed:false,cKey:0,
     };
     const P = {
       'onb-1':{screen:'onb',onb:1},'onb-2':{screen:'onb',onb:2},'onb-2-sheet':{screen:'onb',onb:2,sheet:'wform'},
@@ -1098,6 +1238,10 @@ class Component extends DCLogic {
       'entry-confirmed':{screen:'detail',stack:['home'],sheet:'entry',entrySel:Component.FOOD[0]},
       'add':{screen:'detail',stack:['home'],sheet:'add',addAmount:'120'},
       'edit':{screen:'edit',stack:['home','detail']},'settings':{screen:'settings'},
+      'card-pick':{screen:'card'},'card-new':{screen:'card',cPicked:null,cSugg:null},'card-all':{screen:'card',cPhase:'all'},
+      'card-added':{screen:'card',cPhase:'added',cLeft:400,cBar:.4,cHold:true},
+      'card-over':{screen:'card',cPicked:'ent',cSugg:null,cExtra:'ent',cPhase:'added',cLeft:-120,cBar:0,cHold:true},
+      'card-landscape':{screen:'card',frame:'landscape'},'card-fold':{screen:'card',frame:'fold'},
       'activity':{screen:'activity',pending:pend,today:today('pending')},'activity-wallet':{screen:'activity',actWallet:'food',seg:2},'activity-filter':{screen:'activity',sheet:'filter'},
     };
     return Object.assign(base, P[key] || {});
@@ -1105,7 +1249,7 @@ class Component extends DCLogic {
 
   componentDidMount(){ this.T = []; if(!this.bare() && this.state.screen==='scan' && this.state.scan==='searching') this.armScan(); }
   componentWillUnmount(){ this.clearT(); }
-  clearT(){ (this.T||[]).forEach(clearTimeout); this.T = []; cancelAnimationFrame(this.raf); }
+  clearT(){ (this.T||[]).forEach(clearTimeout); this.T = []; cancelAnimationFrame(this.raf); cancelAnimationFrame(this.craf); }
   later(fn,ms){ const id = setTimeout(fn,ms); (this.T = this.T || []).push(id); return id; }
   bare(){ const b = this.props.bare; return b===true || b==='true'; }
   f(n){ return (n<0?'−':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN'); }
@@ -1124,6 +1268,7 @@ class Component extends DCLogic {
     this.clearT(); const s=this.state;
     this.setState({...this.make(key),theme:s.theme,themePref:s.themePref,reduce:s.reduce,log:s.log,dir:'fade',jumped:key});
     if(key==='scan') this.later(()=>this.armScan(),50);
+    if(key==='card-added') this.later(()=>this.cardSettle(),400);
     if(key==='scan-invalid') this.fx('Error','Not a UPI QR','Toast drops from top · leaves after 2.5 s');
   }
   setTheme(pref){
@@ -1182,6 +1327,35 @@ class Component extends DCLogic {
     const step=now=>{ const k=Math.min(1,(now-t0)/ms),e=1-Math.pow(1-k,3); this.setState(s=>({left:{...s.left,[w]:Math.round(from+(to-from)*e)}})); if(k<1) this.raf=requestAnimationFrame(step); };
     this.raf=requestAnimationFrame(step);
   }
+
+  // Outside payment card. The card only records a choice; balances in `left` stay as the app last published them.
+  cardWallets(){ const s=this.state,W=Component.W; const others=W.filter(w=>w.id!=='other'&&w.id!==s.cSugg).sort((a,b)=>s.spends[b.id]-s.spends[a.id]);
+    const ids=s.cSugg&&s.cSugg!=='other'?[s.cSugg]:[]; others.slice(0,3-ids.length).forEach(w=>ids.push(w.id));
+    if(s.cExtra&&!ids.includes(s.cExtra)) ids[2]=s.cExtra; ids.push('other'); return ids.map(id=>this.wal(id)); }
+  cardShare(w,v){ return w.limit?Math.max(0,Math.min(1,v/w.limit)):0; }
+  cardPick(id,fromList){
+    const s=this.state; if(s.cPhase==='added'||s.cOut) return;
+    this.fx('Selection','Pick '+this.wal(id).name,fromList?'List crossfades back to the grid · 240 ms · height unchanged':'Ring and check fade in place · micro 120 ms · no rebuild, no height change');
+    this.setState(fromList?{cPicked:id,cExtra:id,cPhase:'pick'}:{cPicked:id});
+  }
+  cardSettle(){
+    const s=this.state,w=this.wal(s.cPicked); if(!w) return;
+    cancelAnimationFrame(this.craf); clearTimeout(this.holdT);
+    const amt=240,from=s.left[w.id],to=w.limit==null?from+amt:from-amt,ms=s.reduce||this.bare()?0:600;
+    this.setState({cPhase:'added',cLeft:from,cBar:this.cardShare(w,from),cHold:false});
+    const end=()=>{ this.fx(w.limit&&to<0?'Warning':'Success',w.limit&&to<0?'Over budget in '+w.name:'Count ends','Glint crosses the panel once · hold line runs out over 2.5 s');
+      this.setState({cLeft:to,cHold:true}); if(!this.bare()) this.holdT=this.later(()=>this.cardExit('Hold ends'),2500); };
+    requestAnimationFrame(()=>this.setState({cBar:this.cardShare(w,to)}));
+    if(!ms){ end(); return; }
+    const t0=performance.now(),step=now=>{ const k=Math.min(1,(now-t0)/ms),e=1-Math.pow(1-k,3); this.setState({cLeft:Math.round(from+(to-from)*e)}); if(k<1) this.craf=requestAnimationFrame(step); else end(); };
+    this.craf=requestAnimationFrame(step);
+  }
+  cardExit(why){
+    cancelAnimationFrame(this.craf); clearTimeout(this.holdT);
+    this.fx(why==='Hold ends'?'Selection':'Light',why,this.state.reduce?'Card and scrim fade · 160 ms':'Card drops, scrim fades · standard 240 ms');
+    this.setState({cOut:true}); this.later(()=>this.setState({cClosed:true}),this.state.reduce?160:240);
+  }
+  cardReplay(){ const k=String(this.state.jumped||'').startsWith('card')?this.state.jumped:'card-pick',fr=this.state.frame; this.jump(k); this.setState({frame:fr}); }
 
   heroDown(e){ if(e.button>0) return; this.drag={x:e.clientX,y:e.clientY,id:e.pointerId,el:e.currentTarget,active:false}; }
   heroMove(e){
@@ -1293,6 +1467,8 @@ class Component extends DCLogic {
   renderVals(){
     const s=this.state,f=n=>this.f(n),W=Component.W,acc=a=>`var(--${a})`,bare=this.bare(),ez='cubic-bezier(.2,0,0,1)',red=s.reduce;
     const is={[s.screen]:true},sh={[s.sheet||'none']:true};
+    const FR={phone:['390px','844px',54,24,'Phone 390 × 844. Card is 366 wide.'],landscape:['844px','390px',54,24,'Landscape 844 × 390. Card caps at 440 and centres. Under 480 tall the amount joins the header; only the stage scrolls.'],fold:['720px','840px',54,24,'Unfolded 720 × 840. Card caps at 440 and centres; tiles stay 2 × 2.']};
+    const fr=FR[s.frame]||FR.phone;
     const screenAnim=s.dir==='none'||bare?'none':red?`wFade 160ms ${ez} both`:{push:`wPush 360ms ${ez} both`,pop:`wPop 360ms ${ez} both`,up:`wUp 360ms ${ez} both`,fade:`wFade 240ms ${ez} both`}[s.dir];
 
     const ts=s.tileStyle,tk=Math.max(6,Math.min(60,Number(this.props.tint)||22));
@@ -1409,14 +1585,51 @@ class Component extends DCLogic {
     const rail={jump:Component.JUMP.map(([g,items])=>({label:g,items:items.map(([k,l])=>({label:l,bg:k===s.jumped?'var(--card)':'transparent',go:()=>this.jump(k)}))})),
       log:s.log.map(e=>({...e,bg:(hc[e.h]||['var(--alt)'])[0],fg:(hc[e.h]||[0,'var(--text)'])[1]})),noLog:!s.log.length,
       themeSeg:this.segm(['Light','Dark'],s.theme==='dark'?1:0,(i,l)=>this.setTheme(l)),
-      reduceT:{...this.togg(s.reduce,()=>this.setState(st=>({reduce:!st.reduce}))),bg:s.reduce?'var(--ink)':'var(--dash)'},canSms:!!(p&&s.bannerOpen&&s.screen==='home')};
+      reduceT:{...this.togg(s.reduce,()=>this.setState(st=>({reduce:!st.reduce}))),bg:s.reduce?'var(--ink)':'var(--dash)'},canSms:!!(p&&s.bannerOpen&&s.screen==='home'),
+      isCard:s.screen==='card',frameNote:fr[4],frameSeg:this.segm(['Phone','Landscape','Unfolded'],['phone','landscape','fold'].indexOf(s.frame),i=>this.setState({frame:['phone','landscape','fold'][i]}))};
 
     const ch=(w,sel)=>({emoji:w.emoji,name:w.name,bg:sel?'var(--ink)':'var(--alt)',fg:sel?'var(--onink)':'var(--text)',dot:sel?acc(this.ac(w)):'transparent',ring:acc(this.ac(w))});
     const addv={amtFmt:'₹'+(s.addAmount?Number(s.addAmount).toLocaleString('en-IN'):'0'),amtColor:s.addAmount?'var(--text)':'var(--muted)',
       chips:W.map(w=>({...ch(w,w.id===s.addWallet),pick:()=>{ this.fx('Selection','Wallet · '+w.name,'Chip press 97%'); this.setState({addWallet:w.id}); }}))};
 
+    // Outside payment card.
+    const card=(()=>{
+      const amt=240,ph=s.cPhase,pw=s.cPicked?this.wal(s.cPicked):null,over=w=>w.limit!=null&&s.left[w.id]<amt;
+      const micro=bare?'0ms':red?'160ms':`120ms ${ez}`;
+      const panel=on=>bare?{o:on?1:0,t:'none',tr:'none',pe:on?'auto':'none'}:red?{o:on?1:0,t:'none',tr:'opacity 160ms linear',pe:on?'auto':'none'}
+        :on?{o:1,t:'none',tr:`opacity 240ms ${ez} 60ms, transform 240ms ${ez} 60ms`,pe:'auto'}:{o:0,t:'translateY(8px)',tr:`opacity 120ms ${ez}, transform 0s linear 120ms`,pe:'none'};
+      const tiles=this.cardWallets().map(w=>{ const on=pw&&pw.id===w.id,o=over(w),A=acc(this.ac(w));
+        return {emoji:w.emoji,name:w.name,on:on?'true':'false',ring:on?'var(--ink)':'transparent',sugg:w.id===s.cSugg,chipO:!on&&w.id===s.cSugg?1:0,checkO:on?1:0,
+          amt:w.limit==null?f(s.left[w.id])+' spent':f(s.left[w.id])+' left',amtColor:o?'var(--badink)':'var(--text)',
+          track:o?'color-mix(in srgb, var(--bad) 24%, transparent)':'var(--line)',fill:A,share:(this.cardShare(w,s.left[w.id])*100)+'%',pick:()=>this.cardPick(w.id,false)}; });
+      const rows=W.map(w=>({emoji:w.emoji,name:w.name,amt:w.limit==null?f(s.left[w.id])+' spent':f(s.left[w.id])+' left',amtColor:over(w)?'var(--badink)':'var(--text)',checkO:pw&&pw.id===w.id?1:0,pick:()=>this.cardPick(w.id,true)}));
+      const hw=pw||W[0],to=s.cLeft==null?s.left[hw.id]:s.cLeft,neg=hw.limit!=null&&to<0,onW=Component.ONW[this.ac(hw)];
+      const heroFg=onW?'#FFFFFF':'#1B1B1D';
+      return {
+        compact:s.frame==='landscape',full:s.frame!=='landscape',meta:s.frame==='landscape'?'Paid outside bapp · HDFC SMS · just now':'HDFC SMS · just now',
+        open:!s.cClosed,closed:s.cClosed,bdTop:s.frame==='landscape'?'70px':'150px',top:fr[2]+'px',bottom:fr[3]+'px',micro,
+        anim:bare?'none':s.cOut?(red?`wFadeOut 160ms ${ez} both`:`wCardOut 240ms ${ez} both`):(red?`wFade 160ms ${ez} both`:`wCardIn 360ms ${ez} both`),
+        scrimAnim:bare?'none':s.cOut?`wFadeOut ${red?160:240}ms ${ez} both`:`wFade ${red?160:240}ms ${ez} both`,
+        edge:s.theme==='dark'?'1px solid var(--line)':'none',
+        askA:!pw?'Add to which wallet?':pw.limit==null?`${pw.name} has no limit.`:`${pw.name}: ${f(s.left[pw.id])} left.`,
+        askB:!pw?'':pw.limit==null?`${f(s.left[pw.id])} spent so far.`:`${f(s.left[pw.id]-amt)} after this.`,
+        askColor:pw&&over(pw)?'var(--badink)':'var(--text)',
+        cols:'1fr 1fr',tiles,rows,showAll:W.length>4,allLabel:`All wallets (${W.length})`,
+        pick:panel(ph==='pick'),all:panel(ph==='all'),added:panel(ph==='added'),actions:panel(ph!=='added'),done:panel(ph==='added'),
+        cta:pw?'Add to '+pw.name:'Pick a wallet',ctaO:pw?1:.35,ctaCursor:pw?'pointer':'default',
+        ctaGlint:bare||red||!pw||ph==='added'?'none':`wGlint 4s ${ez} 600ms infinite`,
+        heroBg:acc(this.ac(hw)),heroFg,heroTrack:onW?'rgba(255,255,255,.3)':'rgba(27,27,29,.15)',
+        heroLabel:hw.limit==null?'Spent in '+hw.name:neg?'Over budget in '+hw.name:'Left in '+hw.name,over:neg,
+        heroAmt:f(to),heroSub:hw.limit==null?'No monthly limit':`${f(amt)} from Annapoorna Mess`,
+        hasBar:hw.limit!=null,heroShare:((s.cBar==null?this.cardShare(hw,to):s.cBar)*100)+'%',barTr:bare||red?'none':`width 360ms ${ez}`,
+        heroGlint:!bare&&!red&&s.cHold&&ph==='added'?`wGlintOnce 720ms ${ez} both`:'none',
+        days:hw.limit==null?'Resets 1 Dec':'5 days left · resets 1 Dec',addedText:`${f(amt)} added to ${hw.name}`,
+        holdO:s.cHold?1:0,holdT:s.cHold&&!bare?'scaleX(0)':'scaleX(1)',holdTr:s.cHold&&!bare&&!red?'transform 2500ms linear':'none',
+      };
+    })();
+
     return {
-      theme:s.theme,bareFlag:bare?'1':'0',showRails:!bare,is,sh,screenAnim,
+      theme:s.theme,bareFlag:bare?'1':'0',showRails:!bare,is,sh,screenAnim,frame:{w:fr[0],h:fr[1]},card,
       home:{sub:`${f(totalLeft)} left this month`,totalFmt:f(totalLeft),ofFmt:`left of ${f(total)}`},
       ring,legend,tiles,recent,hasPending:!!p,banner,nav,showNav:['home','review','activity','settings'].includes(s.screen),
       hasToast:!!s.toast,toast,toastAnim,hasSheet:!!s.sheet,sheetUI,opening:s.opening,
@@ -1453,6 +1666,12 @@ class Component extends DCLogic {
         allowCamOnb:()=>{ this.fx('Light','Allow camera','System permission prompt'); this.setState(st=>({allowed:{...st.allowed,camera:true}})); },
         allowSmsOnb:()=>{ this.fx('Light','Allow SMS','System permission prompt'); this.setState(st=>({allowed:{...st.allowed,sms:true}})); },
         notNow:()=>this.fx('Selection','Not now','—'),
+        cardAll:()=>{ this.fx('Light','All wallets','Grid crossfades to the list · standard 240 ms · height locked'); this.setState({cPhase:'all'}); },
+        cardBack:()=>{ this.fx('Selection','Back to the pick','List crossfades to the grid · standard 240 ms'); this.setState({cPhase:'pick'}); },
+        cardAdd:()=>{ if(!s.cPicked||s.cPhase==='added') return; this.fx('Light','Add to '+this.wal(s.cPicked).name,'Grid and buttons crossfade to the panel · 240 ms · height unchanged · count 600 ms'); this.cardSettle(); },
+        cardUndo:()=>{ cancelAnimationFrame(this.craf); clearTimeout(this.holdT); this.fx('Light','Undo','Panel crossfades back to the pick · 240 ms · height unchanged'); this.setState({cPhase:'pick',cHold:false,cLeft:null,cBar:null}); },
+        cardSkip:()=>{ if(s.cPhase==='added') return; this.cardExit('Not a spend'); },
+        cardClose:()=>this.cardExit('Tap outside'),cardReplay:()=>this.cardReplay(),
       },
     };
   }

@@ -1,13 +1,13 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import { entries } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 import type { Entry, EntryDirection, EntryKind, EntryQuery, EntrySource, EntryStatus, EntryTotal, Page, Verification } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
+import { EntryStatusChangedError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
+import { insertEntryRow, liveStatus, patchEntryRow } from './sqlite-tx';
 
 type Row = typeof entries.$inferSelect;
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 function toEntry(row: Row): Entry {
   return {
@@ -60,13 +60,6 @@ function cursorWhere(cursor: string | null | undefined): SQL | undefined {
 }
 
 const cursorOf = (e: Entry) => `${e.occurredAt}${CURSOR_SEPARATOR}${e.id}`;
-
-/** The partial unique index on `upi_ref` counts soft-deleted rows too, so this check does as well. */
-function assertUpiRefFree(tx: Tx, upiRef: string | null | undefined, id: string) {
-  if (!upiRef) return;
-  const used = tx.select({ id: entries.id }).from(entries).where(and(eq(entries.upiRef, upiRef), ne(entries.id, id))).get();
-  if (used) throw new DuplicateUpiRefError(upiRef);
-}
 
 /**
  * Ledger entries in SQLite through Drizzle (SPEC.md section 3). Soft-deleted rows are hidden from
@@ -122,10 +115,7 @@ export class SqliteEntriesRepository implements EntriesRepository {
   }
 
   async insert(entry: Entry, now: string): Promise<void> {
-    this.db.transaction((tx) => {
-      assertUpiRefFree(tx, entry.upiRef, entry.id);
-      tx.insert(entries).values({ ...entry, createdAt: now, updatedAt: now }).run();
-    });
+    this.db.transaction((tx) => insertEntryRow(tx, entry, now));
   }
 
   async insertCycle(list: Entry[], now: string): Promise<number> {
@@ -141,27 +131,32 @@ export class SqliteEntriesRepository implements EntriesRepository {
           .where(and(eq(entries.walletId, entry.walletId), eq(entries.kind, entry.kind), eq(entries.periodKey, entry.periodKey)))
           .get();
         if (slot) continue;
-        assertUpiRefFree(tx, entry.upiRef, entry.id);
-        tx.insert(entries).values({ ...entry, createdAt: now, updatedAt: now }).run();
+        insertEntryRow(tx, entry, now);
         inserted += 1;
       }
       return inserted;
     });
   }
 
-  async update(id: string, patch: EntryPatch, now: string): Promise<void> {
-    this.db.transaction((tx) => {
-      const found = tx.select({ id: entries.id }).from(entries).where(and(eq(entries.id, id), live)).get();
-      if (!found) throw new Error(`Entry ${id} not found`);
-      assertUpiRefFree(tx, patch.upiRef, id);
-      tx.update(entries).set({ ...patch, updatedAt: now }).where(eq(entries.id, id)).run();
+  async update(id: string, patch: EntryFieldsPatch, now: string): Promise<void> {
+    this.db.transaction((tx) => patchEntryRow(tx, id, patch, now));
+  }
+
+  async updateIf(id: string, expected: EntryStatus, patch: EntryPatch, now: string): Promise<boolean> {
+    return this.db.transaction((tx) => {
+      try {
+        patchEntryRow(tx, id, patch, now, expected);
+        return true;
+      } catch (error) {
+        if (error instanceof EntryStatusChangedError) return false;
+        throw error;
+      }
     });
   }
 
   async softDelete(id: string, now: string): Promise<void> {
     this.db.transaction((tx) => {
-      const found = tx.select({ id: entries.id }).from(entries).where(and(eq(entries.id, id), live)).get();
-      if (!found) throw new Error(`Entry ${id} not found`);
+      liveStatus(tx, id);
       tx.update(entries).set({ deletedAt: now, updatedAt: now }).where(eq(entries.id, id)).run();
     });
   }

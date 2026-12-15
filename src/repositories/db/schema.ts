@@ -4,9 +4,10 @@
 //
 // Sync scope for a later cloud move:
 // - wallets, entries, merchant_memory, merchant_names: synced. Rows newer than the last sync push up by updated_at.
-// - bank_sms, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
+// - tracked_accounts: synced later, with wallets.
+// - payment_signals, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 const timestamps = {
   createdAt: text('created_at').notNull(),
@@ -66,8 +67,8 @@ export const entries = sqliteTable(
   (t) => [
     check('entries_kind', sql`${t.kind} in ('credit', 'expire', 'debit', 'adjust')`),
     check('entries_status', sql`${t.status} in ('pending', 'confirmed', 'cancelled')`),
-    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification')`),
-    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'notification', 'auto', 'manual')`),
+    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification', 'email')`),
+    check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'email', 'notification', 'auto', 'manual')`),
     check('entries_amount', sql`${t.kind} = 'adjust' or ${t.amount} >= 0`),
     // Wallet detail list and filters. `id` is the cursor tie-break, so a page reads the index in order
     // (SQLite scans it backwards for newest first).
@@ -111,10 +112,10 @@ export const merchantNames = sqliteTable('merchant_names', {
  * Payment signals: bank debit SMS and UPI app notifications. Only parsed fields are stored, never
  * the text. Device only. Notification ids start with `n-`, so they never clash with Android SMS ids.
  */
-export const bankSms = sqliteTable(
-  'bank_sms',
+export const paymentSignals = sqliteTable(
+  'payment_signals',
   {
-    id: text('id').primaryKey(), // Android SMS id, or "n-<app>-<unique>" for a notification
+    id: text('id').primaryKey(), // Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
     receivedAt: text('received_at').notNull(),
     sender: text('sender').notNull(),
     amount: integer('amount').notNull(),
@@ -128,17 +129,37 @@ export const bankSms = sqliteTable(
     source: text('source').notNull().default('sms'),
     app: text('app'), // UPI app id for a notification, null for an SMS
     pairedId: text('paired_id'), // the other source's signal for the same payment
+    bankId: text('bank_id'), // supported bank, when known
+    accountLast4: text('account_last4'), // when the signal names the account
+    mailboxId: text('mailbox_id'), // bank email only
+    messageId: text('message_id'), // bank email only: the provider's message id
     ...timestamps,
   },
   (t) => [
-    check('bank_sms_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored')`),
-    check('bank_sms_amount', sql`${t.amount} > 0`),
-    check('bank_sms_source', sql`${t.source} in ('sms', 'notification')`),
-    check('bank_sms_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
-    index('bank_sms_status_received').on(t.status, t.receivedAt),
+    // held: a debit from an account you have not answered "Track its debits?" for (tracked accounts).
+    check('payment_signals_status', sql`${t.status} in ('matched', 'unassigned', 'assigned', 'ignored', 'held')`),
+    check('payment_signals_amount', sql`${t.amount} > 0`),
+    check('payment_signals_source', sql`${t.source} in ('sms', 'notification', 'email')`),
+    check('payment_signals_app', sql`${t.app} is null or ${t.app} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
+    index('payment_signals_status_received').on(t.status, t.receivedAt),
     // Duplicate rule: signals that arrived within 10 minutes of a new one.
-    index('bank_sms_received').on(t.receivedAt),
+    index('payment_signals_received').on(t.receivedAt),
+    // Same signal read twice: one lookup by UPI reference per read.
+    index('payment_signals_upi_ref').on(t.upiRef),
   ],
+);
+
+/** SPEC.md section 3: every bank account seen in a signal, and whether its debits count. Syncs with wallets later. */
+export const trackedAccounts = sqliteTable(
+  'tracked_accounts',
+  {
+    bankId: text('bank_id').notNull(),
+    accountLast4: text('account_last4').notNull(),
+    state: text('state').notNull(),
+    firstSeenAt: text('first_seen_at').notNull(),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.bankId, t.accountLast4] }), check('tracked_accounts_state', sql`${t.state} in ('tracked', 'ignored', 'undecided')`)],
 );
 
 /** Device only. */

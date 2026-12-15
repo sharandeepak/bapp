@@ -2,6 +2,7 @@ import type { SettingsRepository } from '@/repositories/settings';
 import type { SettingKey, Settings } from '@/types/settings';
 
 import type { Clock } from './clock';
+import { EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE } from './fetch-policy';
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -18,6 +19,14 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationsEnabled: false,
   upiNotifAnswers: {},
   notificationSamples: false,
+  mailFetch: EMPTY_FETCH_STATE,
+  unreadableEmails: {},
+  unsupportedBanks: {},
+  trackedAccountsPicked: false,
+  accountsAsked: [],
+  emailQueue: [],
+  backgroundFetch: EMPTY_BACKGROUND_STATE,
+  emailFaster: false,
 };
 
 type Listener = (key: SettingKey) => void;

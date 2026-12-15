@@ -1,4 +1,5 @@
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { CardAccess, CardChoice, InboxSms, MerchantMemory } from '@/types/payments';
 import type { Entry, Wallet } from '@/types/ledger';
@@ -50,8 +51,9 @@ type Setup = {
 };
 
 async function setup(s: Setup = {}) {
-  const smsInbox = new MemorySmsInboxRepository('granted', s.access ?? 'ready');
-  const repos = { ...memoryRepositories(), smsInbox };
+  const smsInbox = new MemorySmsInboxRepository('granted');
+  const walletCard = new MemoryWalletCardRepository(s.access ?? 'ready');
+  const repos = { ...memoryRepositories(), smsInbox, walletCard };
   const services = createServices(repos, { clock: fixedClock(NOW), ids: sequentialIds() });
   const settings: Partial<Settings> = { smsEnabled: true, onboardedAt: ONBOARDED, ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, NOW);
@@ -59,10 +61,10 @@ async function setup(s: Setup = {}) {
   for (const m of s.memory ?? []) await repos.merchants.upsert(m, NOW);
   for (const e of s.entries ?? []) await repos.entries.insert(e, NOW);
   for (const m of s.inbox ?? []) smsInbox.simulate(m);
-  for (const c of s.choices ?? []) smsInbox.addCardChoice(c);
+  for (const c of s.choices ?? []) walletCard.addChoice(c);
   const events: AppEvent[] = [];
   services.events.subscribe((e) => events.push(e));
-  return { repos, services, events, smsInbox };
+  return { repos, services, events, smsInbox, walletCard };
 }
 
 type Outcome = { status: string; walletId: string | null };
@@ -219,10 +221,10 @@ describe('SmsService.scanAndMatch outside payments', () => {
       expected: { s1: { status: 'none', walletId: null } }, choicesLeft: ['c1'],
     },
   ])('$case', async ({ setup: s, expected, memory, choicesLeft }) => {
-    const { services, repos, smsInbox } = await setup(s);
+    const { services, repos, walletCard } = await setup(s);
     await services.sms.scanAndMatch();
     for (const [id, want] of Object.entries(expected)) {
-      const row = await repos.bankSms.get(id);
+      const row = await repos.paymentSignals.get(id);
       const entry = row?.entryId ? await repos.entries.get(row.entryId) : null;
       expect({ status: row?.status ?? 'none', walletId: entry?.walletId ?? null }).toEqual(want);
       if (row?.status === 'assigned') {
@@ -232,7 +234,7 @@ describe('SmsService.scanAndMatch outside payments', () => {
     for (const [upiId, walletId] of Object.entries(memory ?? {})) {
       expect((await repos.merchants.get(upiId))?.walletId ?? null).toBe(walletId);
     }
-    expect((await smsInbox.listCardChoices()).map((c) => c.id).sort()).toEqual([...choicesLeft].sort());
+    expect((await walletCard.listChoices()).map((c) => c.id).sort()).toEqual([...choicesLeft].sort());
   });
 
   it('result lists added and skipped SMS; events name the wallets', async () => {
@@ -249,29 +251,29 @@ describe('SmsService.scanAndMatch outside payments', () => {
   });
 
   it('a later choice applies to an SMS already waiting in To review', async () => {
-    const { services, repos, smsInbox } = await setup({ inbox: [sms('s1')] });
+    const { services, repos, walletCard } = await setup({ inbox: [sms('s1')] });
     await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('unassigned');
-    smsInbox.addCardChoice(choice('c1', { walletId: 'food', payeeUpiId: 'q123456@ybl' }));
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('unassigned');
+    walletCard.addChoice(choice('c1', { walletId: 'food', payeeUpiId: 'q123456@ybl' }));
     const result = await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('assigned');
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('assigned');
     expect(result.added.map((e) => [e.smsId, e.walletId])).toEqual([['s1', 'food']]);
     expect((await repos.merchants.get('q123456@ybl'))?.walletId).toBe('food');
-    await expect(smsInbox.listCardChoices()).resolves.toEqual([]);
+    await expect(walletCard.listChoices()).resolves.toEqual([]);
   });
 
   it('a later Skip ignores an SMS waiting in To review', async () => {
-    const { services, repos, smsInbox } = await setup({ inbox: [sms('s1')] });
+    const { services, repos, walletCard } = await setup({ inbox: [sms('s1')] });
     await services.sms.scanAndMatch();
-    smsInbox.addCardChoice(choice('c1', { walletId: null }));
+    walletCard.addChoice(choice('c1', { walletId: null }));
     await services.sms.scanAndMatch();
-    expect((await repos.bankSms.get('s1'))?.status).toBe('ignored');
+    expect((await repos.paymentSignals.get('s1'))?.status).toBe('ignored');
   });
 
   it('every scan publishes the card state', async () => {
-    const { services, smsInbox } = await setup({ memory: [{ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }], settings: { askNewMerchants: false } });
+    const { services, walletCard } = await setup({ memory: [{ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }], settings: { askNewMerchants: false } });
     await services.sms.scanAndMatch();
-    expect(smsInbox.published).toMatchObject({
+    expect(walletCard.published).toMatchObject({
       enabled: true, askNewMerchants: false,
       wallets: [{ id: 'food', name: 'Food', icon: '*' }, { id: 'fun', name: 'Fun', icon: '*' }, { id: 'other', name: 'Other', icon: '*' }],
       memory: { 'tea@okaxis': 'food' }, holds: [],
@@ -279,44 +281,58 @@ describe('SmsService.scanAndMatch outside payments', () => {
   });
 });
 
-// SPEC.md section 5: assigning a To review SMS remembers its payee UPI ID.
-describe('SmsService.assign remembers the merchant', () => {
+// SPEC.md section 5: assigning an SMS a scan saved for To review remembers its payee UPI ID.
+describe('To review after a scan: assign remembers the merchant', () => {
   it.each<{ case: string; inbox: InboxSms; expected: MerchantMemory | null }>([
     { case: 'with a UPI ID and name', inbox: sms('s1', { upi: 'q123456@ybl' }), expected: { upiId: 'q123456@ybl', walletId: 'other', lastName: 'q123456@ybl' } },
     { case: 'with no UPI ID nothing is remembered', inbox: sms('s1', { upi: null, name: 'SHARMA TEA' }), expected: null },
   ])('$case', async ({ inbox, expected }) => {
     const { services, repos } = await setup({ inbox: [inbox] });
     await services.sms.scanAndMatch();
-    await services.sms.assign('s1', 'other');
+    await services.review.assign('s1', 'other');
     const upiId = expected?.upiId ?? 'q123456@ybl';
     expect(await repos.merchants.get(upiId)).toEqual(expected);
   });
 });
 
-// SPEC.md section 10: Payment cards row.
-describe('SmsService card access and publish', () => {
-  it.each<{ case: string; access: CardAccess }>([
-    { case: 'ready', access: 'ready' },
-    { case: 'needs SMS', access: 'needs-sms' },
-    { case: 'needs overlay', access: 'needs-overlay' },
-    { case: 'unavailable', access: 'unavailable' },
-  ])('$case', async ({ access }) => {
-    const { services } = await setup({ access });
-    await expect(services.sms.cardAccess()).resolves.toBe(access);
-    await expect(services.sms.requestCardAccess()).resolves.toBe(access);
-  });
-
+// SPEC.md section 5, payments made outside bapp: the state the card reads.
+describe('SmsService.publishCardState', () => {
   it('publishCardState writes pending payments as holds', async () => {
-    const { services, smsInbox } = await setup({
+    const { services, walletCard } = await setup({
       entries: [{
         id: 'p1', walletId: 'food', kind: 'debit', status: 'pending', amount: 20000, periodKey: '2026-12', occurredAt: '2026-12-20T04:30:00.000Z',
         resolvedAt: null, source: 'qr', verification: null, merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false,
       }],
     });
     await services.sms.publishCardState();
-    expect(smsInbox.published?.holds).toEqual([{ amount: 20000, startedAt: '2026-12-20T04:30:00.000Z' }]);
-    expect(smsInbox.published?.brands.slice(0, 1)).toEqual([{ word: 'instamart', walletId: null }]);
-    expect(smsInbox.published?.brands).toContainEqual({ word: 'swiggy', walletId: 'food' });
+    expect(walletCard.published?.holds).toEqual([{ amount: 20000, startedAt: '2026-12-20T04:30:00.000Z' }]);
+    expect(walletCard.published?.brands.slice(0, 1)).toEqual([{ word: 'instamart', walletId: null }]);
+    expect(walletCard.published?.brands).toContainEqual({ word: 'swiggy', walletId: 'food' });
+  });
+
+  // .scratch/bank-email/issues/04: the card reads its rule numbers from the published state.
+  it('publishCardState sends the rule numbers the card applies', async () => {
+    const { services, walletCard } = await setup();
+    await services.sms.publishCardState();
+    expect(walletCard.published?.rules).toEqual({
+      samePaymentMs: 10 * 60_000,
+      holdBeforeMs: 30 * 60_000,
+      holdAfterMs: 60_000,
+      brandPrefixMin: 5,
+      appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
+      freshMs: 10 * 60_000,
+    });
+  });
+
+  // Ticket 16, rule 6: the card reads the tracked accounts and whether the first pick is done.
+  it('publishCardState sends the tracked accounts and the pick', async () => {
+    const { services, walletCard, repos } = await setup();
+    await repos.trackedAccounts.noteSeen([{ bankId: 'hdfc', last4: '4321' }], '2026-12-01T00:00:00.000Z');
+    await repos.trackedAccounts.setStates([{ bankId: 'hdfc', last4: '4321', state: 'tracked' }], '2026-12-01T00:00:00.000Z');
+    await services.settings.set('trackedAccountsPicked', true);
+    await services.sms.publishCardState();
+    expect(walletCard.published?.accounts).toEqual({ picked: true, list: [{ bankId: 'hdfc', last4: '4321', state: 'tracked' }] });
+    expect(walletCard.published?.smsBanks.HDFCBK).toBe('hdfc');
   });
 
   // SPEC.md section 5: each source follows its own setting, and the card places a signal with no
@@ -330,10 +346,10 @@ describe('SmsService card access and publish', () => {
       expected: { notificationsEnabled: true, nameMemory: { 'sharma tea stall': 'food' } },
     },
   ])('publishCardState sends $case', async ({ notificationsEnabled, names, expected }) => {
-    const { services, smsInbox, repos } = await setup({ settings: { notificationsEnabled } });
+    const { services, walletCard, repos } = await setup({ settings: { notificationsEnabled } });
     for (const n of names) await repos.merchants.upsertName({ ...n, lastName: n.nameKey }, NOW);
     await services.sms.publishCardState();
-    expect(smsInbox.published).toMatchObject({ enabled: true, ...expected });
-    expect(smsInbox.published?.nameMemory).toEqual(expected.nameMemory);
+    expect(walletCard.published).toMatchObject({ enabled: true, ...expected });
+    expect(walletCard.published?.nameMemory).toEqual(expected.nameMemory);
   });
 });

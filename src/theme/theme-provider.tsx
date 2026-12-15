@@ -23,7 +23,7 @@ export function ThemeProvider({ children }: Props) {
   const reduceMotion = useReduceMotion();
 
   // Until the setting loads (or if it fails), follow the system scheme.
-  const preference = state.status === 'ready' ? state.value : 'system';
+  const preference = state.status === 'ready' ? state.data : 'system';
   const scheme: ColorScheme = preference === 'system' ? (system === 'dark' ? 'dark' : 'light') : preference;
   const colors = scheme === 'dark' ? darkColors : lightColors;
 

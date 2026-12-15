@@ -4,7 +4,10 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A payment signal as the card sees it. `source` is "sms" or "notification"; `atMs` is when it arrived. */
+/**
+ * A payment signal as the card sees it. `source` is "sms", "notification", or a source the app
+ * sends through `showCardAsync` (bank email); `atMs` is the signal time.
+ */
 data class CardSignal(
   val id: String,
   val source: String,
@@ -14,49 +17,50 @@ data class CardSignal(
   val atMs: Long,
 )
 
-/** A signal the card opened for. `paired`: a signal from the other source already matched it. */
-data class CardedSignal(val signal: CardSignal, val paired: Boolean)
+/**
+ * A signal the card opened for. `pairedWith`: the sources whose signal for the same payment already
+ * joined it (one signal per source, ticket 11), so a third source still finds it.
+ */
+data class CardedSignal(val signal: CardSignal, val pairedWith: Set<String>)
 
 /**
  * Kotlin copy of src/services/signal-dedup.ts (.scratch/payment-signals/spec.md, duplicate rule):
- * one payment opens the card once. notification-parse-kotlin.test.ts checks the window and the rule
- * lines; the case table in signal-dedup.test.ts is the behaviour both follow.
+ * one payment opens the card once. `windowMs` is `CardRules.samePaymentMs` from the published
+ * state; modules/sms-inbox/contract/card-rules.json runs the same rows on both sides.
  */
 object SignalDedup {
-  const val SAME_PAYMENT_MS = 10 * 60_000L
-
   /** Rules 1 to 3, for two signals from different sources. */
-  fun samePayment(a: CardSignal, b: CardSignal): Boolean {
+  fun samePayment(a: CardSignal, b: CardSignal, windowMs: Long): Boolean {
     if (a.source == b.source || a.amount != b.amount) return false
     if (a.upiRef != null && b.upiRef != null) {
       if (a.upiRef != b.upiRef) return false
-    } else if (Math.abs(a.atMs - b.atMs) > SAME_PAYMENT_MS) {
+    } else if (Math.abs(a.atMs - b.atMs) > windowMs) {
       return false
     }
     if (a.payeeUpiId != null && b.payeeUpiId != null) return a.payeeUpiId.equals(b.payeeUpiId, ignoreCase = true)
     return true
   }
 
-  /** Rule 4: the oldest unpaired carded signal that is the same payment. */
-  fun pairFor(signal: CardSignal, recent: List<CardedSignal>): CardedSignal? =
+  /** Rule 4: the oldest carded signal that is the same payment and that no signal from `signal`'s source joined yet. */
+  fun pairFor(signal: CardSignal, recent: List<CardedSignal>, windowMs: Long): CardedSignal? =
     recent
       .sortedWith(compareBy<CardedSignal> { it.signal.atMs }.thenBy { it.signal.id })
-      .firstOrNull { it.signal.id != signal.id && !it.paired && samePayment(signal, it.signal) }
+      .firstOrNull { it.signal.id != signal.id && signal.source !in it.pairedWith && samePayment(signal, it.signal, windowMs) }
 
-  private fun fresh(recent: List<CardedSignal>, nowMs: Long) = recent.filter { nowMs - it.signal.atMs <= SAME_PAYMENT_MS }
+  private fun fresh(recent: List<CardedSignal>, nowMs: Long, windowMs: Long) = recent.filter { nowMs - it.signal.atMs <= windowMs }
 
-  fun shouldOpenCard(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long): Boolean {
-    val kept = fresh(recent, nowMs)
+  fun shouldOpenCard(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, windowMs: Long): Boolean {
+    val kept = fresh(recent, nowMs, windowMs)
     if (kept.any { it.signal.id == signal.id }) return false
-    return pairFor(signal, kept) == null
+    return pairFor(signal, kept, windowMs) == null
   }
 
-  fun recordCardDecision(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, opened: Boolean): List<CardedSignal> {
-    val kept = fresh(recent, nowMs)
+  fun recordCardDecision(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, opened: Boolean, windowMs: Long): List<CardedSignal> {
+    val kept = fresh(recent, nowMs, windowMs)
     if (kept.any { it.signal.id == signal.id }) return kept
-    val partner = pairFor(signal, kept)
-    if (partner != null) return kept.map { if (it.signal.id == partner.signal.id) it.copy(paired = true) else it }
-    return if (opened) kept + CardedSignal(signal, false) else kept
+    val partner = pairFor(signal, kept, windowMs)
+    if (partner != null) return kept.map { if (it.signal.id == partner.signal.id) it.copy(pairedWith = it.pairedWith + signal.source) else it }
+    return if (opened) kept + CardedSignal(signal, emptySet()) else kept
   }
 }
 
@@ -72,14 +76,15 @@ object RecentCards {
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
   /**
-   * Decides and records in one step. `eligible` is every other card rule (access, setting,
-   * pending bapp payment, "Ask about new merchants"). Returns true when the card should open.
+   * Decides and records in one step. `eligible` is every other card rule (CardDecision.block,
+   * access, "Ask about new merchants"). `nowMs` is the phone clock. `windowMs` is the published duplicate window.
+   * Returns true when the card should open.
    */
   @Synchronized
-  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean): Boolean {
+  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean, windowMs: Long): Boolean {
     val recent = read(context)
-    val open = eligible && SignalDedup.shouldOpenCard(signal, recent, nowMs)
-    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open))
+    val open = eligible && SignalDedup.shouldOpenCard(signal, recent, nowMs, windowMs)
+    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open, windowMs))
     return open
   }
 
@@ -89,16 +94,24 @@ object RecentCards {
       val array = JSONArray(raw)
       (0 until array.length()).mapNotNull { i ->
         val o = array.optJSONObject(i) ?: return@mapNotNull null
+        val source = o.optString("source")
+        val joined = o.optJSONArray("pairedWith")
+        val pairedWith = when {
+          joined != null -> (0 until joined.length()).map { joined.optString(it) }.toSet()
+          // Written by a build before ticket 16: only SMS and notifications carded, so the other one joined.
+          o.optBoolean("paired", false) -> setOf(if (source == "sms") "notification" else "sms")
+          else -> emptySet()
+        }
         CardedSignal(
           CardSignal(
             id = o.optString("id"),
-            source = o.optString("source"),
+            source = source,
             amount = o.optLong("amount", 0L),
             upiRef = if (o.isNull("upiRef")) null else o.optString("upiRef"),
             payeeUpiId = if (o.isNull("payeeUpiId")) null else o.optString("payeeUpiId"),
             atMs = o.optLong("atMs", 0L),
           ),
-          o.optBoolean("paired", false),
+          pairedWith,
         )
       }
     } catch (e: Exception) {
@@ -117,7 +130,7 @@ object RecentCards {
           put("upiRef", c.signal.upiRef ?: JSONObject.NULL)
           put("payeeUpiId", c.signal.payeeUpiId ?: JSONObject.NULL)
           put("atMs", c.signal.atMs)
-          put("paired", c.paired)
+          put("pairedWith", JSONArray(c.pairedWith.sorted()))
         },
       )
     }

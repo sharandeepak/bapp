@@ -1,5 +1,6 @@
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry, Wallet } from '@/types/ledger';
@@ -10,7 +11,6 @@ import type { MerchantNameMemory, NotificationSignal } from '@/types/signals';
 import { fixedClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
-import { NotPaymentNotificationError } from './sms-service';
 
 const NOW = '2026-12-20T05:00:00.000Z';
 const ONBOARDED = '2026-12-01T00:00:00.000Z';
@@ -54,7 +54,7 @@ const debit = (id: string, over: Partial<Entry>): Entry => ({
 });
 
 /** What one scan step delivers before it runs. */
-type Step = { notifications?: NotificationSignal[]; inbox?: InboxSms[]; choices?: CardChoice[] };
+type Step = { notifications?: NotificationSignal[]; inbox?: InboxSms[]; choices?: CardChoice[]; deleteManual?: string[] };
 
 type Setup = {
   settings?: Partial<Settings>;
@@ -66,9 +66,10 @@ type Setup = {
 };
 
 async function run(s: Setup) {
-  const smsInbox = new MemorySmsInboxRepository('granted', 'ready');
+  const smsInbox = new MemorySmsInboxRepository('granted');
+  const walletCard = new MemoryWalletCardRepository('ready');
   const paymentNotifications = new MemoryPaymentNotificationsRepository(s.access ?? 'granted');
-  const repos = { ...memoryRepositories(), smsInbox, paymentNotifications };
+  const repos = { ...memoryRepositories(), smsInbox, walletCard, paymentNotifications };
   const services = createServices(repos, { clock: fixedClock(NOW), ids: sequentialIds() });
   const settings: Partial<Settings> = { smsEnabled: true, notificationsEnabled: true, onboardedAt: ONBOARDED, upiApps: ['gpay', 'phonepe'], ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, NOW);
@@ -80,7 +81,8 @@ async function run(s: Setup) {
   for (const step of s.steps) {
     for (const n of step.notifications ?? []) paymentNotifications.simulate(n, null);
     for (const m of step.inbox ?? []) smsInbox.simulate(m);
-    for (const c of step.choices ?? []) smsInbox.addCardChoice(c);
+    for (const c of step.choices ?? []) walletCard.addChoice(c);
+    for (const id of step.deleteManual ?? []) await services.ledger.deleteManual(id);
     // Every scan re-reads from the start, as the 2-minute overlap would for a late signal.
     await repos.settings.set('lastSmsScanAt', null, NOW);
     results.push(await services.sms.scanAndMatch());
@@ -97,7 +99,7 @@ async function outcome(repos: Awaited<ReturnType<typeof run>>['repos'], ids: str
     .sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0))
     .map((e) => ({ walletId: e.walletId, amount: e.amount, source: e.source, status: e.status, verification: e.verification, upiRef: e.upiRef }));
   const signals: Record<string, string> = {};
-  for (const id of ids) signals[id] = (await repos.bankSms.get(id))?.status ?? 'none';
+  for (const id of ids) signals[id] = (await repos.paymentSignals.get(id))?.status ?? 'none';
   return { entries, signals };
 }
 
@@ -207,6 +209,15 @@ describe('SmsService.scanAndMatch duplicate rule', () => {
         steps: [{ notifications: [notif('n-1', 3 * MIN, { amount: 4000, payeeName: 'Auto Stand' })], inbox: [sms('s1', 5 * MIN, { rupees: '40.00', name: 'AUTO STAND' })] }],
       },
       expected: { entries: [e('travel', 'manual', 'sms', R1, { amount: 4000 })], signals: { 'n-1': 'matched', s1: 'matched' } },
+    },
+    {
+      // Ticket 03: the repository refuses a link to a missing entry. The scan still saves the SMS, linked to no entry.
+      case: 'quick add, its notification, you delete the expense, then its SMS: the scan saves the SMS, no entry comes back',
+      setup: {
+        entries: [debit('quick', { walletId: 'travel', amount: 4000, status: 'confirmed', source: 'manual', verification: 'manual', merchantUpiId: null, merchantName: null, occurredAt: at(0), resolvedAt: at(0) })],
+        steps: [{ notifications: [notif('n-1', 3 * MIN, { amount: 4000, payeeName: 'Auto Stand' })] }, { deleteManual: ['quick'], inbox: [sms('s1', 5 * MIN, { rupees: '40.00', name: 'AUTO STAND' })] }],
+      },
+      expected: { entries: [], signals: { 'n-1': 'matched', s1: 'matched' } },
     },
     {
       case: 'notification and SMS exactly 10 minutes apart, no reference on the notification: one entry (window inclusive)',
@@ -386,9 +397,9 @@ describe('SmsService.scanAndMatch notifications', () => {
 
   it('assigning a notification from To review after its SMS paired gives sms verification and the reference', async () => {
     const { services } = await run({ steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea' })] }, { inbox: [sms('s1', 2 * MIN, { name: 'SHARMA TEA' })] }] });
-    const entry = await services.sms.assign('n-1', 'food');
+    const entry = await services.review.assign('n-1', 'food');
     expect(entry).toMatchObject({ source: 'notification', verification: 'sms', upiRef: R1, smsId: 'n-1' });
-    await expect(services.sms.reviewCount()).resolves.toBe(0);
+    await expect(services.review.reviewCount()).resolves.toBe(0);
   });
 
   it.each<{ case: string; steps: Step[]; assign: string | null }>([
@@ -400,76 +411,19 @@ describe('SmsService.scanAndMatch notifications', () => {
     },
   ])('duplicate rule, both signals of a payment point at its one entry: $case', async ({ steps, assign }) => {
     const { repos, services } = await run({ steps });
-    if (assign) await services.sms.assign(assign, 'food');
-    const [first, second] = [await repos.bankSms.get('n-1'), await repos.bankSms.get('s1')];
+    if (assign) await services.review.assign(assign, 'food');
+    const [first, second] = [await repos.paymentSignals.get('n-1'), await repos.paymentSignals.get('s1')];
     expect(first?.entryId).not.toBeNull();
     expect(second?.entryId).toBe(first?.entryId);
   });
 
   it('a notification row stores the app and its name as the sender', async () => {
     const { repos } = await run({ steps: [{ notifications: [notif('n-1', 0, { app: 'phonepe', payeeName: 'Sharma Tea' })] }] });
-    await expect(repos.bankSms.get('n-1')).resolves.toMatchObject({ source: 'notification', app: 'phonepe', sender: 'PhonePe' });
+    await expect(repos.paymentSignals.get('n-1')).resolves.toMatchObject({ source: 'notification', app: 'phonepe', sender: 'PhonePe' });
   });
 
   it('every scan tells the listener which apps to read', async () => {
     const { paymentNotifications } = await run({ settings: { upiApps: ['paytm'], notificationSamples: true }, steps: [{}] });
     expect(paymentNotifications.config).toEqual({ enabled: true, apps: ['paytm'], samples: true });
-  });
-});
-
-// Story 29: the web "Simulate UPI notification" dev panel.
-describe('SmsService.simulateNotification', () => {
-  it.each<{ case: string; title: string; body: string; expected: EntryOutcome[] }>([
-    { case: 'a payment notification is parsed, read and added by brand', title: '₹120 paid to Swiggy', body: '', expected: [{ walletId: 'food', amount: 12000, source: 'notification', status: 'confirmed', verification: 'notification', upiRef: null }] },
-  ])('$case', async ({ title, body, expected }) => {
-    const { repos, services } = await run({ settings: { notificationsEnabled: false }, steps: [] });
-    await services.sms.simulateNotification({ app: 'gpay', title, body, postedAt: NOW });
-    expect((await outcome(repos, [])).entries).toEqual(expected);
-  });
-
-  it('a notification that is not a payment is refused', async () => {
-    const { services } = await run({ steps: [] });
-    await expect(services.sms.simulateNotification({ app: 'gpay', title: '₹500 received from Ravi', body: '', postedAt: NOW })).rejects.toThrow(NotPaymentNotificationError);
-  });
-
-  it('then the bank SMS for the same payment attaches: one entry, verification sms', async () => {
-    const { repos, services } = await run({ steps: [] });
-    const first = await services.sms.simulateNotification(await services.sms.sampleNotification(null));
-    await services.sms.simulateSmsFor(first.added[0].smsId!);
-    const { entries } = await outcome(repos, []);
-    expect(entries).toEqual([{ walletId: 'food', amount: 12000, source: 'notification', status: 'confirmed', verification: 'sms', upiRef: expect.stringMatching(/^\d{12}$/) }]);
-  });
-
-  it('a pending bapp payment gets a notification for its amount and payee', async () => {
-    const { services } = await run({ entries: [debit('pay', { amount: 20000, merchantName: 'Sharma Tea Stall' })], steps: [] });
-    await expect(services.sms.sampleNotification('pay')).resolves.toEqual({ app: 'gpay', title: '₹200 paid to Sharma Tea Stall', body: 'UPI transaction completed', postedAt: NOW });
-  });
-});
-
-// Story 28: sample capture.
-describe('SmsService notification samples', () => {
-  it('turning samples off clears them and tells the listener', async () => {
-    const { services, paymentNotifications } = await run({ settings: { notificationSamples: true }, steps: [] });
-    await services.sms.simulateNotification({ app: 'gpay', title: '₹120 paid to Swiggy', body: 'Ref 612345678901', postedAt: NOW });
-    await expect(services.sms.notificationSamples()).resolves.toEqual([{ app: 'gpay', postedAt: NOW, title: '₹### paid to Swiggy', body: 'Ref ############', parsed: true }]);
-    await services.sms.setNotificationSamples(false);
-    await expect(services.sms.notificationSamples()).resolves.toEqual([]);
-    expect(paymentNotifications.config?.samples).toBe(false);
-  });
-
-  it('a skipped notification is kept as a sample but never read as a payment', async () => {
-    const { services } = await run({ settings: { notificationSamples: true }, steps: [] });
-    await expect(services.sms.simulateNotification({ app: 'gpay', title: '₹500 received from Ravi', body: '', postedAt: NOW })).rejects.toThrow(NotPaymentNotificationError);
-    await services.sms.simulateNotification({ app: 'gpay', title: '₹120 paid to Sharma Tea', body: '', postedAt: NOW });
-    await expect(services.sms.listUnassigned()).resolves.toMatchObject([{ amount: 12000 }]);
-    await expect(services.sms.notificationSamples()).resolves.toMatchObject([{ parsed: true }, { parsed: false }]);
-  });
-
-  it('share writes the samples to a text file and opens the share sheet', async () => {
-    const { services, repos } = await run({ settings: { notificationSamples: true }, steps: [] });
-    await services.sms.simulateNotification({ app: 'phonepe', title: 'Payment Successful', body: 'Paid ₹40 to Auto', postedAt: NOW });
-    const shared = await services.sms.shareNotificationSamples();
-    expect(shared).toEqual({ count: 1, shared: expect.any(Boolean), fileName: 'bapp-notification-samples-2026-12-20.txt' });
-    void repos;
   });
 });

@@ -13,16 +13,16 @@ import { useSetting } from './use-setting';
  * `share` resolves the share result, or undefined after a failure (kept in `shareState`).
  */
 export function useNotificationSamples() {
-  const { sms } = useServices();
+  const { paymentDetection } = useServices();
   const enabled = useSetting('notificationSamples');
   // Samples change on the phone without an app event; a toggle or share re-reads them.
   const [version, setVersion] = useState(0);
-  const samples = useServiceQuery<NotificationSample[]>(`samples-${version}`, (services) => services.sms.notificationSamples(), () => false);
+  const samples = useServiceQuery<NotificationSample[]>(`samples-${version}`, (services) => services.paymentDetection.notificationSamples());
   const toggle = useAction(async (on: boolean) => {
-    await sms.setNotificationSamples(on);
+    await paymentDetection.setNotificationSamples(on);
     setVersion((n) => n + 1);
   });
-  const share = useAction(() => sms.shareNotificationSamples());
+  const share = useAction(() => paymentDetection.shareNotificationSamples());
 
   return {
     /** The switch value. */

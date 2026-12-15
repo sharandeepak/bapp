@@ -1,13 +1,14 @@
 import { UPI_LIMIT } from '@/lib/money';
 import { periodKeyOf } from '@/lib/period';
 import type { PermissionState } from '@/types/device';
-import type { Entry, Paise, Wallet } from '@/types/ledger';
+import type { Paise, Wallet } from '@/types/ledger';
 import type { ParsedQr, QrParseError } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
-import { isOverspend, walletBalance } from './balance';
+import { walletBalance } from './balance';
 import { suggestWallet, type WalletSuggestion } from './categories';
 import type { Repositories, ServiceDeps } from './index';
+import { LedgerWrites } from './ledger-writes';
 import { parseUpiQr, prefillQrText, prefillQuery, type QrParseResult } from './upi-qr';
 
 /** Display names for the hand-off copy ("Pay ₹200 with GPay", "Open GPay yourself"). */
@@ -147,10 +148,14 @@ function toScan(result: QrParseResult): ScanResult {
  * SPEC.md sections 4 and 6, F2.
  */
 export class PaymentService {
+  private readonly writes: LedgerWrites;
+
   constructor(
     protected readonly repos: Repositories,
     protected readonly deps: ServiceDeps,
-  ) {}
+  ) {
+    this.writes = new LedgerWrites(repos, deps);
+  }
 
   parseQr(text: string): QrParseResult {
     return parseUpiQr(text);
@@ -230,15 +235,11 @@ export class PaymentService {
 
     const now = this.deps.clock.now();
     const periodKey = periodKeyOf(now);
-    const { available } = walletBalance(await this.repos.entries.totals({ walletId: wallet.id }), wallet.id, periodKey);
-    const { shortfall } = quotePayment(available, amount);
-    const overspend = isOverspend(wallet, available, amount);
+    const { available, overspend, shortfall } = await this.writes.checkSpend(wallet, amount, periodKey);
     if (overspend && !input.payAnyway) return { status: 'not-enough', walletName: wallet.name, available, shortfall };
 
-    const entry: Entry = {
-      id: this.deps.ids.next(),
+    const entry = await this.writes.addDebit({
       walletId: wallet.id,
-      kind: 'debit',
       status: 'pending',
       amount,
       periodKey,
@@ -249,12 +250,9 @@ export class PaymentService {
       merchantUpiId: qr.payeeUpiId,
       merchantName: qr.payeeName,
       merchantMcc: qr.mcc,
-      upiRef: null,
-      smsId: null,
       note: input.note?.trim() || null,
       overspend,
-    };
-    await this.repos.entries.insert(entry, now);
+    });
     this.deps.events.emit({ type: 'entries-changed', walletIds: [wallet.id] });
 
     let memorySaved = false;

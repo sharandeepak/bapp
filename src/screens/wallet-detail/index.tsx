@@ -57,7 +57,9 @@ export function WalletDetail({ walletId }: { walletId: string }) {
     else router.replace('/');
   };
 
+  // A second tap while the first write runs is ignored, so it must not show the failure toast.
   const onCancel = async (id: string) => {
+    if (detail.cancelPending.isRunning()) return;
     haptics.impact('light');
     if ((await detail.cancelPending.run(id)) === undefined) {
       haptics.notify('error');
@@ -66,6 +68,7 @@ export function WalletDetail({ walletId }: { walletId: string }) {
   };
 
   const onPaid = async (id: string) => {
+    if (detail.markPaid.isRunning()) return;
     if ((await detail.markPaid.run(id)) === undefined) {
       haptics.notify('error');
       setToast({ id: Date.now(), text: "Couldn't mark it as paid. Try again.", kind: 'error' });

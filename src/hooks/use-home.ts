@@ -58,7 +58,7 @@ export function useHome() {
   const markPaid = useAction(async (id: string) => (await ledger.markPaid(id), true as const));
   const pending = usePendingEntries();
   // Only the newest rows: no load-more state and no in and out totals, which Home never shows.
-  const recent = useServiceQuery('recent', (s) => s.ledger.listEntries(RECENT_FILTER).then((page) => page.items.slice(0, RECENT_ROWS)), onLedgerChange);
+  const recent = useServiceQuery('recent', (s) => s.ledger.listEntries(RECENT_FILTER).then((page) => page.items.slice(0, RECENT_ROWS)), { events: onLedgerChange });
   const tileStyle = useSetting('tileStyle');
 
   const retry = () => {
@@ -88,7 +88,7 @@ export function useHome() {
           .map((w) => ({ id: w.id, emoji: w.icon, name: w.name, accent: w.colorKey, monthly: w.monthlyAmount, left: w.available, progress: leftShare(w), isOverspent: w.isOverspent })),
         resetLabel: `Resets ${shortDateOf(data.nextCreditAt)}`,
         tiles: data.wallets.map(walletTileView),
-        tileStyle: tileStyle.state.status === 'ready' ? tileStyle.state.value : 'soft',
+        tileStyle: tileStyle.state.status === 'ready' ? tileStyle.state.data : 'soft',
         pending: oldest ? { id: oldest.id, text: pendingText(oldest) } : null,
       },
     };

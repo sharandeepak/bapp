@@ -1,7 +1,10 @@
 // SPEC.md section 5, parsing. Pure: no storage, no clock. Tuned against masked samples in
-// sms-parse.test.ts; add a row there before changing a pattern.
+// modules/sms-inbox/contract/card-rules.json, which DebitSms.kt also runs; add a row there before
+// changing a pattern here or there.
 import { parseAmountInput } from '@/lib/money';
-import type { ParsedDebitSms } from '@/types/payments';
+import type { ParsedDebitSms, SignalOrigin } from '@/types/payments';
+
+import { bankForSmsSender } from './banks';
 
 /** DLT sender header: two-letter operator prefix, 3 to 9 letters or digits, optional one-letter suffix. */
 const BANK_SENDER = /^[A-Z]{2}-[A-Z0-9]{3,9}(-[A-Z])?$/i;
@@ -38,14 +41,6 @@ const NAME_PATTERNS = [
 ];
 
 const HAS_LETTER = /[a-z]/i;
-
-/**
- * Every pattern, in the order DebitSms.kt declares its copies. The outside-payment card parses SMS
- * in Kotlin before the app starts; sms-parse-kotlin.test.ts fails when the two lists drift.
- */
-export const PARSE_PATTERNS: readonly RegExp[] = [
-  BANK_SENDER, DEBIT_WORD, CREDIT_WORD, NOT_YET, UPI_WORD, ...AMOUNT_PATTERNS, UPI_ID, ...REF_PATTERNS, ...NAME_PATTERNS, HAS_LETTER,
-];
 
 /** SPEC.md section 5: true for a bank sender ID such as `AX-HDFCBK` or `JD-ICICIT-S`, false for a phone number. */
 export function isBankSender(sender: string): boolean {
@@ -93,4 +88,19 @@ export function parseBankSms(sender: string, body: string, _receivedAt: string):
     payeeName: payeeName(body),
     upiRef: firstMatch(body, REF_PATTERNS),
   };
+}
+
+/**
+ * The account a debit SMS names: "A/C *1234", "a/c **1234", "AC X1234", "A/c no. XX1234", "account
+ * ending 1234". Fewer than four digits (ICICI's "Acct XX123") names no account.
+ */
+const ACCOUNT = /\b(?:a\/c|ac|acct|account)(?:\s*(?:no\.?|number))?(?:\s*ending(?:\s*with)?)?\s*[:.]?\s*[x*]*(\d{3,})(?!\d)/i;
+
+/**
+ * SPEC.md section 5, tracked accounts: the bank (from the sender header) and the account's last
+ * four digits of a bank SMS. Either is null when the SMS does not say.
+ */
+export function parseSmsAccount(sender: string, body: string): Pick<SignalOrigin, 'bankId' | 'accountLast4'> {
+  const digits = ACCOUNT.exec(body)?.[1] ?? null;
+  return { bankId: bankForSmsSender(sender)?.id ?? null, accountLast4: digits !== null && digits.length >= 4 ? digits.slice(-4) : null };
 }

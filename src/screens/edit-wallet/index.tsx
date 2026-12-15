@@ -46,6 +46,8 @@ export function EditWallet({ walletId }: { walletId?: string }) {
   };
 
   const save = async () => {
+    // A second tap while the first save runs writes nothing, so it gets no haptic.
+    if (form.isSaving()) return;
     haptics.impact('light');
     const outcome = await form.save();
     if (outcome.status === 'created') {
@@ -60,6 +62,8 @@ export function EditWallet({ walletId }: { walletId?: string }) {
   };
 
   const archive = async () => {
+    // A second tap while archiving is ignored: no haptic and no failure.
+    if (form.isArchiving()) return;
     haptics.impact('heavy');
     if (await form.archive()) {
       setSheet('none');

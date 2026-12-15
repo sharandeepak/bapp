@@ -3,7 +3,7 @@
 // SPEC.md section 3: wallet entries query, cycle idempotency, one SMS one entry.
 import type { Entry, EntryQuery, Wallet } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository, type TotalsFilter } from './index';
+import { DuplicateUpiRefError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
 
 const NOW = '2026-12-20T04:30:00.000Z';
 
@@ -229,8 +229,8 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
 
     it('update patches only the given fields', async () => {
       const repo = await seeded();
-      await repo.update('d2', { status: 'confirmed', verification: 'sms', resolvedAt: NOW }, NOW);
-      expect(await repo.get('d2')).toEqual(entry('d2', { occurredAt: '2026-12-10T04:30:00.000Z', status: 'confirmed', verification: 'sms', resolvedAt: NOW }));
+      await repo.update('d2', { verification: 'sms', resolvedAt: NOW }, NOW);
+      expect(await repo.get('d2')).toEqual(entry('d2', { occurredAt: '2026-12-10T04:30:00.000Z', status: 'pending', verification: 'sms', resolvedAt: NOW }));
     });
 
     it('soft-deleted entries disappear from get, list and totals', async () => {
@@ -240,6 +240,43 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
       expect((await repo.list({ walletId: 'food', direction: 'out', limit: 50 })).items.map((e) => e.id)).not.toContain('d1');
       const confirmedDebits = (await repo.totals({ walletId: 'food' })).filter((t) => t.kind === 'debit' && t.status === 'confirmed');
       expect(confirmedDebits).toEqual([]);
+    });
+  });
+
+  // Architecture review bug 1: a status change applies only while the entry still has the status
+  // the caller read, so a cancel made during a scan is never overwritten by auto-confirm.
+  describe(`${name}: updateIf`, () => {
+    const CONFIRM: EntryPatch = { status: 'confirmed', verification: 'auto', resolvedAt: NOW };
+    const D2 = entry('d2', { occurredAt: '2026-12-10T04:30:00.000Z', status: 'pending' });
+
+    it.each<{ case: string; id: string; expected: 'pending' | 'confirmed' | 'cancelled'; applied: boolean; after: Entry }>([
+      { case: 'status still as expected: the patch applies', id: 'd2', expected: 'pending', applied: true, after: { ...D2, ...CONFIRM } as Entry },
+      { case: 'status changed since it was read: nothing is written', id: 'd2', expected: 'cancelled', applied: false, after: D2 },
+      { case: 'a confirmed entry guarded as pending is left alone', id: 'd1', expected: 'pending', applied: false, after: entry('d1', { occurredAt: '2026-12-05T04:30:00.000Z' }) },
+    ])('$case', async ({ id, expected, applied, after }) => {
+      const repo = await seeded();
+      await expect(repo.updateIf(id, expected, CONFIRM, NOW)).resolves.toBe(applied);
+      expect(await repo.get(id)).toEqual(after);
+    });
+
+    it('a cancel between the read and the write wins over auto-confirm', async () => {
+      const repo = await seeded();
+      await expect(repo.updateIf('d2', 'pending', { status: 'cancelled', resolvedAt: NOW }, NOW)).resolves.toBe(true);
+      await expect(repo.updateIf('d2', 'pending', CONFIRM, NOW)).resolves.toBe(false);
+      expect((await repo.get('d2'))?.status).toBe('cancelled');
+    });
+
+    it.each<{ case: string; id: string; patch: EntryPatch; error: unknown }>([
+      { case: 'a missing id throws', id: 'nope', patch: CONFIRM, error: Error },
+      { case: 'a soft-deleted id throws', id: 'gone', patch: CONFIRM, error: Error },
+      { case: 'a used UPI reference throws and writes nothing', id: 'd2', patch: { ...CONFIRM, upiRef: '612345678901' }, error: DuplicateUpiRefError },
+    ])('$case', async ({ id, patch, error }) => {
+      const repo = await seeded();
+      await repo.insert(entry('gone', { status: 'pending' }), NOW);
+      await repo.softDelete('gone', NOW);
+      await repo.update('d1', { upiRef: '612345678901' }, NOW);
+      await expect(repo.updateIf(id, 'pending', patch, NOW)).rejects.toThrow(error as typeof Error);
+      if (id === 'd2') expect(await repo.get('d2')).toEqual(D2);
     });
   });
 }

@@ -49,6 +49,8 @@ describe('entryTags', () => {
   it.each<{ case: string; e: Partial<Entry>; expected: string[] }>([
     { case: 'pending', e: { status: 'pending', verification: null, source: 'qr' }, expected: ['pending'] },
     { case: 'confirmed by SMS', e: { verification: 'sms', source: 'qr' }, expected: ['verified'] },
+    { case: 'confirmed by a bank email', e: { verification: 'email', source: 'qr' }, expected: ['verified'] },
+    { case: 'added from a bank email', e: { verification: 'email', source: 'email' }, expected: ['verified'] },
     { case: 'auto-confirmed is not verified', e: { verification: 'auto', source: 'qr' }, expected: ['not-verified'] },
     { case: 'manual has no verification tag', e: { verification: 'manual' }, expected: [] },
     { case: 'cancelled drops the other tags', e: { status: 'cancelled', verification: 'sms', overspend: true }, expected: ['cancelled'] },
@@ -207,12 +209,13 @@ describe('LedgerService.addExpense', () => {
     expect(flat).toMatchObject(expected);
   });
 
-  // A6: "Pay anyway" takes the wallet to available minus amount. Already below zero, the shortfall
-  // stays the amount (nothing left to cover it) and the wallet goes further below zero.
+  // A6 and F2: the shortfall is the amount minus what is left, the same number Pay shows
+  // (architecture review bug 2). "Pay anyway" takes the wallet that far below zero.
   it.each<{ case: string; spent: number; amount: number; expected: object }>([
     { case: 'balance above zero: overspend equals the shortfall', spent: 60000, amount: 56000, expected: { available: 40000, shortfall: 16000, overspendBy: 16000 } },
     { case: 'balance exactly zero: overspend is the amount', spent: 100000, amount: 4000, expected: { available: 0, shortfall: 4000, overspendBy: 4000 } },
-    { case: 'already overspent: overspend adds the debt', spent: 110000, amount: 4000, expected: { available: -10000, shortfall: 4000, overspendBy: 14000 } },
+    { case: 'already overspent: the shortfall adds the debt', spent: 110000, amount: 4000, expected: { available: -10000, shortfall: 14000, overspendBy: 14000 } },
+    { case: 'bug 2: balance -₹1, spend ₹5 is ₹6 short', spent: 100100, amount: 500, expected: { available: -100, shortfall: 600, overspendBy: 600 } },
   ])('not enough, $case', async ({ spent, amount, expected }) => {
     const { services } = await setup([credit('c-dec', 'food', 100000), entry('spent', { amount: spent })]);
     expect(await services.ledger.addExpense({ walletId: 'food', amount })).toEqual({ status: 'not-enough', ...expected });

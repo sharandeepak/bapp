@@ -1,20 +1,25 @@
 // Service registry. Every repository and service is listed here once, in PR1, so parallel PRs
 // only edit their own service and repository files. Add a field here only through the coordinator.
 import type { AuthRepository } from '@/repositories/auth';
-import type { BankSmsRepository } from '@/repositories/bank-sms';
+import type { BackgroundJobsRepository } from '@/repositories/background-jobs';
+import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
 import type { FilesRepository } from '@/repositories/files';
 import type { HapticsRepository } from '@/repositories/haptics';
+import type { MailRepository } from '@/repositories/mail';
 import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { MerchantsRepository } from '@/repositories/merchants';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
+import type { PhoneNotificationsRepository } from '@/repositories/phone-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
+import type { TrackedAccountsRepository } from '@/repositories/tracked-accounts';
 import type { UpiAppsRepository } from '@/repositories/upi-apps';
+import type { WalletCardRepository } from '@/repositories/wallet-card';
 import type { WalletsRepository } from '@/repositories/wallets';
 
 import { AuthService } from './auth-service';
@@ -25,10 +30,15 @@ import { AppEvents } from './events';
 import { HapticsService } from './haptics-service';
 import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
+import { FasterEmailService } from './gmail-trigger';
+import { EmailSignalQueue, MailSyncService } from './mail-sync';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
+import { ReviewService } from './review-service';
 import { SettingsService } from './settings-service';
+import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
+import { TrackedAccountsService } from './tracked-accounts';
 import { WalletService } from './wallet-service';
 
 export type Repositories = {
@@ -37,9 +47,10 @@ export type Repositories = {
   wallets: WalletsRepository;
   entries: EntriesRepository;
   merchants: MerchantsRepository;
-  bankSms: BankSmsRepository;
+  paymentSignals: PaymentSignalsRepository;
   maintenance: MaintenanceRepository;
   smsInbox: SmsInboxRepository;
+  walletCard: WalletCardRepository;
   paymentNotifications: PaymentNotificationsRepository;
   deviceSettings: DeviceSettingsRepository;
   upiApps: UpiAppsRepository;
@@ -48,6 +59,14 @@ export type Repositories = {
   camera: CameraRepository;
   files: FilesRepository;
   haptics: HapticsRepository;
+  /** Connected mailboxes for bank email (.scratch/bank-email/spec.md, mail access). */
+  mail: MailRepository;
+  /** Bank accounts seen in signals, and whether their debits count (SPEC.md section 5, tracked accounts). */
+  trackedAccounts: TrackedAccountsRepository;
+  /** Notifications bapp posts on the phone: the new-account question (SPEC.md section 5). */
+  phoneNotifications: PhoneNotificationsRepository;
+  /** Wakes bapp with no screen for background fetches (ticket 15). */
+  backgroundJobs: BackgroundJobsRepository;
 };
 
 export type ServiceDeps = {
@@ -72,7 +91,18 @@ export type Services = {
   payments: PaymentService;
   /** Payment detection setup: onboarding steps 4 to 8 and Settings > Payment detection. */
   paymentDetection: PaymentDetectionService;
+  /** The scan: reads every signal source, matches, pairs and places signals. */
   sms: SmsService;
+  /** To review: assign or ignore signals no wallet was found for. */
+  review: ReviewService;
+  /** Bank email: fetches connected mailboxes and queues debits for the scan. Refresh. */
+  mailSync: MailSyncService;
+  /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
+  simulator: SignalSimulatorService;
+  /** Tracked accounts: the first pick, and Track or Ignore in Settings or on the new-account notification. */
+  trackedAccounts: TrackedAccountsService;
+  /** Ticket 17: "Faster email detection", the listener's Gmail watch, on or off. */
+  fasterEmail: FasterEmailService;
   data: DataService;
 };
 
@@ -82,6 +112,9 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const haptics = new HapticsService(repos.haptics, settings);
   const events = new AppEvents();
   const deps: ServiceDeps = { ...base, settings, haptics, events };
+  const emailQueue = new EmailSignalQueue(settings);
+  const sms = new SmsService(repos, deps, emailQueue);
+  const mailSync = new MailSyncService(repos, deps, emailQueue, sms);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -92,7 +125,12 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     cycle: new CycleService(repos, deps),
     payments: new PaymentService(repos, deps),
     paymentDetection: new PaymentDetectionService(repos, deps),
-    sms: new SmsService(repos, deps),
-    data: new DataService(repos, deps),
+    sms,
+    review: new ReviewService(repos, deps),
+    mailSync,
+    simulator: new SignalSimulatorService(repos, deps, sms),
+    trackedAccounts: new TrackedAccountsService(repos, deps, sms),
+    fasterEmail: new FasterEmailService(repos, deps),
+    data: new DataService(repos, deps, mailSync),
   };
 }

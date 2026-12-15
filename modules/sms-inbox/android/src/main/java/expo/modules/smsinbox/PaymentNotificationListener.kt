@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 
 /**
  * Reads payment notifications from the UPI apps selected in Settings (.scratch/payment-signals/spec.md).
+ * A Gmail app notification goes to GmailTrigger (ticket 17), which reads only its sender name.
  * Notifications from any other package are ignored. Each one is parsed here; only the parsed
  * amount, payee, reference and time are queued for the app's next scan, and the outside-payment
  * card opens under the same rules as for a bank SMS, including the duplicate rule.
@@ -27,6 +28,10 @@ class PaymentNotificationListener : NotificationListenerService() {
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null) return
+    if (sbn.packageName in GmailTrigger.PACKAGES) {
+      GmailTrigger.handle(this, sbn)
+      return
+    }
     val config = NotificationSignalStore.config(this)
     if (!config.enabled && !config.samples) return
     val app = config.packages[sbn.packageName] ?: return
@@ -41,12 +46,11 @@ class PaymentNotificationListener : NotificationListenerService() {
     if (config.samples) NotificationSignalStore.addSample(this, app, sbn.postTime, title, body, debit != null)
     if (!config.enabled || debit == null) return
 
+    // The duplicate window and app names come from the card's published state (CardRules).
+    val rules = OutsideCardStore.readState(this)?.rules
     // Null: Android updated a notification already queued ("Processing" then "Paid" counts once).
-    val id = NotificationSignalStore.append(this, sbn.key, app, sbn.postTime, debit) ?: return
+    val id = NotificationSignalStore.append(this, sbn.key, app, sbn.postTime, debit, rules?.samePaymentMs) ?: return
     val signal = CardSignal(id, "notification", debit.amount, debit.upiRef, debit.payeeUpiId, System.currentTimeMillis())
-    PaymentCard.handle(this, debit, signal, sourceEnabled = true, sourceLabel = APP_NAMES[app])
+    PaymentCard.handle(this, debit, signal, sourceEnabled = true, sourceLabel = rules?.appNames?.get(app))
   }
 }
-
-/** Display names, as UPI_APP_NAMES in src/services/payment-service.ts. */
-private val APP_NAMES = mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM")

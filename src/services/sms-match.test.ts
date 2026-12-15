@@ -1,6 +1,6 @@
-import type { Entry } from '@/types/ledger';
+import type { Entry, Verification } from '@/types/ledger';
 
-import { dueForAutoConfirm, fitsPayment, matchSmsToHolds, upgradableBy, type SmsDebit, type SmsOutcome } from './sms-match';
+import { dueForAutoConfirm, fitsPayment, upgradableBy, type SmsDebit } from './sms-match';
 
 const T0 = '2026-12-20T04:30:00.000Z'; // payment started
 
@@ -40,116 +40,6 @@ describe('fitsPayment', () => {
   });
 });
 
-// SPEC.md section 5, matching and outcomes; section 12, two pending payments, late SMS, same SMS twice.
-describe('matchSmsToHolds', () => {
-  it.each<{ case: string; sms: SmsDebit[]; pending: Entry[]; auto: Entry[]; usedRefs: string[]; expected: SmsOutcome[] }>([
-    {
-      case: 'SMS matches the pending payment',
-      sms: [sms('s1', { upiRef: '612345678901' })], pending: [hold('p1')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }],
-    },
-    {
-      case: 'debit SMS with no pending payment is unassigned',
-      sms: [sms('s1')], pending: [], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'SMS that fits no rule is unassigned',
-      sms: [sms('s1', { amount: 30000 })], pending: [hold('p1')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'two pending payments, same amount, no UPI ID: the oldest wins',
-      sms: [sms('s1')],
-      pending: [hold('p2', { occurredAt: '2026-12-20T04:30:30.000Z' }), hold('p1')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }],
-    },
-    {
-      case: 'same start time: the lower id wins',
-      sms: [sms('s1')], pending: [hold('pb'), hold('pa')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'pa' }],
-    },
-    {
-      case: 'two SMS, two payments: each SMS confirms one payment, oldest first',
-      sms: [sms('s2', { receivedAt: '2026-12-20T04:32:00.000Z', upiRef: '612345678902' }), sms('s1', { upiRef: '612345678901' })],
-      pending: [hold('p1'), hold('p2', { occurredAt: '2026-12-20T04:30:30.000Z' })], auto: [], usedRefs: [],
-      expected: [
-        { smsId: 's1', kind: 'confirm', entryId: 'p1' },
-        { smsId: 's2', kind: 'confirm', entryId: 'p2' },
-      ],
-    },
-    {
-      case: 'two pending payments, one SMS: the second waits',
-      sms: [sms('s1')], pending: [hold('p1'), hold('p2')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }],
-    },
-    {
-      case: 'UPI ID picks the right payment even when it is not the oldest',
-      sms: [sms('s1', { payeeUpiId: 'coffee@okaxis' })],
-      pending: [hold('p1'), hold('p2', { occurredAt: '2026-12-20T04:30:30.000Z', merchantUpiId: 'coffee@okaxis' })], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p2' }],
-    },
-    {
-      case: 'rule 4: UPI reference already used is a duplicate',
-      sms: [sms('s1', { upiRef: '612345678901' })], pending: [hold('p1')], auto: [], usedRefs: ['612345678901'],
-      expected: [{ smsId: 's1', kind: 'duplicate' }],
-    },
-    {
-      case: 'same reference twice in one read: the second is a duplicate',
-      sms: [sms('s1', { upiRef: '612345678901' }), sms('s2', { receivedAt: '2026-12-20T04:31:05.000Z', upiRef: '612345678901' })],
-      pending: [hold('p1'), hold('p2')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }, { smsId: 's2', kind: 'duplicate' }],
-    },
-    {
-      case: 'same SMS id twice in one read: the second is a duplicate',
-      sms: [sms('s1'), sms('s1')], pending: [hold('p1'), hold('p2')], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }, { smsId: 's1', kind: 'duplicate' }],
-    },
-    {
-      case: 'a cancelled payment is not a hold',
-      sms: [sms('s1')], pending: [hold('p1', { status: 'cancelled' })], auto: [], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'late SMS that fits an auto-confirmed payment upgrades it',
-      sms: [sms('s1', { receivedAt: '2026-12-20T04:45:00.000Z', upiRef: '612345678901' })], pending: [], auto: [autoConfirmed('a1')], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'upgrade', entryId: 'a1' }],
-    },
-    {
-      case: 'a pending payment beats an auto-confirmed one',
-      sms: [sms('s1')], pending: [hold('p1')], auto: [autoConfirmed('a1', { occurredAt: '2026-12-20T04:29:30.000Z' })], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'confirm', entryId: 'p1' }],
-    },
-    {
-      case: 'late SMS that fits no auto-confirmed payment is unassigned',
-      sms: [sms('s1', { payeeUpiId: 'coffee@okaxis' })], pending: [], auto: [autoConfirmed('a1')], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'an auto-confirmed payment that already has an SMS is not upgraded again',
-      sms: [sms('s1')], pending: [], auto: [autoConfirmed('a1', { smsId: 's0', upiRef: '612345678900' })], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'late SMS that fits a payment you marked as paid upgrades it',
-      sms: [sms('s1')], pending: [], auto: [hold('m1', { status: 'confirmed', verification: 'manual' })], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'upgrade', entryId: 'm1' }],
-    },
-    {
-      case: 'a manual entry is never upgraded',
-      sms: [sms('s1')], pending: [], auto: [hold('m1', { status: 'confirmed', verification: 'manual', source: 'manual' })], usedRefs: [],
-      expected: [{ smsId: 's1', kind: 'unassigned' }],
-    },
-    {
-      case: 'empty read',
-      sms: [], pending: [hold('p1')], auto: [], usedRefs: [],
-      expected: [],
-    },
-  ])('$case', ({ sms: list, pending, auto, usedRefs, expected }) => {
-    expect(matchSmsToHolds(list, { pending, autoConfirmed: auto }, new Set(usedRefs))).toEqual(expected);
-  });
-});
-
 // SPEC.md section 5, outcomes: no match within 30 minutes.
 describe('dueForAutoConfirm', () => {
   it.each<{ case: string; pending: Entry[]; now: string; expected: string[] }>([
@@ -174,7 +64,7 @@ describe('dueForAutoConfirm', () => {
 // payment (SPEC.md section 12, late SMS), and a notification counts as one.
 describe('upgradableBy', () => {
   const REF = '612345678901';
-  it.each<{ case: string; entry: Entry; verification: 'sms' | 'notification'; upiRef: string | null; expected: boolean }>([
+  it.each<{ case: string; entry: Entry; verification: Verification; upiRef: string | null; expected: boolean }>([
     { case: 'auto-confirmed, by an SMS', entry: autoConfirmed('p'), verification: 'sms', upiRef: REF, expected: true },
     { case: 'auto-confirmed, by a notification', entry: autoConfirmed('p'), verification: 'notification', upiRef: null, expected: true },
     { case: 'marked paid QR payment, by a notification', entry: hold('p', { status: 'confirmed', verification: 'manual' }), verification: 'notification', upiRef: null, expected: true },
@@ -186,6 +76,11 @@ describe('upgradableBy', () => {
     { case: 'a reference on the entry, none on the signal', entry: hold('p', { status: 'confirmed', verification: 'notification', upiRef: REF }), verification: 'sms', upiRef: null, expected: false },
     { case: 'an expense added by hand is not a bapp payment', entry: hold('p', { status: 'confirmed', verification: 'manual', source: 'manual' }), verification: 'sms', upiRef: null, expected: false },
     { case: 'a pending payment is confirmed, not upgraded', entry: hold('p'), verification: 'sms', upiRef: null, expected: false },
+    // SPEC.md section 12: a bank email 2 hours after an auto-confirmed payment raises it to email.
+    { case: 'auto-confirmed, by a bank email', entry: autoConfirmed('p'), verification: 'email', upiRef: REF, expected: true },
+    { case: 'confirmed by a notification, by a bank email', entry: hold('p', { status: 'confirmed', verification: 'notification', smsId: 'n-1' }), verification: 'email', upiRef: REF, expected: true },
+    { case: 'confirmed by an SMS, by a bank email: equal, not raised', entry: hold('p', { status: 'confirmed', verification: 'sms', upiRef: REF, smsId: 's1' }), verification: 'email', upiRef: REF, expected: false },
+    { case: 'confirmed by a bank email, by an SMS: equal, not raised', entry: hold('p', { status: 'confirmed', verification: 'email', upiRef: REF, smsId: 'e-mb1-m1' }), verification: 'sms', upiRef: REF, expected: false },
   ])('$case', ({ entry, verification, upiRef, expected }) => {
     expect(upgradableBy(entry, verification, upiRef)).toBe(expected);
   });

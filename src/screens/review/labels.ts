@@ -1,5 +1,5 @@
 // Display labels for To review cards, in the design's format ("9:30 pm, 25 Nov").
-import type { BankSms } from '@/types/payments';
+import type { PaymentSignal } from '@/types/payments';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -12,7 +12,13 @@ export function timeLabel(iso: string): string {
   return `${hour12}:${minutes} ${hours < 12 ? 'am' : 'pm'}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
+/** Where a bank email came from (spec story 55): "HDFC Bank · XX4321". Null for an SMS or notification. */
+export function originLabel(sms: PaymentSignal): string | null {
+  if (sms.source !== 'email') return null;
+  return sms.accountLast4 ? `${sms.sender} · XX${sms.accountLast4}` : sms.sender;
+}
+
 /** The payee as the bank wrote it: name, else UPI ID, else the bank sender. */
-export function payeeLabel(sms: BankSms): string {
+export function payeeLabel(sms: PaymentSignal): string {
   return sms.payeeName ?? sms.payeeUpiId ?? sms.sender;
 }

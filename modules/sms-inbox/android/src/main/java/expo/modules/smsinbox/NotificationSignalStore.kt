@@ -8,6 +8,9 @@ import java.util.UUID
 /** What the app asked the listener to read (`configureAsync`). `packages` maps package name to app id. */
 data class ReaderConfig(val enabled: Boolean, val samples: Boolean, val packages: Map<String, String>)
 
+/** Ticket 17 (`configureGmailAsync`): whether to watch the Gmail app, and the bank sender names to match. */
+data class GmailConfig(val enabled: Boolean, val senderNames: List<String>)
+
 /**
  * Device-only storage for the payment notification listener (.scratch/payment-signals/spec.md):
  * the app's config, the queue of parsed payments the app reads on each scan, opt-in masked samples,
@@ -24,6 +27,9 @@ object NotificationSignalStore {
   private const val CONNECTED_AT = "connectedAtMs"
   private const val LAST_PAYMENT_AT = "lastPaymentAtMs"
   private const val LAST_BY_APP = "lastPaymentByApp"
+  private const val GMAIL_CONFIG = "gmailConfig"
+  /** Ticket 17: when a Gmail notification last asked for a fetch, until the app takes it. */
+  private const val GMAIL_REQUEST_AT = "gmailRequestAtMs"
 
   /** The app reads the queue on every open; older rows are long read. */
   private const val MAX_QUEUE = 200
@@ -63,17 +69,57 @@ object NotificationSignalStore {
     }
   }
 
+  @Synchronized
+  fun writeGmailConfig(context: Context, json: String) {
+    prefs(context).edit().putString(GMAIL_CONFIG, json).commit()
+  }
+
+  /** Watches nothing until the app has sent a config. */
+  @Synchronized
+  fun gmailConfig(context: Context): GmailConfig {
+    val raw = prefs(context).getString(GMAIL_CONFIG, null) ?: return GmailConfig(false, emptyList())
+    return try {
+      val o = JSONObject(raw)
+      val names = o.optJSONArray("senderNames") ?: JSONArray()
+      GmailConfig(o.optBoolean("enabled", false), (0 until names.length()).map { names.optString(it) }.filter { it.isNotBlank() })
+    } catch (e: Exception) {
+      GmailConfig(false, emptyList())
+    }
+  }
+
+  /**
+   * Keeps the newest request not yet taken: several before the app reads them are one fetch, and a
+   * fetch that started after the newest served them all. The one asked last, even if the clock moved back.
+   */
+  @Synchronized
+  fun markGmailRequest(context: Context, atMs: Long) {
+    prefs(context).edit().putLong(GMAIL_REQUEST_AT, atMs).commit()
+  }
+
+  /** The request's time in epoch ms, 0 for none, and clears it. */
+  @Synchronized
+  fun takeGmailRequest(context: Context): Long {
+    val p = prefs(context)
+    val at = p.getLong(GMAIL_REQUEST_AT, 0L)
+    if (at != 0L) p.edit().remove(GMAIL_REQUEST_AT).commit()
+    return at
+  }
+
   /**
    * Queues a parsed payment and returns its new signal id ("n-<app>-<uuid>"), or null when `key` is an
    * update of a notification already queued for the same payment (same amount, no reference
-   * conflict, within 10 minutes): Android updated it in place, so it stays one signal.
+   * conflict, within `windowMs`): Android updated it in place, so it stays one signal. `windowMs` is
+   * the duplicate window from the card's published state. Null (the app has not published since
+   * install or update) keeps only the window-free part: the same key with the same amount and the
+   * same reference is the same payment. Anything less is queued, because a payment counted twice
+   * shows in the app and can be deleted, while one dropped here would be lost without a trace.
    */
   @Synchronized
-  fun append(context: Context, key: String, app: String, postedAtMs: Long, debit: DebitSms): String? {
+  fun append(context: Context, key: String, app: String, postedAtMs: Long, debit: DebitSms, windowMs: Long?): String? {
     val p = prefs(context)
     val keys = jsonObject(p.getString(KEYS, null))
     val earlier = keys.optJSONObject(key)
-    if (earlier != null && isUpdate(earlier, debit, postedAtMs)) return null
+    if (earlier != null && isUpdate(earlier, debit, postedAtMs, windowMs)) return null
 
     // Same shape as notificationSignalId in notification-parse.ts: Entry detail reads the app from it.
     val id = "n-$app-" + UUID.randomUUID().toString()
@@ -158,11 +204,12 @@ object NotificationSignalStore {
     }.toString()
   }
 
-  private fun isUpdate(earlier: JSONObject, debit: DebitSms, postedAtMs: Long): Boolean {
+  private fun isUpdate(earlier: JSONObject, debit: DebitSms, postedAtMs: Long, windowMs: Long?): Boolean {
     if (earlier.optLong("amount", -1L) != debit.amount) return false
     val ref = if (earlier.isNull("upiRef")) null else earlier.optString("upiRef")
-    if (ref != null && debit.upiRef != null && ref != debit.upiRef) return false
-    return Math.abs(postedAtMs - earlier.optLong("postedAtMs", 0L)) <= SignalDedup.SAME_PAYMENT_MS
+    if (ref != null && debit.upiRef != null) return ref == debit.upiRef
+    if (windowMs == null) return false
+    return Math.abs(postedAtMs - earlier.optLong("postedAtMs", 0L)) <= windowMs
   }
 
   private fun jsonObject(raw: String?): JSONObject =

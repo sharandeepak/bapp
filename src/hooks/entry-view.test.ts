@@ -270,6 +270,7 @@ describe('verifyLine', () => {
   it.each<{ case: string; over: Partial<Entry>; expected: ReturnType<typeof verifyLine> }>([
     { case: 'pending waits for the SMS', over: { status: 'pending', verification: null, source: 'qr' }, expected: { text: 'Waiting for bank SMS', tone: 'warning' } },
     { case: 'SMS match is verified', over: { verification: 'sms', source: 'qr' }, expected: { text: 'Verified by bank SMS', tone: 'success' } },
+    { case: 'bank email match is verified', over: { verification: 'email', source: 'qr', smsId: 'e-mb1-m1' }, expected: { text: 'Verified by bank email', tone: 'success' } },
     { case: 'auto confirm is not verified', over: { verification: 'auto', source: 'qr' }, expected: { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' } },
     { case: 'manual has none', over: { verification: 'manual', source: 'manual' }, expected: null },
     { case: 'payment you marked as paid says so', over: { verification: 'manual', source: 'qr' }, expected: { text: 'Marked as paid by you', tone: 'muted' } },
@@ -296,6 +297,7 @@ describe('entryDetailView', () => {
     { case: 'expire', over: { kind: 'expire', amount: 3000, source: 'cycle', verification: null }, expected: { amountLabel: '₹30', subtitle: 'Unused money at month end' } },
     { case: 'manual note is the title, not repeated', over: { note: 'Coffee', source: 'manual' }, expected: { title: 'Coffee', subtitle: 'Added by hand', note: null, verify: null } },
     { case: 'assigned bank debit', over: { source: 'sms', verification: 'sms' }, expected: { subtitle: 'From a bank SMS' } },
+    { case: 'debit from a bank email', over: { source: 'email', verification: 'email', merchantUpiId: null }, expected: { subtitle: 'From a bank email' } },
     { case: 'story 30: an entry made from a GPay notification', over: { source: 'notification', verification: 'notification', smsId: 'n-gpay-1' }, expected: { subtitle: 'From GPay notification' } },
     { case: 'story 30: from a PhonePe notification, later verified by SMS', over: { source: 'notification', verification: 'sms', smsId: 'n-phonepe-1' }, expected: { subtitle: 'From PhonePe notification', verify: { text: 'Verified by bank SMS', tone: 'success' } } },
     { case: 'a notification entry with a UPI ID shows the UPI ID', over: { source: 'notification', verification: 'notification', smsId: 'n-gpay-1', merchantUpiId: 'tea@ybl' }, expected: { subtitle: 'tea@ybl', verify: { text: 'Verified by GPay notification', tone: 'success' } } },

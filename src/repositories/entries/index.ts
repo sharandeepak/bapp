@@ -1,8 +1,11 @@
-import type { Entry, EntryDirection, EntryQuery, EntryTotal, Page } from '@/types/ledger';
+import type { Entry, EntryDirection, EntryQuery, EntryStatus, EntryTotal, Page } from '@/types/ledger';
 
 export type EntryPatch = Partial<
   Pick<Entry, 'walletId' | 'status' | 'resolvedAt' | 'verification' | 'upiRef' | 'smsId' | 'note' | 'overspend'>
 >;
+
+/** A patch that leaves the status alone. A status change always goes through `updateIf`. */
+export type EntryFieldsPatch = Omit<EntryPatch, 'status'>;
 
 /**
  * Inclusive ISO 8601 bounds on `occurredAt`. Omit a field for no bound.
@@ -18,6 +21,31 @@ export class DuplicateUpiRefError extends Error {
   constructor(readonly upiRef: string) {
     super(`UPI reference ${upiRef} is already used by another entry`);
     this.name = 'DuplicateUpiRefError';
+  }
+}
+
+/**
+ * The entry is missing or soft-deleted. Thrown by writes that need a live entry, such as linking a
+ * payment signal to it (`payment_signals.entry_id` has no foreign key).
+ */
+export class EntryNotFoundError extends Error {
+  constructor(readonly entryId: string) {
+    super(`Entry ${entryId} not found`);
+    this.name = 'EntryNotFoundError';
+  }
+}
+
+/**
+ * Architecture review bug 1: the entry no longer has the status the caller read, so a write that
+ * depends on it is refused. Thrown by writes that change an entry together with another table.
+ */
+export class EntryStatusChangedError extends Error {
+  constructor(
+    readonly entryId: string,
+    readonly expected: EntryStatus,
+  ) {
+    super(`Entry ${entryId} is no longer ${expected}`);
+    this.name = 'EntryStatusChangedError';
   }
 }
 
@@ -49,7 +77,13 @@ export interface EntriesRepository {
    */
   insertCycle(entries: Entry[], now: string): Promise<number>;
   /** Throws when the id is missing, and `DuplicateUpiRefError` when the new `upiRef` is used by another entry. */
-  update(id: string, patch: EntryPatch, now: string): Promise<void>;
+  update(id: string, patch: EntryFieldsPatch, now: string): Promise<void>;
+  /**
+   * Applies `patch` only while the entry's status is `expected`, checked and written in one step.
+   * Returns false, and writes nothing, when the status has changed. Throws when the id is missing,
+   * and `DuplicateUpiRefError` when the new `upiRef` is used by another entry.
+   */
+  updateIf(id: string, expected: EntryStatus, patch: EntryPatch, now: string): Promise<boolean>;
   /** Throws when the id is missing. */
   softDelete(id: string, now: string): Promise<void>;
 }

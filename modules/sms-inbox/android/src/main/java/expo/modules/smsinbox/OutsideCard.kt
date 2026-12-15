@@ -2,20 +2,18 @@ package expo.modules.smsinbox
 
 /**
  * SPEC.md section 5, payments made outside bapp: when the card shows and which wallet it names.
- * Mirrors `knownWallet` and `tagForPayee` in src/services/categories.ts; the app resolves brand
- * words to wallets before it publishes, so this only matches words.
+ * Mirrors `knownWallet` and `brandWallet` in src/services/categories.ts; the app resolves brand
+ * words to wallets before it publishes, so this only matches words. The rule numbers come from the
+ * published state (`CardRules`), and modules/sms-inbox/contract/card-rules.json checks both sides.
  */
 object OutsideCard {
-  private const val HOLD_BEFORE_MS = 30 * 60_000L
-  private const val HOLD_AFTER_MS = 60_000L
-  private const val PREFIX_MIN = 5
   private const val MAX_TILES = 4
   private val SPLIT = Regex("[^a-z0-9]+")
   private val SPLIT_KEEP_CASE = Regex("[^A-Za-z0-9]+")
 
-  /** Rule 4: a bapp payment started between 30 minutes before and 1 minute after the SMS. */
-  fun nearHold(state: CardState, smsAtMs: Long): Boolean =
-    state.holds.any { (_, startedAt) -> smsAtMs - startedAt <= HOLD_BEFORE_MS && startedAt - smsAtMs <= HOLD_AFTER_MS }
+  /** Rule 4: a bapp payment started between `holdBeforeMs` before and `holdAfterMs` after the signal. */
+  fun nearHold(state: CardState, signalAtMs: Long): Boolean =
+    state.holds.any { (_, startedAt) -> signalAtMs - startedAt <= state.rules.holdBeforeMs && startedAt - signalAtMs <= state.rules.holdAfterMs }
 
   /**
    * Merchant memory (`memoryWallet`), then the first brand word that matches. Null when neither
@@ -24,9 +22,14 @@ object OutsideCard {
   fun knownWallet(state: CardState, sms: DebitSms): String? {
     val active = state.wallets.map { it.id }.toSet()
     memoryWallet(state, sms.payeeUpiId, sms.payeeName)?.let { return it }
-    val words = payeeWords(sms.payeeName, sms.payeeUpiId)
+    return brandWallet(state.brands, state.rules.brandPrefixMin, sms.payeeName, sms.payeeUpiId)?.takeIf { it in active }
+  }
+
+  /** The wallet of the first brand word in `brands` order that matches the payee, or null (`brandWallet` in categories.ts). */
+  fun brandWallet(brands: List<Pair<String, String?>>, prefixMin: Int, payeeName: String?, payeeUpiId: String?): String? {
+    val words = payeeWords(payeeName, payeeUpiId)
     if (words.isEmpty()) return null
-    return state.brands.firstOrNull { (word, _) -> words.any { wordMatches(word, it) } }?.second?.takeIf { it in active }
+    return brands.firstOrNull { (word, _) -> words.any { wordMatches(word, it, prefixMin) } }?.second
   }
 
   /**
@@ -39,8 +42,8 @@ object OutsideCard {
   }
 
   /**
-   * Mirrors `payeeNameKey` in src/services/notification-parse.ts (outside-card-kotlin.test.ts checks
-   * it): lower-case, each run of anything but a-z and 0-9 to one space, trimmed. Null without a letter.
+   * Mirrors `payeeNameKey` in src/services/notification-parse.ts (card-rules.json checks both):
+   * lower-case, each run of anything but a-z and 0-9 to one space, trimmed. Null without a letter.
    */
   fun payeeNameKey(name: String?): String? {
     if (name == null) return null
@@ -73,6 +76,18 @@ object OutsideCard {
     return shown
   }
 
+  /**
+   * The header line, `cardHeader` in src/services/outside-card.ts (card-rules.json, cardHeader):
+   * where the payment was seen ("Bank SMS" when unnamed), then "just now" under a minute (or ahead
+   * of the clock), else "3 min ago".
+   */
+  fun header(sourceLabel: String?, signalAtMs: Long, nowMs: Long): String {
+    val source = sourceLabel?.takeIf { it.isNotBlank() } ?: "Bank SMS"
+    // Integer division: a time ahead of the clock reads 0 or less, which is "just now".
+    val minutes = (nowMs - signalAtMs) / 60_000L
+    return if (minutes < 1) "$source · just now" else "$source · $minutes min ago"
+  }
+
   /** Whole days until the wallets reset, or null when unknown or already past (the app has not run since). */
   fun daysLeft(resetsAtMs: Long?, nowMs: Long): Int? {
     if (resetsAtMs == null || resetsAtMs <= nowMs) return null
@@ -89,7 +104,7 @@ object OutsideCard {
     }
   }
 
-  private fun wordMatches(brand: String, word: String) = word == brand || (brand.length >= PREFIX_MIN && word.startsWith(brand))
+  private fun wordMatches(brand: String, word: String, prefixMin: Int) = word == brand || (brand.length >= prefixMin && word.startsWith(brand))
 
   private fun payeeWords(name: String?, upiId: String?): List<String> {
     val handle = upiId?.substringBefore('@') ?: ""

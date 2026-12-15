@@ -1,17 +1,15 @@
 import { WALLETS } from '@/repositories/entries/contract';
-import type { SmsInboxRepository } from '@/repositories/sms-inbox';
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry } from '@/types/ledger';
-import type { BankSms, InboxSms } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal, type InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 
 import { fixedClock } from './clock';
 import type { AppEvent } from './events';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
-import { SmsNotInReviewError, SmsSimulatorUnavailableError, WalletUnavailableError } from './sms-service';
 
 const T0 = '2026-12-20T04:30:00.000Z'; // payment started
 const ONBOARDED = '2026-12-01T00:00:00.000Z';
@@ -32,11 +30,11 @@ function inbox(id: string, over: { at?: string; amount?: string; upi?: string; r
   return { id, sender, receivedAt: at, body: `Rs.${amount} debited from a/c **1234 on 20-12-26 to VPA ${upi}(UPI Ref No ${ref}). Not you? Call 18002586161` };
 }
 
-function savedSms(id: string, over: Partial<BankSms> = {}): BankSms {
+function savedSms(id: string, over: Partial<PaymentSignal> = {}): PaymentSignal {
   return {
     id, receivedAt: '2026-12-20T04:31:00.000Z', sender: 'AX-HDFCBK', amount: 20000,
     payeeUpiId: 'tea@okaxis', payeeName: null, upiRef: REF, status: 'unassigned', entryId: null,
-    source: 'sms', app: null, pairedId: null, ...over,
+    source: 'sms', app: null, pairedId: null, ...NO_ORIGIN, ...over,
   };
 }
 
@@ -46,7 +44,7 @@ type Setup = {
   settings?: Partial<Settings>;
   entries?: Entry[];
   inbox?: InboxSms[];
-  saved?: BankSms[];
+  saved?: PaymentSignal[];
 };
 
 async function setup(s: Setup = {}) {
@@ -58,10 +56,11 @@ async function setup(s: Setup = {}) {
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, now);
   for (const w of WALLETS) await repos.wallets.insert(w, now);
   for (const e of s.entries ?? []) await repos.entries.insert(e, now);
-  for (const b of s.saved ?? []) await repos.bankSms.insert(b, now);
+  for (const b of s.saved ?? []) await repos.paymentSignals.insert(b, now);
   for (const m of s.inbox ?? []) smsInbox.simulate(m);
   const events: AppEvent[] = [];
-  services.events.subscribe((e) => events.push(e));
+  // A sample SMS names an account, so a scan also emits `accounts-changed`; tracked-accounts.test.ts covers it.
+  services.events.subscribe((e) => e.type !== 'accounts-changed' && events.push(e));
   return { now, repos, services, events, smsInbox };
 }
 
@@ -119,7 +118,7 @@ describe('SmsService.scanAndMatch reading', () => {
     const { services, repos } = await setup(s);
     const result = await services.sms.scanAndMatch();
     expect(result.read).toBe(read);
-    expect((await repos.bankSms.listByStatus('unassigned')).map((b) => b.id)).toEqual(unassigned);
+    expect((await repos.paymentSignals.listByStatus('unassigned')).map((b) => b.id)).toEqual(unassigned);
     expect(await repos.settings.get('lastSmsScanAt')).toBe(lastSmsScanAt);
   });
 });
@@ -130,7 +129,7 @@ describe('SmsService.scanAndMatch outcomes', () => {
     case: string;
     setup: Setup;
     entries: Record<string, Partial<Entry> | null>;
-    sms: Record<string, Pick<BankSms, 'status' | 'entryId'> | null>;
+    sms: Record<string, Pick<PaymentSignal, 'status' | 'entryId'> | null>;
     confirmed: string[];
     autoConfirmed: string[];
     events: AppEvent['type'][];
@@ -270,7 +269,7 @@ describe('SmsService.scanAndMatch outcomes', () => {
     const result = await services.sms.scanAndMatch();
     for (const [id, expected] of Object.entries(entries)) expect(await repos.entries.get(id)).toEqual(expected);
     for (const [id, expected] of Object.entries(sms)) {
-      const row = await repos.bankSms.get(id);
+      const row = await repos.paymentSignals.get(id);
       expect(row && { status: row.status, entryId: row.entryId }).toEqual(expected);
     }
     expect(result.confirmed.map((e) => e.id)).toEqual(confirmed);
@@ -295,135 +294,119 @@ describe('SmsService.scanAndMatch outcomes', () => {
   });
 });
 
-// SPEC.md F3: To review list, badge, assign and ignore.
-describe('SmsService review', () => {
-  const unassigned = [
-    savedSms('old', { receivedAt: '2026-12-19T04:31:00.000Z', upiRef: '600000000001' }),
-    savedSms('new', { upiRef: '600000000002', payeeName: 'SHARMA TEA' }),
-    savedSms('done', { upiRef: '600000000003', status: 'ignored' }),
-  ];
-
-  it('listUnassigned is newest first and reviewCount counts them', async () => {
-    const { services } = await setup({ saved: unassigned });
-    expect((await services.sms.listUnassigned()).map((s) => s.id)).toEqual(['new', 'old']);
-    await expect(services.sms.reviewCount()).resolves.toBe(2);
-  });
-
-  it.each<{ case: string; walletId: string; entries: Entry[]; expected: Partial<Entry> }>([
+// Architecture review bug 1: the scan reads pending payments, then waits on the SMS inbox. A
+// payment you cancel in that gap stays cancelled: neither auto-confirm nor an SMS confirms it. A
+// payment you mark as paid in that gap is not auto-confirmed, and its SMS raises it to `sms`
+// (SPEC.md section 12, SMS after marked as paid), never a second entry.
+describe('SmsService.scanAndMatch with a status change during the scan', () => {
+  it.each<{
+    case: string;
+    setup: Setup;
+    during: 'cancel' | 'paid';
+    entry: Pick<Entry, 'status' | 'verification'>;
+    confirmed: string[];
+    upgraded: string[];
+    autoConfirmed: string[];
+    sms: Record<string, Pick<PaymentSignal, 'status' | 'entryId'>>;
+  }>([
     {
-      case: 'assign creates a confirmed sms debit in the wallet',
-      walletId: 'food', entries: [],
-      expected: { overspend: true },
+      case: 'payment past 30 minutes cancelled mid-scan is not auto-confirmed',
+      setup: { now: '2026-12-20T05:01:00.000Z', entries: [hold('p1')] },
+      during: 'cancel', entry: { status: 'cancelled', verification: null },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: {},
     },
     {
-      case: 'assign within the balance is not an overspend',
-      walletId: 'food',
-      entries: [hold('credit', { kind: 'credit', status: 'confirmed', amount: 100000, source: 'cycle', merchantUpiId: null, merchantName: null, merchantMcc: null, occurredAt: '2026-12-01T00:00:00.000Z' })],
-      expected: { overspend: false },
+      case: 'payment cancelled mid-scan is not confirmed by its SMS, which goes to To review',
+      setup: { entries: [hold('p1')], inbox: [inbox('s1')] },
+      during: 'cancel', entry: { status: 'cancelled', verification: null },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: { s1: { status: 'unassigned', entryId: null } },
     },
-  ])('$case', async ({ walletId, entries, expected }) => {
-    const { services, repos, events } = await setup({ saved: unassigned, entries });
-    const entry = await services.sms.assign('new', walletId);
-    const full: Entry = {
-      id: 'id-1', walletId, kind: 'debit', status: 'confirmed', amount: 20000, periodKey: '2026-12',
-      occurredAt: '2026-12-20T04:31:00.000Z', resolvedAt: NOW, source: 'sms', verification: 'sms',
-      merchantUpiId: 'tea@okaxis', merchantName: 'SHARMA TEA', merchantMcc: null, upiRef: '600000000002', smsId: 'new',
-      note: null, overspend: false, ...expected,
+    {
+      case: 'payment past 30 minutes marked paid mid-scan stays manual, not auto',
+      setup: { now: '2026-12-20T05:01:00.000Z', entries: [hold('p1')] },
+      during: 'paid', entry: { status: 'confirmed', verification: 'manual' },
+      confirmed: [], upgraded: [], autoConfirmed: [], sms: {},
+    },
+    {
+      case: 'payment marked paid mid-scan: its SMS raises it to sms, no second entry',
+      setup: { entries: [hold('p1')], inbox: [inbox('s1')] },
+      during: 'paid', entry: { status: 'confirmed', verification: 'sms' },
+      confirmed: [], upgraded: ['p1'], autoConfirmed: [], sms: { s1: { status: 'matched', entryId: 'p1' } },
+    },
+  ])('$case', async ({ setup: s, during, entry, confirmed, upgraded, autoConfirmed, sms }) => {
+    const { repos, services, smsInbox } = await setup(s);
+    const read = smsInbox.readSince.bind(smsInbox);
+    smsInbox.readSince = async (iso) => {
+      await (during === 'cancel' ? services.ledger.cancelPending('p1') : services.ledger.markPaid('p1'));
+      return read(iso);
     };
-    expect(entry).toEqual(full);
-    expect(await repos.entries.get('id-1')).toEqual(full);
-    expect(await repos.bankSms.get('new')).toMatchObject({ status: 'assigned', entryId: 'id-1' });
-    await expect(services.sms.reviewCount()).resolves.toBe(1);
-    expect(events).toEqual([{ type: 'entries-changed', walletIds: [walletId] }, { type: 'review-changed' }]);
-  });
-
-  it('assign to Other with no monthly amount is not an overspend', async () => {
-    const { services, repos } = await setup({ saved: unassigned });
-    await repos.wallets.insert({ ...WALLETS[0], id: 'other', name: 'Other', isSystem: true, monthlyAmount: 0 }, NOW);
-    await expect(services.sms.assign('new', 'other')).resolves.toMatchObject({ walletId: 'other', overspend: false });
-  });
-
-  it.each<{ case: string; smsId: string; walletId: string; error: new (id: string) => Error }>([
-    { case: 'assign of a missing SMS throws', smsId: 'nope', walletId: 'food', error: SmsNotInReviewError },
-    { case: 'assign of an ignored SMS throws', smsId: 'done', walletId: 'food', error: SmsNotInReviewError },
-    { case: 'assign to a missing wallet throws', smsId: 'new', walletId: 'nope', error: WalletUnavailableError },
-    { case: 'assign to an archived wallet throws', smsId: 'new', walletId: 'archived', error: WalletUnavailableError },
-  ])('$case', async ({ smsId, walletId, error }) => {
-    const { services, repos, events } = await setup({ saved: unassigned });
-    await repos.wallets.insert({ ...WALLETS[0], id: 'archived', archivedAt: NOW }, NOW);
-    await expect(services.sms.assign(smsId, walletId)).rejects.toThrow(error);
-    expect(await repos.entries.get('id-1')).toBeNull();
-    expect(events).toEqual([]);
-  });
-
-  it.each<{ case: string; smsId: string; error: (new (id: string) => Error) | null; count: number }>([
-    { case: 'ignore hides the SMS from review', smsId: 'new', error: null, count: 1 },
-    { case: 'ignore of an ignored SMS throws', smsId: 'done', error: SmsNotInReviewError, count: 2 },
-    { case: 'ignore of a missing SMS throws', smsId: 'nope', error: SmsNotInReviewError, count: 2 },
-  ])('$case', async ({ smsId, error, count }) => {
-    const { services, events } = await setup({ saved: unassigned });
-    if (error) await expect(services.sms.ignore(smsId)).rejects.toThrow(error);
-    else await services.sms.ignore(smsId);
-    await expect(services.sms.reviewCount()).resolves.toBe(count);
-    expect(events).toEqual(error ? [] : [{ type: 'review-changed' }]);
+    const result = await services.sms.scanAndMatch();
+    expect(await repos.entries.get('p1')).toMatchObject(entry);
+    expect((await repos.entries.list({ direction: 'out', limit: 50 })).items.map((e) => e.id)).toEqual(['p1']);
+    expect(result.confirmed.map((e) => e.id)).toEqual(confirmed);
+    expect(result.upgraded.map((e) => e.id)).toEqual(upgraded);
+    expect(result.autoConfirmed.map((e) => e.id)).toEqual(autoConfirmed);
+    for (const [id, expected] of Object.entries(sms)) expect(await repos.paymentSignals.get(id)).toMatchObject(expected);
   });
 });
 
-// SPEC.md section 5, where it works: the web "Simulate bank SMS" panel feeds the matcher.
-describe('SmsService simulate', () => {
-  it.each<{ case: string; entry: Entry; expected: Partial<Entry> }>([
-    { case: 'payment with a UPI ID is confirmed by its sample SMS', entry: hold('p1'), expected: { status: 'confirmed', verification: 'sms', smsId: 'sim-id-1' } },
-    { case: 'payment without a UPI ID is confirmed by its sample SMS', entry: hold('p1', { merchantUpiId: null }), expected: { status: 'confirmed', verification: 'sms', smsId: 'sim-id-1' } },
-    { case: 'odd paise survive the sample', entry: hold('p1', { amount: 12345 }), expected: { status: 'confirmed', verification: 'sms', amount: 12345 } },
-    { case: 'lakhs with grouping survive the sample', entry: hold('p1', { amount: 1_23_456_78 }), expected: { status: 'confirmed', verification: 'sms', amount: 1_23_456_78 } },
-  ])('$case', async ({ entry, expected }) => {
-    // SMS reading is off and unavailable, as on web: the simulator still reaches the matcher.
-    const { services, repos, events } = await setup({ permission: 'unavailable', settings: { smsEnabled: false }, entries: [entry] });
-    const result = await services.sms.simulatePayment('p1');
-    expect(result.confirmed.map((e) => e.id)).toEqual(['p1']);
-    expect(await repos.entries.get('p1')).toMatchObject(expected);
-    expect(events.map((e) => e.type)).toEqual(['entries-changed', 'payment-confirmed']);
-  });
-
-  it.each<{ case: string; entries: Entry[]; entryId: string }>([
-    { case: 'missing payment', entries: [], entryId: 'p1' },
-    { case: 'payment no longer pending', entries: [hold('p1', { status: 'confirmed' })], entryId: 'p1' },
-  ])('sampleDebitSms throws for a $case', async ({ entries, entryId }) => {
-    const { services } = await setup({ entries });
-    await expect(services.sms.sampleDebitSms(entryId)).rejects.toThrow(/no longer waiting/);
-  });
-
-  it('sample SMS parses back to the payment', async () => {
-    const { services } = await setup({ entries: [hold('p1')] });
-    await expect(services.sms.sampleDebitSms('p1')).resolves.toMatchObject({ id: 'sim-id-1', sender: 'AX-HDFCBK', receivedAt: NOW });
-  });
-
-  it('a reader without simulate throws', async () => {
-    const card = new MemorySmsInboxRepository();
-    const smsInbox: SmsInboxRepository = {
-      permission: async () => 'granted' as const, requestPermission: async () => 'granted' as const, readSince: async () => [],
-      cardAccess: () => card.cardAccess(), requestCardAccess: () => card.requestCardAccess(), publishCardState: (s) => card.publishCardState(s),
-      listCardChoices: () => card.listCardChoices(), removeCardChoices: (ids) => card.removeCardChoices(ids),
+// Speed rule: the app polls every 5 s while a payment is pending, and each poll re-reads the last
+// 2 minutes. Only signals not saved before load the signals and debits around them, and no query
+// runs per signal or wallet the planner already has.
+describe('SmsService.scanAndMatch loads', () => {
+  const notif = (over: Partial<PaymentSignal>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
+  const added = hold('p9', { status: 'confirmed', verification: 'notification', source: 'notification', amount: 50000, merchantUpiId: null, resolvedAt: T0 });
+  it.each<{ case: string; setup: Setup; memory?: boolean; nearby: number; linked: number; debits: number; entryReads: number; walletReads: number }>([
+    {
+      case: 'a read of repeats only loads no saved signals or debits',
+      setup: { entries: [hold('p1')], inbox: [inbox('s1')], saved: [savedSms('s1')] },
+      nearby: 0, linked: 0, debits: 0, entryReads: 0, walletReads: 0,
+    },
+    {
+      case: 'a fresh signal loads the signals and debits around it once',
+      setup: { inbox: [inbox('s1')] },
+      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
+    },
+    {
+      case: 'a signal placed by memory reads no wallet by id',
+      setup: { inbox: [inbox('s1')] }, memory: true,
+      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
+    },
+    {
+      // Ticket 11: a paired signal may still take a third source, so its entry is read too.
+      case: 'a saved signal already paired is read for its entry once, with its linked signals in one call',
+      setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9', pairedId: 's0' })] },
+      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
+    },
+    {
+      case: 'an unpaired saved signal nearby is read for its entry once',
+      setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9' })] },
+      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
+    },
+  ])('$case', async ({ setup: s, memory, nearby, linked, debits, entryReads, walletReads }) => {
+    const { services, repos } = await setup(s);
+    if (memory) await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, NOW);
+    const spies = {
+      nearby: jest.spyOn(repos.paymentSignals, 'listReceivedBetween'),
+      linked: jest.spyOn(repos.paymentSignals, 'listLinked'),
+      debits: jest.spyOn(repos.entries, 'list'),
+      entryReads: jest.spyOn(repos.entries, 'get'),
+      walletReads: jest.spyOn(repos.wallets, 'get'),
     };
-    const services = createServices({ ...memoryRepositories(), smsInbox }, { clock: fixedClock(NOW), ids: sequentialIds() });
-    expect(services.sms.canSimulate()).toBe(false);
-    await expect(services.sms.simulate(inbox('s1'))).rejects.toThrow(SmsSimulatorUnavailableError);
+    const result = await services.sms.scanAndMatch();
+    if (memory) expect(result.added.map((e) => e.walletId)).toEqual(['food']);
+    expect({
+      nearby: spies.nearby.mock.calls.length,
+      linked: spies.linked.mock.calls.length,
+      debits: spies.debits.mock.calls.length,
+      entryReads: spies.entryReads.mock.calls.length,
+      walletReads: spies.walletReads.mock.calls.length,
+    }).toEqual({ nearby, linked, debits, entryReads, walletReads });
   });
 });
 
-// SPEC.md section 10: READ_SMS permission, and the "Read bank SMS" setting it turns on.
-describe('SmsService permission', () => {
-  it.each<{ case: string; permission: PermissionState; smsEnabled: boolean }>([
-    { case: 'granted turns SMS reading on', permission: 'granted', smsEnabled: true },
-    { case: 'denied leaves it off', permission: 'denied', smsEnabled: false },
-    { case: 'unavailable leaves it off', permission: 'unavailable', smsEnabled: false },
-  ])('$case', async ({ permission, smsEnabled }) => {
-    const { services, repos } = await setup({ permission, settings: { smsEnabled: false } });
-    await expect(services.sms.requestPermission()).resolves.toBe(permission);
-    await expect(services.sms.permission()).resolves.toBe(permission);
-    expect(await repos.settings.get('smsEnabled')).toBe(smsEnabled);
-  });
-
+// SPEC.md section 5, when it runs: polling continues while a payment is pending.
+describe('SmsService.hasPending', () => {
   it.each<{ case: string; entries: Entry[]; expected: boolean }>([
     { case: 'a pending debit means polling continues', entries: [hold('p1')], expected: true },
     { case: 'no pending debit stops polling', entries: [hold('p1', { status: 'confirmed' })], expected: false },

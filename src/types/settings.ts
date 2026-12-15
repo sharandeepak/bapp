@@ -1,4 +1,6 @@
 // Setting keys and value types from SPEC.md section 3.
+import type { BackgroundFetchState, MailFetchState, QueuedEmailSignal } from './fetch';
+import type { UnreadableEmails, UnsupportedBanks } from './mail';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -33,6 +35,41 @@ export type Settings = {
   upiNotifAnswers: Partial<Record<UpiAppId, UpiNotifAnswer>>;
   /** Keep the last 20 UPI notifications, digits masked, so the parser can be tuned. */
   notificationSamples: boolean;
+  /**
+   * .scratch/bank-email/spec.md, data: each mailbox's fetch state and the device's units today, for
+   * the fetch policy. Device only.
+   */
+  mailFetch: MailFetchState;
+  /**
+   * SPEC.md section 5, bank email: unreadable alerts per bank, with one masked sample each, for
+   * "3 bank emails couldn't be read" and Share sample. Device only.
+   */
+  unreadableEmails: UnreadableEmails;
+  /**
+   * .scratch/bank-email/spec.md, finding banks with unknown senders: alerts from banks bapp cannot
+   * read yet, counted from their senders, for "Found alerts from Canara Bank. Not supported yet".
+   * Device only.
+   */
+  unsupportedBanks: UnsupportedBanks;
+  /** SPEC.md section 5, tracked accounts: you picked the accounts to track. Until then every account counts. */
+  trackedAccountsPicked: boolean;
+  /**
+   * SPEC.md section 5, new account found: accounts (`bank:last4`) bapp already tried to ask about
+   * with a phone notification, so each is asked once. Device only.
+   */
+  accountsAsked: string[];
+  /**
+   * Ticket 15: bank email debits a fetch queued for the next scan. Kept here because a background
+   * fetch runs in a JS process that ends before the scan. Device only.
+   */
+  emailQueue: QueuedEmailSignal[];
+  /** Ticket 15: the follow-ups, paced waits and scheduled time the background wakes run. Device only. */
+  backgroundFetch: BackgroundFetchState;
+  /**
+   * Ticket 17, "Faster email detection": the notification listener also watches the Gmail app and
+   * asks for a fetch when a notification's sender name is a supported bank. Off until you turn it on.
+   */
+  emailFaster: boolean;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

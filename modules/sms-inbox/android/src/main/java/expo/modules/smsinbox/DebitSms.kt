@@ -2,14 +2,30 @@ package expo.modules.smsinbox
 
 import java.math.BigDecimal
 
+/**
+ * Kotlin copy of `parseSmsAccount` in src/services/sms-parse.ts (card-rules.json, smsAccount): the
+ * bank from the sender header, through the app's published `smsBanks`, and the account's last four
+ * digits. Either is null when the SMS does not say. Fewer than four digits names no account.
+ */
+object SmsAccountParser {
+  private val ACCOUNT = Regex("\\b(?:a/c|ac|acct|account)(?:\\s*(?:no\\.?|number))?(?:\\s*ending(?:\\s*with)?)?\\s*[:.]?\\s*[x*]*(\\d{3,})(?!\\d)", RegexOption.IGNORE_CASE)
+
+  fun parse(sender: String, body: String, smsBanks: Map<String, String>): SignalAccount {
+    val header = sender.trim().uppercase().split('-').getOrNull(1)?.takeIf { it.isNotEmpty() }
+    val digits = ACCOUNT.find(body)?.groupValues?.get(1)
+    return SignalAccount(header?.let { smsBanks[it] }, digits?.takeIf { it.length >= 4 }?.takeLast(4))
+  }
+}
+
 /** What the card needs from a bank debit SMS. Amount in paise. */
 data class DebitSms(val amount: Long, val payeeUpiId: String?, val payeeName: String?, val upiRef: String?)
 
 /**
  * Kotlin copy of `parseBankSms` in src/services/sms-parse.ts (SPEC.md section 5, parsing). The card
  * runs before the JavaScript app starts, so it cannot call the TypeScript parser. Keep the two in
- * step: change a pattern in both, and add the sample to sms-parse.test.ts. The TypeScript parser
- * still decides what is saved; a mismatch here shows one card too many or too few.
+ * step: change a pattern in both, and add the sample to modules/sms-inbox/contract/card-rules.json,
+ * which both run. The TypeScript parser still decides what is saved; a mismatch here shows one card
+ * too many or too few.
  */
 object DebitSmsParser {
   private val I = RegexOption.IGNORE_CASE

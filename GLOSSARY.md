@@ -54,6 +54,10 @@ _Avoid_: Using it for the wallet card
 An outside payment whose signal time is more than 10 minutes old when bapp learns of it. It never opens a wallet card.
 _Avoid_: Late payment, old transaction
 
+**Held debit**:
+A debit from an account the user has not answered "Track its debits?" for. It is counted nowhere until Track places it as a stale debit or Ignore drops it.
+_Avoid_: Pending debit, parked signal
+
 **To review**:
 The list of outside payments bapp could not place in a wallet on its own.
 _Avoid_: Inbox, unassigned list
@@ -75,3 +79,19 @@ _Avoid_: Hook, wake-up
 **Daily fuse**:
 The most mail-reading a device may do in one day. Reaching it stops fetches until local midnight. It guards against faults, not normal use.
 _Avoid_: Daily limit, quota, rate limit (that is Google's)
+
+**Unreadable alert**:
+An email from a supported bank's sender that looks like a debit alert, but whose fields the parser cannot find, usually because the bank changed its template. Counted per bank, never placed.
+_Avoid_: Failed email, parse error, broken email
+
+**Daily discovery**:
+The one fetch a day per mailbox that searches every supported bank, not only banks with tracked or undecided accounts, and counts alerts from unsupported banks. A mailbox's first sync is its discovery for that day.
+_Avoid_: Full scan, deep sync
+
+**Unsupported bank**:
+A bank whose alerts reach the mailbox but which has no bank profile yet. Its alerts are counted from their sender alone; bapp reads one only when the user taps Share sample.
+_Avoid_: Unknown bank (when the bank is named), unreadable bank
+
+**Masked sample**:
+The one part of an unreadable alert bapp keeps: the bank's sender address, subject and body with every digit replaced by `#`. Shared only when the user taps Share sample.
+_Avoid_: Raw sample, email copy

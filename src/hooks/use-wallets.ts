@@ -12,18 +12,18 @@ export type { WalletOverview, WalletUpdateResult, WalletView } from '@/services/
  * `data`: `WalletOverview`. Re-reads after any wallet or entry write.
  */
 export function useWalletOverview() {
-  return useServiceQuery('overview', (s) => s.wallets.overview(), onLedgerChange);
+  return useServiceQuery('overview', (s) => s.wallets.overview(), { events: onLedgerChange });
 }
 
 /** One wallet with its balance, for Wallet detail and Edit wallet. `data`: `WalletView`. */
 export function useWallet(id: string) {
-  return useServiceQuery(`wallet:${id}`, (s) => s.wallets.get(id), onLedgerChange);
+  return useServiceQuery(`wallet:${id}`, (s) => s.wallets.get(id), { events: onLedgerChange });
 }
 
 /** Wallet list for pickers and Manage wallets. Archived ones too when `includeArchived`. `data`: `WalletView[]`. */
 export function useWalletList(options: { includeArchived?: boolean } = {}) {
   const includeArchived = options.includeArchived ?? false;
-  return useServiceQuery(`wallets:${includeArchived}`, (s) => s.wallets.list({ includeArchived }), onLedgerChange);
+  return useServiceQuery(`wallets:${includeArchived}`, (s) => s.wallets.list({ includeArchived }), { events: onLedgerChange });
 }
 
 /**

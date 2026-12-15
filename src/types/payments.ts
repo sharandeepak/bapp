@@ -1,4 +1,5 @@
 // Payment and SMS types from SPEC.md sections 3, 5 and 6.
+import type { AccountKey, TrackedAccountState } from './accounts';
 import type { Paise, WalletColorKey } from './ledger';
 import type { ThemePreference, UpiAppId } from './settings';
 import type { SignalSource } from './signals';
@@ -23,7 +24,8 @@ export type MerchantMemory = {
   lastName: string;
 };
 
-export type BankSmsStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored';
+/** held: a debit from an account you have not answered "Track its debits?" for (SPEC.md section 5, tracked accounts). */
+export type PaymentSignalStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored' | 'held';
 
 /** A raw message from the SMS inbox. Never stored: only parsed fields are saved. */
 export type InboxSms = {
@@ -41,14 +43,32 @@ export type ParsedDebitSms = {
   upiRef: string | null;
 };
 
-/** Row of the `bank_sms` table: a payment signal, from a bank SMS or a UPI app notification. */
-export type BankSms = ParsedDebitSms & {
+/**
+ * Where a signal came from beyond its source (SPEC.md section 3, `payment_signals`). A bank email
+ * sets all four; an SMS or notification sets none today.
+ */
+export type SignalOrigin = {
+  /** The supported bank's id, such as `hdfc`, when known. */
+  bankId: string | null;
+  /** The account's last four digits, when the signal names the account. */
+  accountLast4: string | null;
+  /** Bank email only: the connected mailbox it was read from. */
+  mailboxId: string | null;
+  /** Bank email only: the provider's message id. */
+  messageId: string | null;
+};
+
+/** An SMS or notification signal: no bank, account, mailbox or message. */
+export const NO_ORIGIN: SignalOrigin = { bankId: null, accountLast4: null, mailboxId: null, messageId: null };
+
+/** Row of the `payment_signals` table: a payment signal, from a bank SMS, a UPI app notification or a bank email. */
+export type PaymentSignal = ParsedDebitSms & SignalOrigin & {
   id: string;
-  /** When the SMS arrived or the notification was posted. */
+  /** Signal time: when the SMS arrived, the notification was posted, or the bank email's printed or sent time. */
   receivedAt: string;
-  /** The bank sender ID, or the UPI app's name for a notification. */
+  /** The bank sender ID, the UPI app's name for a notification, or the bank's name for a bank email. */
   sender: string;
-  status: BankSmsStatus;
+  status: PaymentSignalStatus;
   entryId: string | null;
   source: SignalSource;
   /** The UPI app for a notification. Null for an SMS. */
@@ -123,6 +143,54 @@ export type CardState = {
   brands: { word: string; walletId: string | null }[];
   /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
   holds: { amount: Paise; startedAt: string }[];
+  /**
+   * Rule 6, tracked accounts: a debit opens a card only when its account counts. `picked` false
+   * (before the first pick) counts every account.
+   */
+  accounts: { picked: boolean; list: (AccountKey & { state: TrackedAccountState })[] };
+  /** Bank SMS header ("HDFCBK") to bank id, so the card finds the bank of an SMS as the app does. */
+  smsBanks: Record<string, string>;
+  /** The rule numbers the card applies, so Kotlin keeps no copy of them. */
+  rules: CardRules;
+};
+
+/**
+ * Rule constants the native card reads from the published state instead of its own source. Each
+ * comes from the TypeScript rule that owns it (`CARD_RULES` in src/services/outside-card.ts).
+ */
+export type CardRules = {
+  /** Duplicate rule: two signals of one payment arrive within this (inclusive). */
+  samePaymentMs: number;
+  /** Rule 4: a bapp payment started up to this long before the signal hides the card. */
+  holdBeforeMs: number;
+  /** Rule 4: or up to this long after it. */
+  holdAfterMs: number;
+  /** Brand words this long or longer also match the start of a longer word. */
+  brandPrefixMin: number;
+  /** UPI app id to the name the card shows ("GPay"). */
+  appNames: Record<UpiAppId, string>;
+  /** Rule 5: a signal opens the card only when its signal time is within this of now (inclusive). */
+  freshMs: number;
+};
+
+/**
+ * A request to open the wallet card for one payment signal. The native card still applies every
+ * card rule (settings, access, duplicate rule, pending bapp payment, "Ask about new merchants").
+ */
+export type CardRequest = {
+  signalId: string;
+  source: SignalSource;
+  amount: Paise;
+  upiRef: string | null;
+  payeeUpiId: string | null;
+  payeeName: string | null;
+  /** The signal time (glossary). */
+  signalAt: string;
+  /** Where the card says the payment was seen ("Bank email"). Null keeps the card's "Bank SMS". */
+  sourceLabel: string | null;
+  /** The bank and account the signal names, for rule 6 (tracked accounts). Null when it names none. */
+  bankId: string | null;
+  accountLast4: string | null;
 };
 
 /** Whether the card can show: SMS receive permission, then "Display over other apps". */

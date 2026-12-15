@@ -29,7 +29,7 @@ export function upiAppRows(choice: UpiAppChoice): UpiAppRowView[] {
 export function useUpiAppSummary() {
   const { state, retry } = useSetting('upiApps');
   if (state.status !== 'ready') return { state, retry };
-  const rows = upiAppRows(choiceFromSaved(state.value)).filter((row) => row.picked);
+  const rows = upiAppRows(choiceFromSaved(state.data)).filter((row) => row.picked);
   return { state: { status: 'ready' as const, rows }, retry };
 }
 
@@ -60,7 +60,7 @@ export function useUpiAppSettings() {
   const { state: saved, retry } = useSetting('upiApps');
   // The local choice keeps the full display order (unpicked apps too), which the saved list lacks.
   const [edited, setChoice] = useState<UpiAppChoice | null>(null);
-  const choice = edited ?? (saved.status === 'ready' ? choiceFromSaved(saved.value) : null);
+  const choice = edited ?? (saved.status === 'ready' ? choiceFromSaved(saved.data) : null);
   const save = useAction(async (next: UpiAppChoice) => {
     await settings.set('upiApps', savedUpiApps(next));
     await settings.set('preferredUpiApp', preferredUpiApp(next));

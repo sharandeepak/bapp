@@ -37,7 +37,7 @@ function RootStack() {
 
   // Until onboarding sets `onboardedAt`, only the onboarding routes exist, so every
   // other URL lands on /onboarding/welcome.
-  const onboarded = state.value !== null;
+  const onboarded = state.data !== null;
   const sheet = {
     presentation: "formSheet" as const,
     sheetAllowedDetents: [0.6, 1],
@@ -87,6 +87,7 @@ function RootStack() {
           <Stack.Screen name="settings/archived" />
           <Stack.Screen name="settings/upi-apps" />
           <Stack.Screen name="settings/payment-detection" />
+          <Stack.Screen name="settings/tracked-accounts" />
           <Stack.Screen name="quick-add" options={sheet} />
         </Stack.Protected>
       </Stack>

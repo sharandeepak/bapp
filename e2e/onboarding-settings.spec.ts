@@ -12,7 +12,7 @@ test.describe('Onboarding and Settings', () => {
 
     // Step 1: Welcome.
     await expect(page.getByTestId('onboarding-welcome-screen')).toBeVisible();
-    await expect(page.getByText('1 of 8')).toBeVisible();
+    await expect(page.getByText('1 of 9')).toBeVisible();
     await next('onboarding-welcome-screen');
 
     // Step 2: pre-filled wallets, locked Other, edit one, add one.
@@ -46,7 +46,7 @@ test.describe('Onboarding and Settings', () => {
 
     // Step 4: how bapp spots payments. Off Android, Continue goes straight to You're set.
     await expect(page.getByTestId('onboarding-how-it-works-screen')).toBeVisible();
-    await expect(page.getByText('4 of 8')).toBeVisible();
+    await expect(page.getByText('4 of 9')).toBeVisible();
     await expect(page.getByTestId('privacy-card')).toContainText('Everything stays on this phone');
     await expect(page.getByTestId('onboarding-how-it-works-screen').getByTestId('onboarding-next')).toHaveText('Continue');
     await next('onboarding-how-it-works-screen');
@@ -55,7 +55,7 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('onboarding-done-screen')).toBeVisible();
     await expect(page.getByTestId('onboarding-done-screen').getByText('Done', { exact: true })).toBeVisible();
     const summary = page.getByTestId('setup-summary');
-    await expect(summary.getByText('Android app only')).toHaveCount(7);
+    await expect(summary.getByText('Android app only')).toHaveCount(8);
     await expect(summary.getByText('Notification access')).toBeVisible();
     await expect(summary.getByText('CRED')).toBeVisible();
     await expect(summary.getByText('Fix')).toHaveCount(0);

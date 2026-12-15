@@ -164,6 +164,16 @@ export const ResetIcon = (p: IconProps) => (
   </LineIcon>
 );
 
+/** Two circling arrows: Refresh. */
+export const RefreshIcon = (p: IconProps) => (
+  <LineIcon {...p}>
+    <Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+    <Path d="M21 3v5h-5" />
+    <Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+    <Path d="M8 16H3v5" />
+  </LineIcon>
+);
+
 export const PencilIcon = (p: IconProps) => (
   <LineIcon {...p}>
     <Path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />

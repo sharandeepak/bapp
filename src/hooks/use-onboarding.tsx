@@ -14,7 +14,8 @@ import {
 } from '@/services/wallet-setup';
 
 import { useAction } from './use-action';
-import { useAppNotifCheck, useDeviceQuery } from './use-payment-detection';
+import { useAppNotifCheck } from './use-payment-detection';
+import { useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 import { useUpiChoiceEditor } from './use-upi-apps';
 import { useCompleteOnboarding } from './use-wallets';
@@ -104,7 +105,7 @@ export function onboardingProgress(step: OnboardingStep) {
  * and the bottom pill's label. While loading, the pill stays on its Android label.
  */
 export function useOnboardingNav(step: OnboardingStep) {
-  const { state, retry } = useDeviceQuery('onboarding-on-device', (s) => s.paymentDetection.onDevice());
+  const { state, retry } = useServiceQuery('onboarding-on-device', (s) => s.paymentDetection.onDevice(), { foreground: true });
   // A failed check counts as "not on Android": You're set still shows every row, and Settings can fix it later.
   const onDevice = state.status === 'ready' ? state.data : state.status === 'loading';
   return { ready: state.status !== 'loading', onDevice, next: nextStep(step, onDevice), cta: stepCta(step, onDevice), retry };
@@ -116,7 +117,7 @@ export function useOnboardingNav(step: OnboardingStep) {
  */
 export function useNotificationAccessStep() {
   const { paymentDetection, haptics } = useServices();
-  const { state, retry } = useDeviceQuery('onboarding-notification-access', (s) => s.paymentDetection.syncNotificationAccess());
+  const { state, retry } = useServiceQuery('onboarding-notification-access', (s) => s.paymentDetection.syncNotificationAccess(), { foreground: true });
   const opener = useAction(async (open: () => Promise<void>) => {
     void haptics.impact('light');
     await open();
@@ -134,7 +135,10 @@ export function useNotificationAccessStep() {
 export function useUpiNotificationsStep() {
   const { apps } = useDraft();
   const picked = savedUpiApps(apps);
-  const { state, retry } = useDeviceQuery(`onboarding-app-rows:${picked.join(',')}`, (s) => s.paymentDetection.appRows(picked), ['upiNotifAnswers']);
+  const { state, retry } = useServiceQuery(`onboarding-app-rows:${picked.join(',')}`, (s) => s.paymentDetection.appRows(picked), {
+    foreground: true,
+    settingKeys: ['upiNotifAnswers'],
+  });
   const check = useAppNotifCheck();
   return { state, retry, check };
 }
@@ -142,7 +146,7 @@ export function useUpiNotificationsStep() {
 /** Step 8, Wallet card: "Display over other apps", read again on return. */
 export function useWalletCardStep() {
   const { paymentDetection, haptics } = useServices();
-  const { state, retry } = useDeviceQuery('onboarding-overlay', (s) => s.paymentDetection.overlayAccess());
+  const { state, retry } = useServiceQuery('onboarding-overlay', (s) => s.paymentDetection.overlayAccess(), { foreground: true });
   const opener = useAction(async () => {
     void haptics.impact('light');
     await paymentDetection.openOverlaySettings();
@@ -154,11 +158,10 @@ export function useWalletCardStep() {
 export function useSetupSummary() {
   const { apps } = useDraft();
   const picked = savedUpiApps(apps);
-  return useDeviceQuery(
-    `onboarding-summary:${picked.join(',')}`,
-    async (s) => s.paymentDetection.setupSummary(picked, await s.sms.permission()),
-    ['upiNotifAnswers', 'smsEnabled', 'notificationsEnabled'],
-  );
+  return useServiceQuery(`onboarding-summary:${picked.join(',')}`, async (s) => s.paymentDetection.setupSummary(picked, await s.paymentDetection.smsPermission()), {
+    foreground: true,
+    settingKeys: ['upiNotifAnswers', 'smsEnabled', 'notificationsEnabled'],
+  });
 }
 
 /**
@@ -171,6 +174,8 @@ export function useFinishOnboarding() {
   const complete = useCompleteOnboarding();
 
   const finish = async (): Promise<boolean> => {
+    // A second tap while the first save runs would read as a failure and fire the error haptic.
+    if (complete.isRunning()) return false;
     const check = onboardingWalletInputs(wallets);
     if (!check.ok) {
       void haptics.notify('error');

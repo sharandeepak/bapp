@@ -1,0 +1,24 @@
+{
+  "about": "Ticket 17, faster email detection: rows for matching a Gmail app notification's sender name against supported banks. src/lib/sender-match.test.ts runs them against senderMatches (TypeScript) and GmailSenderMatchTest.kt against GmailSenderMatch (Kotlin). Change both copies and add the row here.",
+  "names": ["HDFC Bank", "ICICI Bank"],
+  "rows": [
+    { "case": "the HDFC alerts sender name", "title": "HDFC Bank InstaAlerts", "expected": true },
+    { "case": "the bank name alone", "title": "HDFC Bank", "expected": true },
+    { "case": "another supported bank", "title": "ICICI Bank", "expected": true },
+    { "case": "lower case", "title": "hdfc bank", "expected": true },
+    { "case": "upper case with a suffix", "title": "HDFC BANK LTD", "expected": true },
+    { "case": "two spaces between the words", "title": "HDFC  Bank", "expected": true },
+    { "case": "punctuation between the words", "title": "HDFC-Bank Alerts", "expected": true },
+    { "case": "an emoji after the name", "title": "HDFC Bank ✉", "expected": true },
+    { "case": "the name inside a longer sender name", "title": "Alerts from HDFC Bank", "expected": true },
+    { "case": "a person's name", "title": "Ravi Kumar", "expected": false },
+    { "case": "an empty title", "title": "", "expected": false },
+    { "case": "spaces only", "title": "   ", "expected": false },
+    { "case": "Gmail's summary of several emails", "title": "2 new messages", "expected": false },
+    { "case": "the bank's short name without Bank", "title": "HDFC", "expected": false },
+    { "case": "the words run together", "title": "HDFCBank", "expected": false },
+    { "case": "a longer word that starts like the name", "title": "MyHDFC Bank", "expected": false },
+    { "case": "a word that ends like the name", "title": "HDFC Bankers Club", "expected": false },
+    { "case": "a bank bapp does not support", "title": "Canara Bank", "expected": false }
+  ]
+}

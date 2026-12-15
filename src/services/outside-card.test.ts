@@ -88,12 +88,23 @@ const cw = (w: Wallet, over: Partial<CardWallet> = {}): CardWallet => ({
 });
 type Input = Parameters<typeof buildCardState>[0];
 const input = (over: Partial<Input> = {}): Input => ({
-  smsEnabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, wallets: [], memories: [], nameMemories: [], pending: [], totals: [], now: T, ...over,
+  smsEnabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, wallets: [], memories: [], nameMemories: [], pending: [], totals: [], accounts: [], picked: false, now: T, ...over,
 });
 /** 1 January 2027, 00:00 in India (tests run with TZ=Asia/Kolkata). */
 const JAN_1 = '2026-12-31T18:30:00.000Z';
+/** The rule numbers from SPEC.md section 5 and .scratch/payment-signals/spec.md, published for the card. */
+const RULES: CardState['rules'] = {
+  samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5,
+  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000,
+};
+/** Bank SMS headers from SPEC.md section 5 (banks.ts), as the card reads them. */
+const SMS_BANKS: CardState['smsBanks'] = {
+  SBIUPI: 'sbi', SBIINB: 'sbi', SBIPSG: 'sbi', CBSSBI: 'sbi', ATMSBI: 'sbi', BOBTXN: 'bob', BOBSMS: 'bob', BOBCRD: 'bob', HDFCBK: 'hdfc', HDFCBN: 'hdfc',
+  UNIONB: 'union', UBOI: 'union', PNBSMS: 'pnb', PUNBNK: 'pnb', CANBNK: 'canara', KOTAKB: 'kotak', KOTAK: 'kotak', AXISBK: 'axis', AXISB: 'axis',
+  INDBNK: 'indian', ICICIB: 'icici', ICICIT: 'icici', BOIIND: 'boi', IDFCFB: 'idfc', INDUSB: 'indusind', YESBNK: 'yes', FEDBNK: 'federal',
+};
 const base = (over: Partial<CardState> = {}): CardState => ({
-  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], ...over,
+  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], accounts: { picked: false, list: [] }, smsBanks: SMS_BANKS, rules: RULES, ...over,
 });
 
 describe('buildCardState', () => {
@@ -227,6 +238,23 @@ describe('buildCardState', () => {
       case: 'holds are pending debits only',
       input: input({ pending: [pending('a', { amount: 20000, occurredAt: at(-60_000) }), pending('b', { kind: 'adjust' }), pending('c', { status: 'confirmed' })] }),
       expected: base({ holds: [{ amount: 20000, startedAt: at(-60_000) }] }),
+    },
+    {
+      case: 'rule 6: tracked accounts in every state and the pick, without when each was first seen',
+      input: input({
+        picked: true,
+        accounts: [
+          { bankId: 'hdfc', last4: '4321', state: 'tracked', firstSeenAt: T },
+          { bankId: 'hdfc', last4: '9876', state: 'ignored', firstSeenAt: T },
+          { bankId: 'sbi', last4: '1111', state: 'undecided', firstSeenAt: T },
+        ],
+      }),
+      expected: base({ accounts: { picked: true, list: [{ bankId: 'hdfc', last4: '4321', state: 'tracked' }, { bankId: 'hdfc', last4: '9876', state: 'ignored' }, { bankId: 'sbi', last4: '1111', state: 'undecided' }] } }),
+    },
+    {
+      case: 'rule 6: before the first pick, accounts seen are still published',
+      input: input({ accounts: [{ bankId: 'hdfc', last4: '4321', state: 'undecided', firstSeenAt: T }] }),
+      expected: base({ accounts: { picked: false, list: [{ bankId: 'hdfc', last4: '4321', state: 'undecided' }] } }),
     },
   ])('$case', ({ input: i, expected }) => {
     expect(buildCardState(i)).toEqual(expected);

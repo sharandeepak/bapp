@@ -81,11 +81,14 @@ class SmsInboxModule : Module() {
     // Opens the card for one signal from a source the native side does not read itself (bank email).
     // Takes a `NativeCardRequest` (src/repositories/wallet-card/native.ts) as JSON. Every card rule
     // still applies (PaymentCard.handle). True when the card opened; false when a rule kept it shut,
-    // including while bapp itself is in front. A malformed request throws.
+    // including while bapp itself is in front. A malformed request throws. Writes card-asked to the
+    // background log, with whether it opened.
     AsyncFunction("showCardAsync") { json: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val request = CardRequestJson.parse(json) ?: throw CardRequestException()
-      PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
+      val shown = PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
+      BackgroundLogWriter.event(context, "card-asked", "shown" to shown)
+      shown
     }
 
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.

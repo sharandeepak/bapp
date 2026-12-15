@@ -1,12 +1,14 @@
 // Ticket 17, faster email detection (.scratch/bank-email/spec.md, fetch triggers and fetch policy;
 // SPEC.md section 5, bank email). Runs with TZ=Asia/Kolkata (jest setup): at(0) is 10:30 in India.
 // The memory payment notifications repository plays the native listener: `postGmail` is the Gmail
-// app posting a notification, and a match asks Android for a wake now, as the listener does.
-// `untilClosed` runs each wake on time with bapp closed, as WorkManager would.
+// app posting a notification, and a match asks Android for a one-off wake now, as the listener does.
+// `untilClosed` runs each wake on time with bapp closed, as WorkManager would (`src/testing/background.ts`):
+// a wake waits inside itself for a gap end or a retry due soon (ADR 0002).
 import { MemoryBackgroundJobsRepository } from '@/repositories/background-jobs/memory';
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
+import { playAndroid } from '@/testing/background';
 import { memoryRepositories } from '@/testing/services';
 import type { MailFetchState } from '@/types/fetch';
 import type { Entry, Wallet } from '@/types/ledger';
@@ -56,10 +58,10 @@ type Options = { start?: string; mailboxes?: Mailbox[]; entries?: Entry[]; fetch
 async function setup(over: Options = {}) {
   const clock = movableClock(over.start ?? at(0));
   const mail = new MemoryMailRepository(over.mailboxes ?? [mailbox('mb1')]);
-  const backgroundJobs = new MemoryBackgroundJobsRepository();
+  const backgroundJobs = new MemoryBackgroundJobsRepository(() => clock.now());
   const paymentNotifications = new MemoryPaymentNotificationsRepository(over.access ?? 'granted');
-  // The listener asks Android for a wake now; WorkManager holds one wake and replaces the one held.
-  paymentNotifications.onGmailAsk = (asked) => void backgroundJobs.wakeAt(asked);
+  // The listener asks Android for a wake now; WorkManager holds one one-off wake and replaces it.
+  paymentNotifications.onGmailAsk = () => void backgroundJobs.wakeNow();
   const walletCard = new MemoryWalletCardRepository('ready');
   const repos = { ...memoryRepositories(), mail, backgroundJobs, paymentNotifications, walletCard };
   await repos.settings.set('onboardedAt', CONNECTED, at(0));
@@ -83,19 +85,15 @@ async function setup(over: Options = {}) {
   const searched = (c: (typeof calls)[number], i: number) => c.kind === 'authorize' && calls.slice(i + 1).find((n) => n.mailboxId === c.mailboxId)?.kind === 'search';
   const byMailbox = () => calls.filter(searched).map((c) => `${c.mailboxId} ${c.at}`);
   const searches = () => byMailbox().map((k) => k.split(' ')[1]);
-  return { clock, mail, repos, jobs: backgroundJobs, listener: paymentNotifications, walletCard, services, build, searches, byMailbox };
+  const android = playAndroid(backgroundJobs, clock, build);
+  return { clock, mail, repos, jobs: backgroundJobs, android, listener: paymentNotifications, walletCard, services, build, searches, byMailbox };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 /** bapp stays closed until `until`: Android runs each wake on time, each in a new JS process. */
 async function untilClosed(s: Setup, until: string) {
-  for (let next = s.jobs.next; next !== null && next <= until; next = s.jobs.next) {
-    s.clock.set(next > s.clock.now() ? next : s.clock.now());
-    s.jobs.next = null; // WorkManager consumed the wake
-    await s.build().mailSync.background();
-  }
-  s.clock.set(until);
+  await s.android.until(until);
 }
 
 /** Keeps bapp open until `until`: runs every follow-up and wait on time, as the foreground hook does. */
@@ -165,15 +163,33 @@ describe('Faster email detection: a Gmail notification with bapp closed', () => 
     expect((await s.services.settings.get('emailQueue')).map((q) => q.signal.messageId)).toEqual(['m1']);
   });
 
-  it('the wake held for the schedule comes back after the Gmail fetch', async () => {
+  it('a Gmail wake books nothing after it: the repeating job keeps its time', async () => {
     const s = await setup();
     await s.services.mailSync.left();
-    expect(s.jobs.next).toBe(at(30 * MIN));
+    expect(s.jobs.repeatAt).toBe(at(30 * MIN));
     s.mail.deliver('mb1', hdfcEmail('m1', 5 * MIN));
     await postClosed(s, 5 * MIN);
     expect(s.jobs.next).toBe(at(5 * MIN));
     await untilClosed(s, at(5 * MIN));
-    expect(s.jobs.next).toBe(at(30 * MIN));
+    expect({ next: s.jobs.next, repeat: s.jobs.repeatAt }).toEqual({ next: null, repeat: at(30 * MIN) });
+  });
+
+  // ADR 0002: a one-off Gmail wake and the repeating run can land close together. A Gmail wake up to
+  // 5 minutes before the schedule runs it too (merge gap: no second Gmail call) and moves it on, so
+  // the repeating run right after fetches nothing.
+  it.each<{ case: string; postMs: number; expected: string[] }>([
+    { case: 'a notification 1 minute before the repeating run: one fetch', postMs: 29 * MIN, expected: [at(29 * MIN)] },
+    { case: 'exactly 5 minutes before: one fetch', postMs: 25 * MIN, expected: [at(25 * MIN)] },
+    { case: '6 minutes before: the repeating run fetches too', postMs: 24 * MIN, expected: [at(24 * MIN), at(30 * MIN)] },
+  ])('$case', async ({ postMs, expected }) => {
+    const s = await setup();
+    await s.services.mailSync.left();
+    // The repeating run before this one set the schedule for 11:00, the run at +30.
+    await s.repos.settings.set('backgroundFetch', { waits: {}, nextScheduleAt: at(30 * MIN), repeatMs: 30 * MIN }, at(0));
+    s.mail.deliver('mb1', hdfcEmail('m1', postMs));
+    await postClosed(s, postMs);
+    await untilClosed(s, at(40 * MIN));
+    expect(s.searches()).toEqual(expected);
   });
 
   it('two mailboxes: one notification fetches both once', async () => {
@@ -204,36 +220,36 @@ describe('Faster email detection: a Gmail notification with bapp closed', () => 
     expect(s.byMailbox()).toEqual(expected);
   });
 
-  // Bug: the wake for the second mailbox's gap end ran late, past the first mailbox's gap. The first
-  // was fetched again, and the empty result started a second retry.
-  it('two mailboxes, the second gap-end wake runs late: the first is not fetched again, one retry', async () => {
+  // Bug: the second mailbox's gap end ran late, past the first mailbox's gap. The first was fetched
+  // again, and the empty result started a second retry.
+  it('two mailboxes, Android ends the wake before the second gap end: a later wake fetches only the second, one retry', async () => {
     const fetchState: MailFetchState = { mailboxes: { ...fetchedAt(4 * MIN).mailboxes, ...fetchedAt(4 * MIN + 30 * SEC, 0, ['mb2']).mailboxes }, day: { key: '2026-12-14', units: 0 } };
     const s = await setup({ mailboxes: [mailbox('mb1'), mailbox('mb2')], fetchState });
     await s.services.mailSync.left();
     await postClosed(s, 5 * MIN);
     await untilClosed(s, at(6 * MIN));
-    expect(s.jobs.next).toBe(at(6 * MIN + 30 * SEC));
-    // Doze holds the wake for its gap end until 8:05 after T0.
-    s.jobs.next = null;
+    expect(s.android.waiting()).toBe(true);
+    // Android ends the process; the next wake runs at 8:05 after T0.
+    s.android.kill();
     s.clock.set(at(8 * MIN + 5 * SEC));
     await s.build().mailSync.background();
     await untilClosed(s, at(25 * MIN));
     expect(s.byMailbox()).toEqual([`mb1 ${at(6 * MIN)}`, `mb2 ${at(8 * MIN + 5 * SEC)}`, `mb1 ${at(8 * MIN + 5 * SEC)}`]);
   });
 
-  // Bug: a retry and a later notification's gap wait due at one late wake ran the retry first; the
-  // Gmail fetch then counted as already fetched, and its empty result never retried.
-  it('a retry and a gap wait due at one late wake: the Gmail fetch goes first and keeps its retry', async () => {
+  // Bug: a retry and a later notification due at one late wake ran the retry first; the Gmail fetch
+  // then counted as already fetched, and its empty result never retried.
+  it('a retry and a later notification due at one late wake: the Gmail fetch goes first and keeps its retry', async () => {
     const s = await setup();
     await s.services.mailSync.left();
     await postClosed(s, 5 * MIN);
     await postClosed(s, 5 * MIN + SEC);
     await untilClosed(s, at(5 * MIN + SEC));
-    expect(s.jobs.next).toBe(at(6 * MIN));
-    // Doze holds the wakes for the retry (6:00) and the gap end (7:00) until 7:30 after T0.
-    s.jobs.next = null;
+    // The first wake waits inside itself for its retry; the second notification's wake waits for it.
+    expect({ waiting: s.android.waiting(), next: s.jobs.next }).toEqual({ waiting: true, next: at(5 * MIN + SEC) });
+    // Android ends the first wake and holds the second until 7:30 after T0.
+    s.android.kill();
     s.clock.set(at(7 * MIN + 30 * SEC));
-    await s.build().mailSync.background();
     await untilClosed(s, at(25 * MIN));
     expect(s.searches()).toEqual([at(5 * MIN), at(7 * MIN + 30 * SEC), at(8 * MIN + 30 * SEC)]);
   });
@@ -253,14 +269,14 @@ describe('Faster email detection: a Gmail notification with bapp closed', () => 
     expect(s.searches()).toEqual([at(5 * MIN), at(7 * MIN + 30 * SEC), at(8 * MIN + 30 * SEC)]);
   });
 
-  it('a follow-up due at the same wake: the Gmail fetch goes first and keeps its retry', async () => {
+  it('a payment pending when bapp left: the Gmail fetch and its retry run closed, no follow-ups', async () => {
     const s = await setup({ entries: [pendingPayment] });
     await s.services.mailSync.opened();
     await s.services.mailSync.left();
     s.clock.set(at(2 * MIN));
     s.listener.postGmail(BANK, at(2 * MIN));
     await untilClosed(s, at(20 * MIN));
-    expect(s.searches()).toEqual([at(0), at(2 * MIN), at(3 * MIN), at(5 * MIN), at(10 * MIN)]);
+    expect(s.searches()).toEqual([at(0), at(2 * MIN), at(3 * MIN)]);
   });
 
   it('the debit a Gmail-notification fetch finds confirms the pending payment at the next scan', async () => {

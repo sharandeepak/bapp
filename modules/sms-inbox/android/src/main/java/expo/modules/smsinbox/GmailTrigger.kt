@@ -10,7 +10,8 @@ import android.service.notification.StatusBarNotification
  * email detection" on and a mailbox connected, the listener also watches the Gmail app. It reads
  * only a notification's sender name (its title), matches it against the supported banks' names the
  * app published, and asks for a fetch: it saves the time it asked and asks Android for a background
- * wake now. The subject, the text and the sender name itself are never parsed, stored or logged.
+ * wake now, and writes gmail-matched to the background log. The subject, the text and the sender
+ * name itself are never parsed, stored or logged.
  */
 object GmailTrigger {
   /** Gmail and Gmail Go. */
@@ -27,6 +28,8 @@ object GmailTrigger {
     if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
     val sender = notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
     if (!GmailSenderMatch.matches(sender, config.senderNames)) return
+    // The event alone: never the sender name or the text.
+    BackgroundLogWriter.event(context, "gmail-matched")
     NotificationSignalStore.markGmailRequest(context, System.currentTimeMillis())
     // An explicit broadcast inside bapp: the sms-inbox module has no WorkManager of its own.
     context.sendBroadcast(Intent().setClassName(context.packageName, WAKE_RECEIVER))

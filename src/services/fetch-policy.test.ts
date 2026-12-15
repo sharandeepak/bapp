@@ -1,7 +1,7 @@
 // Runs with TZ=Asia/Kolkata (jest setup): local midnight is 18:30 UTC.
 import type { BackgroundFetchState, FetchDecision, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
 
-import { backoffActive, emptyRetryAt, backoffMs, callGate, decideFetch, EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, nextScheduleAt, nextWake, paceUnits, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
+import { backoffActive, earliestWait, emptyRetryAt, backoffMs, callGate, decideFetch, EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE, followUpTimes, nextBackoff, nextLocalMidnight, nextScheduleAt, paceUnits, recordUnits, repeatInterval, scheduleDue, unitsToday, wakeAgainIn } from './fetch-policy';
 
 const T0 = Date.parse('2026-12-14T05:00:00.000Z'); // 10:30 in India
 const SEC = 1000;
@@ -277,12 +277,16 @@ describe('nextScheduleAt', () => {
   });
 });
 
-// Ticket 15: whether the schedule fetches at a background wake. A next time further ahead than the
-// longest interval was set before the clock moved back (SPEC.md section 12), and is due now.
+// Ticket 15: whether the schedule fetches at a background wake. The repeating job and a one-off wake
+// can land close together: a one-off wake that ran the schedule moves it on, so the repeating run
+// after it fetches nothing. A run up to 5 minutes early still counts, so WorkManager's timing never
+// costs a whole interval. A next time further ahead than the longest interval was set before the
+// clock moved back (SPEC.md section 12), and is due now.
 describe('scheduleDue', () => {
   it.each<{ case: string; nextAt: string | null; expected: boolean }>([
     { case: 'never scheduled: due', nextAt: null, expected: true },
-    { case: 'one second early: not due', nextAt: at(SEC), expected: false },
+    { case: 'exactly 5 minutes early: due', nextAt: at(5 * MIN), expected: true },
+    { case: '5 minutes and 1 second early (a one-off wake ran it): not due', nextAt: at(5 * MIN + SEC), expected: false },
     { case: 'exactly on time: due', nextAt: at(0), expected: true },
     { case: 'an hour late (Android held the job): due', nextAt: at(-60 * MIN), expected: true },
     { case: 'exactly 2 hours ahead: not due', nextAt: at(120 * MIN), expected: false },
@@ -292,18 +296,54 @@ describe('scheduleDue', () => {
   });
 });
 
-// Ticket 15: one background wake at the earliest of the follow-ups, the paced waits and the next
-// scheduled fetch. at(0) is 10:30 in India, so a schedule never set is next at 11:00.
-describe('nextWake', () => {
-  it.each<{ case: string; state: BackgroundFetchState; expected: string }>([
-    { case: 'nothing pending: the next scheduled fetch', state: { followUps: [], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(20 * MIN) },
-    { case: 'schedule never set: 30 minutes from now (day)', state: EMPTY_BACKGROUND_STATE, expected: at(30 * MIN) },
-    { case: 'follow-ups at +5 and +10 before the schedule: +5', state: { followUps: [at(10 * MIN), at(5 * MIN)], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(5 * MIN) },
-    { case: 'a paced first sync goes on at +1 minute', state: { followUps: [at(5 * MIN)], waits: { schedule: at(MIN) }, nextScheduleAt: at(20 * MIN) }, expected: at(MIN) },
-    { case: 'an overdue follow-up: wake now (in the past)', state: { followUps: [at(-MIN)], waits: {}, nextScheduleAt: at(20 * MIN) }, expected: at(-MIN) },
-    { case: 'clock moved back, schedule 5 hours ahead: 30 minutes from now', state: { followUps: [], waits: {}, nextScheduleAt: at(300 * MIN) }, expected: at(30 * MIN) },
+// Ticket 15 follow-up: the repeating job's interval, device local time. 30 minutes from 07:00 to
+// 23:00, 2 hours at night (the battery choice, ADR 0002), the last night interval ending at 07:00 as
+// the schedule does, never under 30 minutes. India is UTC+5:30.
+describe('repeatInterval', () => {
+  const ist = (day: string, hhmm: string) => new Date(Date.parse(`${day}T${hhmm}:00.000+05:30`)).toISOString();
+  it.each<{ case: string; now: string; expected: number }>([
+    { case: 'night, 04:59: 2 hours', now: ist('2026-12-15', '04:59'), expected: 120 * MIN },
+    { case: 'night, exactly 05:00: 2 hours, ending at 07:00', now: ist('2026-12-15', '05:00'), expected: 120 * MIN },
+    { case: 'night, 05:10: 110 minutes, ending at 07:00 not 07:10', now: ist('2026-12-15', '05:10'), expected: 110 * MIN },
+    { case: 'night, 06:29: 31 minutes', now: ist('2026-12-15', '06:29'), expected: 31 * MIN },
+    { case: 'night, exactly 06:30: 30 minutes', now: ist('2026-12-15', '06:30'), expected: 30 * MIN },
+    { case: 'last night minute, 06:59: 30 minutes, never under the day interval', now: ist('2026-12-15', '06:59'), expected: 30 * MIN },
+    { case: 'day starts, exactly 07:00: 30 minutes', now: ist('2026-12-15', '07:00'), expected: 30 * MIN },
+    { case: 'midday, 13:00: 30 minutes', now: ist('2026-12-15', '13:00'), expected: 30 * MIN },
+    { case: 'last day minute, 22:59: 30 minutes', now: ist('2026-12-15', '22:59'), expected: 30 * MIN },
+    { case: 'night starts, exactly 23:00: 2 hours', now: ist('2026-12-15', '23:00'), expected: 120 * MIN },
+    { case: 'after midnight, 00:30: 2 hours', now: ist('2026-12-16', '00:30'), expected: 120 * MIN },
+  ])('$case', ({ now, expected }) => {
+    expect(repeatInterval(now)).toBe(expected);
+  });
+});
+
+// Ticket 15 follow-up: the earliest paced wait, retry or gap wait the background still runs.
+describe('earliestWait', () => {
+  it.each<{ case: string; state: BackgroundFetchState; expected: string | null }>([
+    { case: 'nothing waiting: null', state: EMPTY_BACKGROUND_STATE, expected: null },
+    { case: 'a schedule alone is not a wait: null', state: { waits: {}, nextScheduleAt: at(20 * MIN) }, expected: null },
+    { case: 'a retry at +1 minute', state: { waits: { retry: at(MIN) }, nextScheduleAt: null }, expected: at(MIN) },
+    { case: 'a gap wait at +2 and a pace wait at +1: +1', state: { waits: { gmail: at(2 * MIN), schedule: at(MIN) }, nextScheduleAt: null }, expected: at(MIN) },
+    { case: 'an overdue wait: its time, in the past', state: { waits: { refresh: at(-MIN) }, nextScheduleAt: null }, expected: at(-MIN) },
   ])('$case', ({ state, expected }) => {
-    expect(nextWake(state, at(0))).toBe(expected);
+    expect(earliestWait(state)).toBe(expected);
+  });
+});
+
+// Ticket 15 follow-up: a wake waits inside itself for a wait due soon (a Gmail retry, a gap end, a
+// pace window), rather than booking another wake. Each wait at most 2 minutes, and the whole wake
+// at most 4 minutes from its start; anything later waits for the next repeating run.
+describe('wakeAgainIn', () => {
+  it.each<{ case: string; againAt: string; startedAt: string; expected: number | null }>([
+    { case: 'retry 60 s after the start: wait 60 s', againAt: at(MIN), startedAt: at(0), expected: MIN },
+    { case: 'gap end exactly 2 minutes away: wait 2 minutes', againAt: at(2 * MIN), startedAt: at(0), expected: 2 * MIN },
+    { case: '2 minutes and 1 second away: no wait, the repeating run takes it', againAt: at(2 * MIN + SEC), startedAt: at(0), expected: null },
+    { case: 'due already: run again at once', againAt: at(-SEC), startedAt: at(-MIN), expected: 0 },
+    { case: 'ends exactly 4 minutes after the start: wait', againAt: at(MIN), startedAt: at(-3 * MIN), expected: MIN },
+    { case: 'ends 4 minutes and 1 second after the start: no wait', againAt: at(MIN + SEC), startedAt: at(-3 * MIN), expected: null },
+  ])('$case', ({ againAt, startedAt, expected }) => {
+    expect(wakeAgainIn(againAt, startedAt, at(0))).toBe(expected);
   });
 });
 

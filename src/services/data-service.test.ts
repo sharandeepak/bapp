@@ -8,7 +8,7 @@ import { movableClock } from './clock';
 
 import { buildExport, exportFileName, nextResetStep, type ResetAction, type ResetStep } from './data-service';
 import type { AppEvent } from './events';
-import { EMPTY_FETCH_STATE } from './fetch-policy';
+import { EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE } from './fetch-policy';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
 import { DEFAULT_SETTINGS } from './settings-service';
@@ -45,7 +45,7 @@ describe('buildExport', () => {
     {
       // Ticket 15: working state for the next scan and the background wakes.
       case: 'queued email signals and background wake state stay on the device',
-      tables: { settings: [{ key: 'emailQueue', value: [] }, { key: 'theme', value: 'dark' }, { key: 'backgroundFetch', value: { followUps: [], waits: {}, nextScheduleAt: null } }] },
+      tables: { settings: [{ key: 'emailQueue', value: [] }, { key: 'theme', value: 'dark' }, { key: 'backgroundFetch', value: { waits: {}, nextScheduleAt: null } }] },
       expected: { app: 'bapp', format: 1, exportedAt: NOW, tables: { settings: [{ key: 'theme', value: 'dark' }] } },
     },
     {
@@ -182,6 +182,9 @@ describe('DataService.reset: device stores', () => {
     // The first sync noted the alert's account; you then picked it.
     await services.trackedAccounts.pick([{ bankId: 'hdfc', last4: '4321' }]);
     expect((await services.trackedAccounts.view()).accounts.map((a) => a.state)).toEqual(['tracked']);
+    // Leaving holds the repeating background job; a background check wrote a log line.
+    await services.mailSync.left();
+    await repos.backgroundLog.append({ event: 'nothing-due', at: T });
 
     await services.data.reset();
 
@@ -194,6 +197,10 @@ describe('DataService.reset: device stores', () => {
     // Ticket 09: tracked accounts and the pick are gone, so the next install asks again.
     await expect(repos.trackedAccounts.list()).resolves.toEqual([]);
     await expect(services.trackedAccounts.view()).resolves.toEqual({ picked: false, accounts: [] });
+    // Ticket 15: no background job, no background state and no background log line survive.
+    expect({ repeatMs: repos.backgroundJobs.repeatMs, wake: repos.backgroundJobs.next }).toEqual({ repeatMs: null, wake: null });
+    await expect(services.settings.get('backgroundFetch')).resolves.toEqual(EMPTY_BACKGROUND_STATE);
+    await expect(repos.backgroundLog.list()).resolves.toEqual([]);
     // The queued debit from before the reset never reaches a scan.
     await services.sms.scanAndMatch();
     await expect(repos.paymentSignals.get('e-mb1-m2')).resolves.toBeNull();

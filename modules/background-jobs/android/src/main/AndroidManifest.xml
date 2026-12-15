@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android 11 and below run an expedited wake as a foreground service (BackgroundJobsWorker.getForegroundInfo).
+       Android 12 and later run it as an expedited job, so no foreground service type is declared. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <application>
     <!-- Ticket 17: the notification listener asks for a wake now after a bank's Gmail notification. -->
     <receiver

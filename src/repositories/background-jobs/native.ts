@@ -10,8 +10,11 @@ export const BACKGROUND_TASK = 'bapp-background-fetch';
 type BackgroundJobsModule = {
   /** Registers `taskName` with expo-task-manager under the module's consumer, so a wake can run it. */
   registerAsync(taskName: string): Promise<void>;
-  /** Holds one WorkManager wake `delayMs` from now, with network, replacing the one held. */
-  wakeInAsync(delayMs: number): Promise<void>;
+  /** Holds the WorkManager periodic job at `intervalMs`, with network (ExistingPeriodicWorkPolicy.UPDATE). */
+  repeatEveryAsync(intervalMs: number): Promise<void>;
+  /** Asks for one expedited WorkManager wake now, with network. */
+  wakeNowAsync(): Promise<void>;
+  /** Drops the periodic job and any one-off wake. */
   cancelAsync(): Promise<void>;
 };
 
@@ -22,10 +25,7 @@ type BackgroundJobsModule = {
 export class NativeBackgroundJobsRepository implements BackgroundJobsRepository {
   private registered: Promise<void> | null = null;
 
-  constructor(
-    private readonly native: BackgroundJobsModule,
-    private readonly now: () => number = Date.now,
-  ) {}
+  constructor(private readonly native: BackgroundJobsModule) {}
 
   onWake(handler: () => Promise<void>): void {
     TaskManager.defineTask(BACKGROUND_TASK, async () => {
@@ -33,9 +33,14 @@ export class NativeBackgroundJobsRepository implements BackgroundJobsRepository 
     });
   }
 
-  async wakeAt(at: string): Promise<void> {
+  async repeatEvery(intervalMs: number): Promise<void> {
     await this.register();
-    await this.native.wakeInAsync(Math.max(0, Date.parse(at) - this.now()));
+    await this.native.repeatEveryAsync(intervalMs);
+  }
+
+  async wakeNow(): Promise<void> {
+    await this.register();
+    await this.native.wakeNowAsync();
   }
 
   async cancel(): Promise<void> {

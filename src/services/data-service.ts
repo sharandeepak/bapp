@@ -89,7 +89,8 @@ export class DataService {
    * once. The app lands on onboarding because `onboardedAt` is null again.
    *
    * Device stores outside the database go too (architecture review bug 5): connected mailboxes and
-   * their access, fetch state and queued email signals, and notification samples. Unreadable-email
+   * their access, fetch state and queued email signals, notification samples, the background wakes
+   * and the background log. Unreadable-email
    * counts are a setting. Revoking runs first: if it fails, nothing is deleted.
    */
   async reset(): Promise<void> {
@@ -102,6 +103,7 @@ export class DataService {
     await this.repos.maintenance.resetAll();
     // Ticket 09: the SQLite reset already deletes `tracked_accounts`; this clears any other store.
     await this.repos.trackedAccounts.clear();
+    await this.repos.backgroundLog.clear();
     for (const key of RESET_ORDER) {
       await this.deps.settings.set(key, DEFAULT_SETTINGS[key] as Settings[typeof key]);
     }

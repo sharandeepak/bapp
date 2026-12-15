@@ -1,6 +1,7 @@
 // Test helper: every repository as an in-memory fake, and services built on them.
 import { LocalAuthRepository } from '@/repositories/auth/local';
 import { MemoryBackgroundJobsRepository } from '@/repositories/background-jobs/memory';
+import { MemoryBackgroundLogRepository } from '@/repositories/background-log/memory';
 import { MemoryPaymentSignalsRepository } from '@/repositories/payment-signals/memory';
 import { MemoryCameraRepository } from '@/repositories/camera/memory';
 import { MemoryDeviceSettingsRepository } from '@/repositories/device-settings/memory';
@@ -49,6 +50,7 @@ export function memoryRepositories() {
     trackedAccounts: new MemoryTrackedAccountsRepository(),
     phoneNotifications: new MemoryPhoneNotificationsRepository(),
     backgroundJobs: new MemoryBackgroundJobsRepository(),
+    backgroundLog: new MemoryBackgroundLogRepository(),
   };
 }
 

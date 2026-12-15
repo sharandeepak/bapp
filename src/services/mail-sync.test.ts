@@ -5,7 +5,7 @@ import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { Entry, Wallet } from '@/types/ledger';
 import type { Mailbox, MailMessage } from '@/types/mail';
-import type { InboxSms, MerchantMemory, PaymentSignal } from '@/types/payments';
+import type { InboxSms, PaymentSignal } from '@/types/payments';
 import type { Settings } from '@/types/settings';
 import type { NotificationSignal } from '@/types/signals';
 
@@ -66,7 +66,7 @@ const gpay = (id: string, ms: number): NotificationSignal => ({
 
 /** One step: deliver what it lists at its time, then tap Refresh. `restart` builds the services again (fetch state lost). */
 type Step = { ms: number; emails?: MailMessage[]; sms?: InboxSms[]; notifications?: NotificationSignal[]; restart?: boolean; loseConsent?: boolean };
-type Setup = { entries?: Entry[]; memory?: MerchantMemory[]; settings?: Partial<Settings>; steps: Step[] };
+type Setup = { entries?: Entry[]; settings?: Partial<Settings>; steps: Step[] };
 
 async function run(s: Setup) {
   const clock = movableClock(at(0));
@@ -79,7 +79,6 @@ async function run(s: Setup) {
   const settings: Partial<Settings> = { onboardedAt: CONNECTED, smsEnabled: true, notificationsEnabled: true, ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, at(0));
   for (const w of WALLETS) await repos.wallets.insert(w, at(0));
-  for (const m of s.memory ?? []) await repos.merchants.upsert(m, at(0));
   for (const e of s.entries ?? []) await repos.entries.insert(e, at(0));
   const results = [];
   for (const step of s.steps) {
@@ -128,8 +127,8 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
       expected: { entries: [e('food', 'email', 'email')], signals: { [ID]: 'assigned' } },
     },
     {
-      case: 'no pending payment, merchant memory places it',
-      setup: { memory: [{ upiId: 'ravi@okicici', walletId: 'travel', lastName: 'Ravi' }], steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'ravi@okicici', name: 'RAVI KUMAR' })] }] },
+      case: 'no pending payment, a travel brand: added to Travel',
+      setup: { steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN, { vpa: 'uber@icici', name: 'UBER INDIA' })] }] },
       expected: { entries: [e('travel', 'email', 'email')], signals: { [ID]: 'assigned' } },
     },
     {

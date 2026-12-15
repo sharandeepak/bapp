@@ -3,7 +3,7 @@
 // and created_at, updated_at, deleted_at on every synced table.
 //
 // Sync scope for a later cloud move:
-// - wallets, entries, merchant_memory, merchant_names: synced. Rows newer than the last sync push up by updated_at.
+// - wallets, entries: synced. Rows newer than the last sync push up by updated_at.
 // - tracked_accounts: synced later, with wallets.
 // - payment_signals, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
 import { sql } from 'drizzle-orm';
@@ -85,28 +85,6 @@ export const entries = sqliteTable(
     uniqueIndex('entries_upi_ref').on(t.upiRef).where(sql`upi_ref is not null`),
   ],
 );
-
-export const merchantMemory = sqliteTable('merchant_memory', {
-  upiId: text('upi_id').primaryKey(),
-  walletId: text('wallet_id')
-    .notNull()
-    .references(() => wallets.id),
-  lastName: text('last_name').notNull(),
-  ...timestamps,
-});
-
-/**
- * Merchant memory by normalised payee name, for payments whose signal has no payee UPI ID (UPI app
- * notifications often carry only a name). Synced with merchant_memory.
- */
-export const merchantNames = sqliteTable('merchant_names', {
-  nameKey: text('name_key').primaryKey(),
-  walletId: text('wallet_id')
-    .notNull()
-    .references(() => wallets.id),
-  lastName: text('last_name').notNull(),
-  ...timestamps,
-});
 
 /**
  * Payment signals: bank debit SMS and UPI app notifications. Only parsed fields are stored, never

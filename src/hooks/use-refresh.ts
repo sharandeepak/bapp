@@ -1,5 +1,7 @@
-import { useServices } from './use-services';
 import { useAction } from './use-action';
+import { useServices } from './use-services';
+
+export { refreshMessage } from '@/services/refresh-message';
 
 /**
  * SPEC.md section 5, bank email: the Refresh button on Home and To review. Fetches every connected

@@ -42,8 +42,6 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -56,14 +54,10 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToLong
 
 /**
  * SPEC.md section 5, payments made outside bapp: the wallet card over the screen you are on. Plain
@@ -71,29 +65,23 @@ import kotlin.math.roundToLong
  * choice in OutsideCardStore; the app writes the entry at its next scan. Design: `card-*` keys in
  * design/WalletsApp.dc.html, rules in design/README.md ("Outside payment card").
  *
- * Pick: the guessed wallet is preselected in a 2x2 grid (guess, 2 most used, Other) with All
- * wallets below, then "Not a spend" or "Add to <wallet>". After Add, or at once for a merchant in
- * memory: the wallet's panel counts down to what is left, then holds 2.5 s with Undo and closes.
- * Tapping outside or the close button closes it and keeps whatever is already recorded.
+ * Queue (design pass 1): the card shows the head of OutsideCardStore's queue, oldest debit first,
+ * with "1 of 3" in the header when more wait. Pick: the brand's wallet is preselected in a 2x2 grid
+ * (brand, 2 most used, Other) with All wallets below, then "Not a spend" or "Add to <wallet>". Each
+ * records the choice and crossfades to the next debit; after the last the card closes. A debit that
+ * arrives while it is open joins the end of the queue. Tapping outside, the close button or Back
+ * closes it and empties the queue: brand debits keep their auto choice, the rest go to To review.
  *
- * Size: at most 440 dp wide, centred at the bottom. One height for the card's whole life: the
- * tiles, the list and the panel share one cell, and the buttons and the Undo row share another, so
- * no phase moves the card's edges. When the window is too short, only the middle cell scrolls.
+ * Size: at most 440 dp wide, centred at the bottom. When the window is too short, only the middle
+ * cell scrolls; the tiles and the list share it, so opening All wallets never moves the card's edges.
  */
 class OutsideCardActivity : Activity() {
   companion object {
-    const val EXTRA_CHOICE_ID = "choiceId"
-    const val EXTRA_AMOUNT = "amount"
-    const val EXTRA_UPI_REF = "upiRef"
-    const val EXTRA_PAYEE_UPI = "payeeUpiId"
-    /** Optional: the payee name alone, for name memory when there is no payee UPI ID. */
-    const val EXTRA_PAYEE_NAME = "payeeName"
-    const val EXTRA_PAYEE_LABEL = "payeeLabel"
-    /** The signal time in epoch ms: the header's age ("3 min ago") and the time of the choice. */
-    const val EXTRA_RECEIVED_AT = "receivedAtMs"
-    const val EXTRA_KNOWN_WALLET = "knownWalletId"
-    /** Optional: where the payment was seen, such as "GPay" or "Bank email". Defaults to "Bank SMS". */
-    const val EXTRA_SOURCE_LABEL = "sourceLabel"
+    /** Live cards, not counting one being recreated for a rotation. PaymentCard reads `showing`. */
+    @Volatile private var live = 0
+
+    /** True while a card is on screen, so a new debit joins its queue rather than starting a fresh one. */
+    val showing: Boolean get() = live > 0
 
     private const val ENTER_MS = 360L
     private const val EXIT_MS = 240L
@@ -103,13 +91,9 @@ class OutsideCardActivity : Activity() {
     private const val PHASE_DELAY_MS = 60L
     private const val MICRO_MS = 120L
     private const val PRESS_MS = 120L
-    private const val COUNT_MS = 600L
-    private const val BAR_MS = 360L
-    private const val HOLD_MS = 2_500L
     private const val GLINT_EVERY_MS = 4_000L
     private const val GLINT_FIRST_MS = 600L
     private const val GLINT_SWEEP_MS = 1_000L
-    private const val FLASH_SWEEP_MS = 720L
     /** More wallets than this and All wallets gets a search field. */
     private const val SEARCH_ABOVE = 8
     private const val MAX_TILES = 4
@@ -123,20 +107,16 @@ class OutsideCardActivity : Activity() {
     /** The amounts shrink to fit one line, down to this share of their size. */
     private const val MIN_TEXT_SCALE = 0.7f
 
-    // Saved across a rotation or theme change, so the card keeps its pick and its Undo.
+    // Saved across a rotation or theme change, so the card keeps its pick. `KEY_CHOICE` names the
+    // debit they belong to: the pick is dropped if the queue moved on meanwhile.
+    private const val KEY_CHOICE = "choice"
     private const val KEY_PICKED = "picked"
     private const val KEY_EXTRA = "extra"
-    private const val KEY_SETTLED = "settled"
-    private const val KEY_LEARN = "learn"
-    /** The shown payment's extras: after onNewIntent, or a generated choice id, the system would relaunch with the first intent. */
-    private const val KEY_EXTRAS = "extras"
 
     /** The design system's standard easing, cubic-bezier(.2, 0, 0, 1). */
     private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
   }
-
-  private enum class Phase { CHOOSE, SETTLE }
 
   /** Light and dark tokens from design "Wallets Design System" (src/theme/colors.ts). */
   private class Palette(val dark: Boolean) {
@@ -151,7 +131,6 @@ class OutsideCardActivity : Activity() {
     // Darker than textMuted in colors.ts, so 11 to 13 sp text keeps 4.5:1 on `alt` (4.6 light, 5.0 dark).
     val muted = c("#6E6E74", "#93939B")
     val line = c("#E6E6E8", "#2C2C33")
-    val ok = c("#3BAA8B", "#4CC29F")
     val bad = c("#E5604D", "#EE7562")
     val badInk = c("#C4412D", "#F08070")
     val glint = c("#8CFFFFFF", "#B3FFFFFF")
@@ -166,9 +145,6 @@ class OutsideCardActivity : Activity() {
       "rose" -> c("#F59AC0", "#F8ACCB")
       else -> c("#CDBA9A", "#D6C6AA")
     }
-
-    /** Text on a solid accent: white on lavender and teal, ink on the rest (onWallet in colors.ts). */
-    fun onAccent(key: String): Int = if (key == "lavender" || key == "teal") Color.WHITE else Color.parseColor("#1B1B1D")
   }
 
   /** One wallet tile. Built when the set of tiles changes; a pick only fades its ring, check and chip. */
@@ -182,12 +158,16 @@ class OutsideCardActivity : Activity() {
       handler.postDelayed(this, GLINT_EVERY_MS)
     }
   }
-  private val closeAfterHold = Runnable { exitCard() }
 
   private lateinit var state: CardState
   private lateinit var p: Palette
+  /** The debit on screen: the head of the queue. */
+  private lateinit var current: QueuedCard
   private var amount = 0L
   private var choiceId = ""
+  /** "N of M": this debit's place and how many the card has had since it opened. */
+  private var position = 1
+  private var total = 1
   /** Paise per wallet from earlier card choices the app has not scanned yet. */
   private var waiting: Map<String, Long> = emptyMap()
   private var suggestedId: String? = null
@@ -198,14 +178,13 @@ class OutsideCardActivity : Activity() {
   private var query = ""
   /** Set while the search field is cleared in code, so the watcher does not refill the list. */
   private var ignoreQuery = false
-  private var phase = Phase.CHOOSE
   /** True from the first frame of the exit motion: taps and timers no longer act. */
   private var closing = false
+  /** True while one debit crossfades to the next: taps wait for the new one. */
+  private var advancing = false
   /** Window under COMPACT_BELOW_DP tall: the amount sits in the header row. */
   private var compact = false
   private var oneColumn = false
-  /** Written to the card's memory copy when the card closes after Add, so Undo leaves no trace. */
-  private var learnWalletId: String? = null
   private var reduceMotion = false
   /** The OnBackInvokedCallback (Android 13 and later). `Any` so older phones never load the class. */
   private var backCallback: Any? = null
@@ -230,21 +209,15 @@ class OutsideCardActivity : Activity() {
   private lateinit var cta: FrameLayout
   private lateinit var ctaLabel: TextView
   private lateinit var ctaGlint: GlintView
-  private lateinit var done: LinearLayout
-  private lateinit var hero: FrameLayout
-  private lateinit var heroGlint: GlintView
-  private lateinit var heroLabel: TextView
-  private lateinit var heroChip: TextView
-  private lateinit var heroAmount: FitText
-  private lateinit var heroSpent: TextView
-  private lateinit var heroBar: BarView
-  private lateinit var heroDays: TextView
-  private lateinit var addedText: TextView
-  private lateinit var holdTrack: FrameLayout
-  private lateinit var holdFill: View
+  private lateinit var countText: TextView
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // A card recreated for a rotation or theme change was counted already: its old instance kept
+    // `live` in onDestroy. Counting it again would leave `showing` true after the card closes.
+    @Suppress("DEPRECATION")
+    val recreated = lastNonConfigurationInstance != null
+    if (!recreated) live += 1
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       // The design's 6 px blur behind the scrim. Phones without cross-window blur ignore it.
       window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -252,32 +225,40 @@ class OutsideCardActivity : Activity() {
     }
     @Suppress("DEPRECATION")
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    savedInstanceState?.getBundle(KEY_EXTRAS)?.let { intent.replaceExtras(it) }
     registerBack()
     render(savedInstanceState)
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    outState.putString(KEY_CHOICE, choiceId)
     outState.putString(KEY_PICKED, picked?.id)
     outState.putString(KEY_EXTRA, extraId)
-    outState.putBoolean(KEY_SETTLED, phase == Phase.SETTLE)
-    outState.putString(KEY_LEARN, learnWalletId)
-    outState.putBundle(KEY_EXTRAS, intent.extras)
   }
 
+  /** PaymentCard added to the queue. The debit on screen stays; only "N of M" changes. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    // A second payment while this card is open: keep what this card recorded, then show the new one.
-    if (phase == Phase.SETTLE) commitLearn()
     setIntent(intent)
-    render()
+    // A new debit during the exit, or before the first build: show the queue from its head.
+    if (closing || !::root.isInitialized) {
+      render()
+      return
+    }
+    val queue = OutsideCardStore.readQueue(this)
+    if (queue.head == null) return
+    total = max(total, queue.total)
+    showCount()
   }
+
+  /** Marks the next instance as a recreation, so onCreate does not count it twice. */
+  @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+  override fun onRetainNonConfigurationInstance(): Any = true
 
   override fun onDestroy() {
     stopMotion()
-    // A rotation or theme change carries the pending memory to the new card in the saved state, so Undo there still leaves no trace.
-    if (phase == Phase.SETTLE && !isChangingConfigurations) commitLearn()
+    // A rotation or theme change builds the next card from the same queue at once.
+    if (!isChangingConfigurations) live = max(0, live - 1)
     super.onDestroy()
   }
 
@@ -320,39 +301,26 @@ class OutsideCardActivity : Activity() {
     else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
   }
 
-  /** Builds the card for the current intent. `restore` is the saved state after a rotation or theme change. */
+  /** Builds the card for the head of the queue. `restore` is the saved state after a rotation or theme change. */
   private fun render(restore: Bundle? = null) {
     stopMotion()
-    hideKeyboard() // a new payment can arrive while the search field has the keyboard up
+    hideKeyboard() // a new debit can arrive while the search field has the keyboard up
     closing = false
+    advancing = false
     val s = OutsideCardStore.readState(this)
-    amount = intent.getLongExtra(EXTRA_AMOUNT, 0L)
-    if (s == null || amount <= 0L || s.wallets.isEmpty()) {
-      finish()
+    val queue = OutsideCardStore.readQueue(this)
+    val head = queue.head
+    if (s == null || head == null || s.wallets.isEmpty()) {
+      finishQuietly(force = true)
       return
     }
     state = s
-    // One id per card, so Add after an auto add replaces it and Undo removes it.
-    choiceId = intent.getStringExtra(EXTRA_CHOICE_ID) ?: UUID.randomUUID().toString().also { intent.putExtra(EXTRA_CHOICE_ID, it) }
-    waiting = OutsideCardStore.waitingSpend(this, choiceId)
-    val known = intent.getStringExtra(EXTRA_KNOWN_WALLET)?.takeIf { id -> s.wallets.any { it.id == id } }
-    suggestedId = known
-    val pickedId = restore?.getString(KEY_PICKED) ?: known
-    picked = s.wallets.firstOrNull { it.id == pickedId }
-    extraId = restore?.getString(KEY_EXTRA)?.takeIf { id -> s.wallets.any { it.id == id } }
-    browsing = false
-    query = ""
-    phase = Phase.CHOOSE
-    learnWalletId = restore?.getString(KEY_LEARN)
     reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     p = Palette(isDark(s.theme))
     // A rotation or a fold recreates the activity, so these follow the window.
     val config = resources.configuration
     compact = config.screenHeightDp in 1 until COMPACT_BELOW_DP
     oneColumn = config.fontScale >= ONE_COLUMN_FONT_SCALE && config.screenWidthDp in 1 until ONE_COLUMN_BELOW_DP
-    tiles = emptyList()
-    tileIds = emptyList()
-    searchField = null
 
     root = FrameLayout(this).apply {
       setBackgroundColor(p.scrim)
@@ -372,37 +340,8 @@ class OutsideCardActivity : Activity() {
       // does not read the whole card as one button and still reaches each line.
       setOnTouchListener { _, _ -> true }
     }
-    card.addView(header())
-    if (!compact) card.addView(amountRow(), stacked(16))
-
-    // The middle cell: tiles, list and panel in one place. The cell keeps the tallest of the tiles
-    // and the panel; the list fills it and never sets its height.
-    stageCell = StackCell(this)
-    grid = gridView()
-    hero = heroView()
-    browse = browseView()
-    stageCell.addView(grid, FrameLayout.LayoutParams(MATCH, WRAP))
-    stageCell.addView(hero, FrameLayout.LayoutParams(MATCH, MATCH))
-    stageCell.addView(browse, FrameLayout.LayoutParams(MATCH, MATCH))
-    stageCell.scrolls = grid
-    stageCell.fit = browse
-    stage = StageScroll(this, stageCell).apply {
-      isVerticalScrollBarEnabled = false
-      isNestedScrollingEnabled = true
-      overScrollMode = View.OVER_SCROLL_NEVER
-      addView(stageCell, FrameLayout.LayoutParams(MATCH, WRAP))
-    }
-    // Weight with a 0 height in a wrapping column: the stage takes its natural height, or only the
-    // space left when the window is too short for the whole card.
-    card.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(16) })
-
-    // The bottom cell: the buttons and the "added" row with Undo in one place.
-    val footer = StackCell(this)
-    actions = actionsRow()
-    done = doneView()
-    footer.addView(actions, FrameLayout.LayoutParams(MATCH, WRAP))
-    footer.addView(done, FrameLayout.LayoutParams(MATCH, WRAP))
-    card.addView(footer, stacked(16))
+    // Keep the pick only when the saved state belongs to the debit still at the head.
+    fillCard(queue, restore?.takeIf { it.getString(KEY_CHOICE) == head.choiceId })
 
     root.addView(
       card,
@@ -421,30 +360,79 @@ class OutsideCardActivity : Activity() {
     }
     setContentView(root)
     enter()
+    announce()
+  }
 
-    // After a rotation keep the phase the card was in: an Undo there must not snap back to "added".
-    val settled = if (restore != null) {
-      restore.getBoolean(KEY_SETTLED) && picked != null
-    } else {
-      // A merchant you placed before: the receiver already recorded it, so open on "added" with Undo.
-      known != null && OutsideCard.memoryWallet(s, intent.getStringExtra(EXTRA_PAYEE_UPI), intent.getStringExtra(EXTRA_PAYEE_NAME)) == known
+  /** The card's lines for the queue's head: header, amount, tiles or list, and the buttons. */
+  private fun fillCard(queue: QueueState, restore: Bundle?) {
+    val head = queue.head ?: return
+    current = head
+    amount = head.amount
+    choiceId = head.choiceId
+    position = queue.position
+    total = queue.total
+    // Choices already made on this card (earlier debits in the queue) count against the balances.
+    waiting = OutsideCardStore.waitingSpend(this, choiceId)
+    val known = head.knownWalletId?.takeIf { id -> state.wallets.any { it.id == id } }
+    suggestedId = known
+    val pickedId = restore?.getString(KEY_PICKED) ?: known
+    picked = state.wallets.firstOrNull { it.id == pickedId }
+    extraId = restore?.getString(KEY_EXTRA)?.takeIf { id -> state.wallets.any { it.id == id } }
+    browsing = false
+    query = ""
+    tiles = emptyList()
+    tileIds = emptyList()
+    searchField = null
+
+    card.removeAllViews()
+    card.addView(header())
+    if (!compact) card.addView(amountRow(), stacked(16))
+
+    // The middle cell: tiles and list in one place. The cell keeps the tiles' height; the list
+    // fills it and never sets its height.
+    stageCell = StackCell(this)
+    grid = gridView()
+    browse = browseView()
+    stageCell.addView(grid, FrameLayout.LayoutParams(MATCH, WRAP))
+    stageCell.addView(browse, FrameLayout.LayoutParams(MATCH, MATCH))
+    stageCell.scrolls = grid
+    stageCell.fit = browse
+    stage = StageScroll(this, stageCell).apply {
+      isVerticalScrollBarEnabled = false
+      isNestedScrollingEnabled = true
+      overScrollMode = View.OVER_SCROLL_NEVER
+      addView(stageCell, FrameLayout.LayoutParams(MATCH, WRAP))
     }
-    // Build the tiles first even when the card opens on "added": the invisible grid holds the
-    // card's height, so a later Undo does not grow the card.
+    // Weight with a 0 height in a wrapping column: the stage takes its natural height, or only the
+    // space left when the window is too short for the whole card.
+    card.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(16) })
+    actions = actionsRow()
+    card.addView(actions, stacked(16))
+
     refreshChoose(animate = false)
-    if (settled) {
-      startSettle(byTap = false)
-    } else {
-      showPhase(animate = false)
-      startGlint()
-      setTitle(pickTitle())
-    }
+    showPhase(animate = false)
+    startGlint()
+    setTitle(pickTitle())
   }
 
   /** TalkBack reads the window title when the card opens. */
   private fun pickTitle() = "${money(amount)} ${payeeLabel()?.let { "paid to $it" } ?: "UPI payment"}. Add to which wallet?"
 
-  private fun payeeLabel(): String? = intent.getStringExtra(EXTRA_PAYEE_LABEL)?.takeIf { it.isNotBlank() }
+  /** "Payment 2 of 3. ₹240 paid to Swiggy. Add to which wallet?", or the title alone for a single debit. */
+  private fun announce() {
+    val said = if (total > 1) "Payment $position of $total. ${pickTitle()}" else pickTitle()
+    @Suppress("DEPRECATION")
+    card.announceForAccessibility(said)
+  }
+
+  private fun payeeLabel(): String? = current.payeeLabel?.takeIf { it.isNotBlank() }
+
+  /** "2 of 3" beside the payee, shown while more than one debit is in the queue. */
+  private fun showCount() {
+    countText.text = "$position of $total"
+    countText.contentDescription = "Payment $position of $total"
+    countText.visibility = if (total > 1) View.VISIBLE else View.GONE
+  }
 
   // ---- Choose ----
 
@@ -454,7 +442,7 @@ class OutsideCardActivity : Activity() {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val avatar = text(p.text, 15f, medium = true).apply {
+    val avatar = text(p.text, 14f, medium = true).apply {
       text = OutsideCard.initials(payeeLabel())
       gravity = Gravity.CENTER
       background = rounded(p.alt, 999f)
@@ -466,13 +454,15 @@ class OutsideCardActivity : Activity() {
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = dp(44)
     }
-    names.addView(text(p.text, 15f, medium = true).apply { text = payeeLabel() ?: "UPI payment"; oneLine() })
-    val seenAt = intent.getLongExtra(EXTRA_RECEIVED_AT, System.currentTimeMillis())
-    val header = OutsideCard.header(intent.getStringExtra(EXTRA_SOURCE_LABEL), seenAt, System.currentTimeMillis())
+    names.addView(text(p.text, 14f, medium = true).apply { text = payeeLabel() ?: "UPI payment"; oneLine() })
+    val header = OutsideCard.header(current.sourceLabel, current.receivedAtMs, System.currentTimeMillis())
     // In compact mode the "Paid outside bapp" chip has no row of its own, so its words join this line.
     val meta = if (compact) "Paid outside bapp · $header" else header
-    names.addView(text(p.muted, 13f).apply { text = meta; oneLine() })
+    names.addView(text(p.muted, 12f).apply { text = meta; oneLine() })
     row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
+    countText = text(p.muted, 12f, medium = true).apply { oneLine() }
+    row.addView(countText, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+    showCount()
     if (compact) {
       row.addView(
         text(p.text, 24f, medium = true).apply { text = money(amount); oneLine() },
@@ -486,9 +476,9 @@ class OutsideCardActivity : Activity() {
     return row
   }
 
-  /** The 40 sp amount, shrinking to fit before it would push the chip off the line. */
+  /** The 32 sp amount, shrinking to fit before it would push the chip off the line. */
   private fun amountRow(): View {
-    val digits = FitText(this, spToPx(40f), MIN_TEXT_SCALE).apply {
+    val digits = FitText(this, spToPx(32f), MIN_TEXT_SCALE).apply {
       setTextColor(p.text)
       typeface = MEDIUM
       letterSpacing = -0.02f
@@ -500,7 +490,7 @@ class OutsideCardActivity : Activity() {
   private fun gridView(): LinearLayout {
     val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     // One line, never wraps: "Add to which wallet?" or the picked wallet's balance before and after.
-    statusLine = text(p.muted, 13f).apply { oneLine() }
+    statusLine = text(p.muted, 12f).apply { oneLine() }
     column.addView(statusLine)
     tileRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     column.addView(tileRows, stacked(10))
@@ -510,7 +500,7 @@ class OutsideCardActivity : Activity() {
       setPadding(dp(18), 0, dp(14), 0)
       background = rounded(p.alt, 999f)
     }
-    val label = text(p.text, 15f, medium = true).apply { text = "All wallets (${state.wallets.size})" }
+    val label = text(p.text, 14f, medium = true).apply { text = "All wallets (${state.wallets.size})" }
     button.addView(label, LinearLayout.LayoutParams(0, WRAP, 1f))
     button.addView(IconView(this, IconView.NEXT, p.text, 1.5f).noA11y(), LinearLayout.LayoutParams(dp(20), dp(20)))
     asButton(button, "All wallets, ${state.wallets.size}") { openAll() }
@@ -559,7 +549,7 @@ class OutsideCardActivity : Activity() {
       minimumHeight = dp(22)
     }
     top.addView(text(p.text, 16f).apply { text = w.icon })
-    top.addView(text(p.muted, 13f).apply { text = w.name; oneLine() }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(6) })
+    top.addView(text(p.muted, 12f).apply { text = w.name; oneLine() }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(6) })
     // One slot for the check and, on the suggested tile, the "Suggested" chip. Both stay in the
     // slot and fade, so a pick never changes the tile's height or its name's width.
     val slot = FrameLayout(this).apply { minimumWidth = dp(20) }
@@ -574,7 +564,7 @@ class OutsideCardActivity : Activity() {
     slot.addView(check, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER_VERTICAL or Gravity.END))
     top.addView(slot, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
     box.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
-    box.addView(text(if (over) p.badInk else p.text, 17f, medium = true).apply { text = amountText(w); oneLine() }, stacked(2))
+    box.addView(text(if (over) p.badInk else p.text, 15f, medium = true).apply { text = amountText(w); oneLine() }, stacked(2))
     val bar = BarView(this, if (over) tint(p.bad, 0.24f) else p.line, p.accent(w.accent)).apply { fraction = shareLeft(w) }
     box.addView(bar, LinearLayout.LayoutParams(MATCH, dp(6)).apply { topMargin = dp(8) })
     val said = buildString {
@@ -608,7 +598,7 @@ class OutsideCardActivity : Activity() {
         contentDescription = "Search wallets"
         setHintTextColor(p.muted)
         setTextColor(p.text)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setSingleLine(true)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         setPadding(dp(18), 0, dp(18), 0)
@@ -626,7 +616,7 @@ class OutsideCardActivity : Activity() {
       searchField = search
       head.addView(search, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(10) })
     } else {
-      head.addView(text(p.text, 15f, medium = true).apply { text = "All wallets" }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
+      head.addView(text(p.text, 14f, medium = true).apply { text = "All wallets" }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
     }
     column.addView(head)
     list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -644,7 +634,7 @@ class OutsideCardActivity : Activity() {
     val q = query.trim().lowercase()
     val rows = state.wallets.filter { it.name.lowercase().contains(q) }
     if (rows.isEmpty()) {
-      list.addView(text(p.muted, 13f).apply { text = "No wallet with that name."; setPadding(dp(4), dp(16), dp(4), dp(16)) })
+      list.addView(text(p.muted, 12f).apply { text = "No wallet with that name."; setPadding(dp(4), dp(16), dp(4), dp(16)) })
       return
     }
     for (w in rows) list.addView(row(w), LinearLayout.LayoutParams(MATCH, WRAP))
@@ -667,8 +657,8 @@ class OutsideCardActivity : Activity() {
       background = rounded(p.alt, 999f)
     }
     line.addView(emoji, LinearLayout.LayoutParams(dp(40), dp(40)))
-    line.addView(text(p.text, 15f).apply { text = w.name; oneLine() }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
-    line.addView(text(if (over) p.badInk else p.text, 15f, medium = true).apply { text = amountText(w) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
+    line.addView(text(p.text, 14f).apply { text = w.name; oneLine() }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(12) })
+    line.addView(text(if (over) p.badInk else p.text, 14f, medium = true).apply { text = amountText(w) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
     val check = if (on) checkBadge() else View(this)
     line.addView(check, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(12) })
     asButton(line, "${w.name}, ${amountText(w)}${if (over) ", this payment overspends it" else ""}") { pick(w, fromList = true) }
@@ -682,7 +672,7 @@ class OutsideCardActivity : Activity() {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val notSpend = text(p.text, 15f, medium = true).apply {
+    val notSpend = text(p.text, 14f, medium = true).apply {
       text = "Not a spend"
       gravity = Gravity.CENTER
       setPadding(dp(20), 0, dp(20), 0)
@@ -696,7 +686,7 @@ class OutsideCardActivity : Activity() {
     }
     ctaGlint = GlintView(this, p.glint)
     cta.addView(ctaGlint, FrameLayout.LayoutParams(MATCH, MATCH))
-    ctaLabel = text(p.onInk, 16f, medium = true).apply { gravity = Gravity.CENTER; oneLine() }
+    ctaLabel = text(p.onInk, 15f, medium = true).apply { gravity = Gravity.CENTER; oneLine() }
     cta.addView(ctaLabel, FrameLayout.LayoutParams(MATCH, MATCH).apply { setMargins(dp(16), 0, dp(16), 0) })
     asButton(cta, null) { add() }
     row.addView(cta, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
@@ -761,7 +751,7 @@ class OutsideCardActivity : Activity() {
   }
 
   private fun pick(w: CardWallet, fromList: Boolean) {
-    if (phase != Phase.CHOOSE || closing) return
+    if (advancing || closing) return
     haptic(HapticFeedbackConstants.CLOCK_TICK)
     picked = w
     if (fromList) {
@@ -775,7 +765,7 @@ class OutsideCardActivity : Activity() {
   }
 
   private fun openAll() {
-    if (phase != Phase.CHOOSE || browsing || closing) return
+    if (advancing || browsing || closing) return
     browsing = true
     fillList()
     listScroll.scrollTo(0, 0)
@@ -803,20 +793,12 @@ class OutsideCardActivity : Activity() {
   }
 
   /**
-   * Shows the cells for the current phase: the tiles, the list or the panel in the middle, the
-   * buttons or the Undo row at the bottom. Hidden ones are INVISIBLE, never GONE, so they still
-   * hold the card's height.
+   * Shows the tiles or the list in the middle cell. The hidden one is INVISIBLE, never GONE, so the
+   * tiles still hold the card's height.
    */
   private fun showPhase(animate: Boolean) {
-    val settled = phase == Phase.SETTLE
-    val active = when {
-      settled -> hero
-      browsing -> browse
-      else -> grid
-    }
-    for (v in listOf(grid, browse, hero)) setShown(v, v === active, animate)
-    setShown(actions, !settled, animate)
-    setShown(done, settled, animate)
+    val active = if (browsing) browse else grid
+    for (v in listOf(grid, browse)) setShown(v, v === active, animate)
     stageCell.active = active
     stage.locked = browsing
     stage.scrollTo(0, 0)
@@ -859,42 +841,31 @@ class OutsideCardActivity : Activity() {
   // ---- Decide ----
 
   private fun add() {
-    if (phase != Phase.CHOOSE || closing) return
+    if (advancing || closing) return
     val w = picked ?: return
     haptic(HapticFeedbackConstants.KEYBOARD_TAP)
-    record(w.id)
-    learnWalletId = w.id
-    startSettle(byTap = true)
+    decide(w.id)
   }
 
   private fun skip() {
-    if (phase != Phase.CHOOSE || closing) return
-    record(null)
-    exitCard()
+    if (advancing || closing) return
+    decide(null)
   }
 
-  /** Back to the pick. The card's choice is removed, so nothing is recorded unless you decide again. */
-  private fun undo() {
-    if (phase != Phase.SETTLE || closing) return
-    stopMotion()
-    OutsideCardStore.removeChoices(this, listOf(choiceId))
-    learnWalletId = null
-    phase = Phase.CHOOSE
-    holdTrack.visibility = View.INVISIBLE
-    refreshChoose(animate = false)
-    showPhase(animate = true)
-    startGlint()
-    setTitle(pickTitle())
-    a11yFocus(picked?.let { w -> tiles.firstOrNull { it.id == w.id }?.box })
+  /** Records the choice for the debit on screen (Not a spend when `walletId` is null), then shows the next or closes. */
+  private fun decide(walletId: String?) {
+    record(walletId)
+    val queue = OutsideCardStore.advanceQueue(this, choiceId)
+    if (queue.head == null) exitCard() else advance(queue)
   }
 
   private fun record(walletId: String?) {
     val choice = CardChoice(
       id = choiceId,
       amount = amount,
-      upiRef = intent.getStringExtra(EXTRA_UPI_REF),
-      payeeUpiId = intent.getStringExtra(EXTRA_PAYEE_UPI),
-      receivedAtMs = intent.getLongExtra(EXTRA_RECEIVED_AT, System.currentTimeMillis()),
+      upiRef = current.upiRef,
+      payeeUpiId = current.payeeUpiId,
+      receivedAtMs = current.receivedAtMs,
       walletId = walletId,
       by = "user",
       decidedAtMs = System.currentTimeMillis(),
@@ -903,221 +874,38 @@ class OutsideCardActivity : Activity() {
   }
 
   /**
-   * The next card for this merchant already knows it, even before the app runs: by payee UPI ID, or
-   * by normalised payee name when there is none (as `learn` in src/services/sms-service.ts).
+   * The next debit: the card's lines fade out over 120 ms, then the next debit's fade in and rise
+   * 8 dp over 240 ms after 60 ms. With Remove animations the swap is instant.
    */
-  private fun commitLearn() {
-    val walletId = learnWalletId ?: return
-    learnWalletId = null
-    val upi = intent.getStringExtra(EXTRA_PAYEE_UPI)
-    if (upi != null) {
-      OutsideCardStore.learn(this, upi, walletId)
-      return
-    }
-    OutsideCard.payeeNameKey(intent.getStringExtra(EXTRA_PAYEE_NAME))?.let { OutsideCardStore.learnName(this, it, walletId) }
-  }
-
-  // ---- Settle ----
-
-  /** The wallet's accent panel. It fills the middle cell: label at the top, the count at the bottom. */
-  private fun heroView(): FrameLayout {
-    val panel = FrameLayout(this).apply {
-      clipToOutline = true
-      visibility = View.INVISIBLE
-    }
-    heroGlint = GlintView(this, p.glint)
-    panel.addView(heroGlint, FrameLayout.LayoutParams(MATCH, MATCH))
-    val content = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(dp(20), dp(20), dp(20), dp(20))
-    }
-    val labelRow = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-    heroLabel = text(p.text, 13f).apply { oneLine() }
-    labelRow.addView(heroLabel, LinearLayout.LayoutParams(0, WRAP, 1f))
-    // INVISIBLE, never GONE, here and below: the panel keeps one height whatever it shows.
-    heroChip = chip("Overspent", p.sheet, p.badInk).apply { visibility = View.INVISIBLE }
-    labelRow.addView(heroChip)
-    content.addView(labelRow)
-    // Takes the panel's extra height when it fills a cell sized by the tiles.
-    content.addView(View(this).apply { minimumHeight = dp(12) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-    heroAmount = FitText(this, spToPx(40f), MIN_TEXT_SCALE).apply {
-      typeface = MEDIUM
-      letterSpacing = -0.02f
-    }
-    content.addView(heroAmount, LinearLayout.LayoutParams(MATCH, WRAP))
-    heroSpent = text(p.text, 13f)
-    content.addView(heroSpent)
-    heroBar = BarView(this, Color.TRANSPARENT, Color.TRANSPARENT)
-    content.addView(heroBar, LinearLayout.LayoutParams(MATCH, dp(8)).apply { topMargin = dp(16) })
-    heroDays = text(p.text, 13f)
-    content.addView(heroDays, stacked(12))
-    panel.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
-    return panel
-  }
-
-  /** "₹240 added to Food" with Undo, and the hold line. Shares the bottom cell with the buttons. */
-  private fun doneView(): LinearLayout {
-    val column = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      visibility = View.INVISIBLE
-    }
-    val row = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-    }
-    val okDot = FrameLayout(this).apply { background = rounded(p.ok, 999f) }
-    okDot.addView(IconView(this, IconView.CHECK, Color.WHITE, 2f).noA11y(), FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
-    okDot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    row.addView(okDot, LinearLayout.LayoutParams(dp(32), dp(32)))
-    addedText = text(p.text, 15f)
-    row.addView(addedText, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
-    val undoButton = text(p.text, 15f, medium = true).apply {
-      text = "Undo"
-      gravity = Gravity.CENTER
-      setPadding(dp(18), 0, dp(18), 0)
-      background = rounded(p.alt, 999f)
-    }
-    asButton(undoButton, "Undo, back to the wallet pick") { undo() }
-    row.addView(undoButton, LinearLayout.LayoutParams(WRAP, dp(44)).apply { marginStart = dp(10) })
-    column.addView(row)
-
-    holdTrack = FrameLayout(this).apply {
-      background = rounded(p.line, 999f)
-      clipToOutline = true
-      visibility = View.INVISIBLE
-      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    holdFill = View(this).apply { setBackgroundColor(p.ink) }
-    holdTrack.addView(holdFill, FrameLayout.LayoutParams(MATCH, MATCH))
-    column.addView(holdTrack, LinearLayout.LayoutParams(MATCH, dp(2)).apply { topMargin = dp(12) })
-    return column
-  }
-
-  /** Shows the wallet's panel and counts down from the old to the new amount. `byTap` is false for a memory hit. */
-  private fun startSettle(byTap: Boolean) {
-    val w = picked ?: return
+  private fun advance(queue: QueueState) {
     stopMotion()
-    if (browsing) closeAll(animate = false)
-    phase = Phase.SETTLE
-
-    val ink = p.onAccent(w.accent)
-    val soft = tint(ink, 0.85f)
-    hero.background = rounded(p.accent(w.accent), 24f)
-    heroGlint.color = p.glint
-    heroLabel.setTextColor(soft)
-    heroAmount.setTextColor(ink)
-    heroSpent.setTextColor(soft)
-    heroDays.setTextColor(soft)
-    heroBar.trackColor = if (ink == Color.WHITE) tint(Color.WHITE, 0.3f) else tint(ink, 0.15f)
-    heroBar.fillColor = ink
-    heroChip.visibility = View.INVISIBLE
-    holdTrack.visibility = View.INVISIBLE
-    addedText.text = "${money(amount)} added to ${w.name}"
-    setTitle(addedText.text)
-    showPhase(animate = byTap)
-
-    val days = OutsideCard.daysLeft(state.resetsAtMs, System.currentTimeMillis())
-    heroDays.visibility = if (days == null) View.INVISIBLE else View.VISIBLE
-    if (days != null) {
-      val resets = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(state.resetsAtMs ?: 0L))
-      heroDays.text = when (days) {
-        0 -> "Last day · resets $resets"
-        1 -> "1 day left · resets $resets"
-        else -> "$days days left · resets $resets"
-      }
-    }
-
-    val hasLimit = w.limit > 0
-    heroBar.visibility = if (hasLimit) View.VISIBLE else View.INVISIBLE
-    val from = if (hasLimit) leftOf(w) else spentOf(w)
-    val to = if (hasLimit) from - amount else from + amount
-    // Fit the wider of the two ends, so the digits keep one size while they count.
-    val fromText = money(from)
-    val toText = money(to)
-    heroAmount.sample = if (fromText.length >= toText.length) fromText else toText
-    heroAmount.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
-    showCount(w, from, to, 0f)
-
+    hideKeyboard()
     if (reduceMotion) {
-      showCount(w, from, to, 1f)
-      heroBar.fraction = barShare(w, to)
-      countDone(w, to)
+      fillCard(queue, null)
+      announce()
       return
     }
-    heroBar.fraction = barShare(w, from)
-    track(ValueAnimator.ofFloat(heroBar.fraction, barShare(w, to)).apply {
-      duration = BAR_MS
-      interpolator = EASE
-      addUpdateListener { heroBar.fraction = it.animatedValue as Float }
-    }).start()
-    track(ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = COUNT_MS
-      interpolator = DecelerateInterpolator(1.5f) // 1 - (1 - t)^3, an ease-out cubic
-      addUpdateListener { showCount(w, from, to, it.animatedValue as Float) }
-      addListener(object : AnimatorListenerAdapter() {
-        private var cancelled = false
-        override fun onAnimationCancel(animation: Animator) {
-          cancelled = true
-        }
-        override fun onAnimationEnd(animation: Animator) {
-          if (!cancelled) countDone(w, to)
-        }
-      })
-    }).start()
-  }
-
-  private fun barShare(w: CardWallet, left: Long): Float = if (w.limit > 0) (left.coerceAtLeast(0L).toFloat() / w.limit).coerceIn(0f, 1f) else 0f
-
-  /** The panel at `f` (0 to 1) of the way from `from` to `to`. Whole rupees while counting, exact at the end. */
-  private fun showCount(w: CardWallet, from: Long, to: Long, f: Float) {
-    val raw = from + ((to - from) * f.toDouble()).roundToLong()
-    val shown = if (f >= 1f) to else (raw / 100L) * 100L
-    heroAmount.text = money(shown)
-    if (w.limit > 0) {
-      val over = shown < 0
-      heroLabel.text = if (over) "Over budget in ${w.name}" else "Left in ${w.name}"
-      heroChip.visibility = if (over) View.VISIBLE else View.INVISIBLE
-      heroSpent.text = "${money(spentOf(w) + (from - shown))} of ${money(w.limit)} spent"
-    } else {
-      heroLabel.text = "Spent in ${w.name}"
-      heroSpent.text = "No monthly limit"
+    advancing = true
+    for (i in 0 until card.childCount) {
+      val v = card.getChildAt(i)
+      v.animate().cancel()
+      v.animate().alpha(0f).setStartDelay(0L).setDuration(PHASE_OUT_MS).setInterpolator(EASE).start()
     }
-  }
-
-  private fun countDone(w: CardWallet, to: Long) {
-    val over = w.limit > 0 && to < 0
-    if (!reduceMotion) sweep(heroGlint, FLASH_SWEEP_MS)
-    haptic(
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        if (over) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CONFIRM
-      } else {
-        if (over) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.VIRTUAL_KEY
-      },
-    )
-    val result = when {
-      w.limit <= 0 -> "${money(to)} spent in ${w.name}."
-      over -> "${money(-to)} over budget in ${w.name}."
-      else -> "${money(to)} left in ${w.name}."
-    }
-    @Suppress("DEPRECATION")
-    done.announceForAccessibility("${addedText.text}. $result")
-
-    // With TalkBack exploring by touch the card waits for you: close, tap outside or Undo.
-    val a11y = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-    if (a11y?.isTouchExplorationEnabled == true) return
-    holdTrack.visibility = View.VISIBLE
-    holdFill.pivotX = 0f
-    holdFill.scaleX = 1f
-    if (!reduceMotion) {
-      track(ObjectAnimator.ofFloat(holdFill, View.SCALE_X, 1f, 0f).apply {
-        duration = HOLD_MS
-        interpolator = LinearInterpolator()
-      }).start()
-    }
-    handler.postDelayed(closeAfterHold, HOLD_MS)
+    val leaving = card
+    handler.postDelayed({
+      if (closing || leaving !== card) return@postDelayed
+      // Read again: a debit may have joined the queue during the fade.
+      fillCard(OutsideCardStore.readQueue(this).takeIf { it.head != null } ?: queue, null)
+      for (i in 0 until card.childCount) {
+        val v = card.getChildAt(i)
+        v.alpha = 0f
+        v.translationY = dp(8).toFloat()
+        v.animate().alpha(1f).translationY(0f).setStartDelay(PHASE_DELAY_MS).setDuration(PHASE_IN_MS).setInterpolator(EASE).start()
+      }
+      advancing = false
+      announce()
+      a11yFocus(card.getChildAt(0))
+    }, PHASE_OUT_MS)
   }
 
   // ---- Motion ----
@@ -1138,12 +926,15 @@ class OutsideCardActivity : Activity() {
   }
 
   /**
-   * Every way out (Not a spend, close, tap outside, Back, end of the hold): the card drops and the
-   * scrim fades over 240 ms, then the activity finishes with no window animation of its own.
+   * Every way out (the last debit decided, close, tap outside, Back): the queue empties, the card
+   * drops and the scrim fades over 240 ms, then the activity finishes with no window animation of
+   * its own. Brand debits keep their auto choice; the rest go to To review at the next scan.
    */
   private fun exitCard() {
     if (closing || !::root.isInitialized) return
     closing = true
+    advancing = false
+    OutsideCardStore.clearQueue(this)
     stopMotion()
     hideKeyboard()
     if (reduceMotion) {
@@ -1158,7 +949,7 @@ class OutsideCardActivity : Activity() {
       interpolator = EASE
       addUpdateListener { scrim?.alpha = it.animatedValue as Int }
     }).start()
-    // A new payment during the exit builds a new card; only the card that is leaving may finish.
+    // A new debit during the exit builds a new card; only the card that is leaving may finish.
     val leaving = card
     leaving.animate().cancel()
     leaving.animate().translationY((leaving.height + dp(24)).toFloat()).setDuration(EXIT_MS).setInterpolator(EASE).withEndAction {
@@ -1166,9 +957,10 @@ class OutsideCardActivity : Activity() {
     }.start()
   }
 
-  private fun finishQuietly() {
-    // A new payment arrived during the exit: `render` reset `closing` and this card stays.
-    if (!closing || isFinishing) return
+  /** `force`: nothing to show at all, so finish whatever the exit state. */
+  private fun finishQuietly(force: Boolean = false) {
+    // A new debit arrived during the exit: `render` reset `closing` and this card stays.
+    if ((!closing && !force) || isFinishing) return
     finish()
     @Suppress("DEPRECATION")
     overridePendingTransition(0, 0)
@@ -1203,7 +995,7 @@ class OutsideCardActivity : Activity() {
     return animator
   }
 
-  /** Stops every timer and animation: the glint loop, the count, the bar, the hold and the ring fades. */
+  /** Stops every timer and animation: the glint loop, the next-debit swap and the ring fades. */
   private fun stopMotion() {
     handler.removeCallbacksAndMessages(null)
     val running = ArrayList(animators)
@@ -1219,8 +1011,9 @@ class OutsideCardActivity : Activity() {
     view.post { view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
   }
 
+  /** Haptics are always on (design pass 1): a pick ticks, Add taps lightly. */
   private fun haptic(kind: Int) {
-    if (::state.isInitialized && state.haptics) window.decorView.performHapticFeedback(kind)
+    window.decorView.performHapticFeedback(kind)
   }
 
   private fun hideKeyboard() {

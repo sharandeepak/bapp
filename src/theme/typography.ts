@@ -29,20 +29,20 @@ export type TypeStyle = {
 };
 
 export const type = {
-  display: { fontFamily: fontFamily.medium, fontSize: 40, lineHeight: 44, letterSpacing: -0.8, maxScale: 1.2 },
+  display: { fontFamily: fontFamily.medium, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, maxScale: 1.2 },
   /** SemiBold is only for the greeting and onboarding headlines. */
-  greeting: { fontFamily: fontFamily.semiBold, fontSize: 30, lineHeight: 36, letterSpacing: -0.5, maxScale: 1.2 },
-  screenTitle: { fontFamily: fontFamily.medium, fontSize: 20, lineHeight: 26, letterSpacing: -0.2, maxScale: 1.3 },
-  cardTitle: { fontFamily: fontFamily.medium, fontSize: 17, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
-  amount: { fontFamily: fontFamily.medium, fontSize: 17, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
-  body: { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 22, letterSpacing: 0, maxScale: 1.4 },
+  greeting: { fontFamily: fontFamily.semiBold, fontSize: 24, lineHeight: 30, letterSpacing: -0.4, maxScale: 1.2 },
+  screenTitle: { fontFamily: fontFamily.medium, fontSize: 18, lineHeight: 24, letterSpacing: -0.18, maxScale: 1.3 },
+  cardTitle: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
+  amount: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
+  body: { fontFamily: fontFamily.regular, fontSize: 14, lineHeight: 20, letterSpacing: 0, maxScale: 1.4 },
   /** Pair with `colors.textMuted`. */
-  label: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, letterSpacing: 0, maxScale: 1.4 },
+  label: { fontFamily: fontFamily.regular, fontSize: 12, lineHeight: 16, letterSpacing: 0, maxScale: 1.4 },
   micro: { fontFamily: fontFamily.medium, fontSize: 11, lineHeight: 14, letterSpacing: 0.2, maxScale: 1.2 },
   /** Floating nav tab label. */
   navLabel: { fontFamily: fontFamily.medium, fontSize: 10, lineHeight: 12, letterSpacing: 0.2, maxScale: 1.2 },
-  primaryPill: { fontFamily: fontFamily.medium, fontSize: 16, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
-  secondaryPill: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
+  primaryPill: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
+  secondaryPill: { fontFamily: fontFamily.medium, fontSize: 14, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
 } as const satisfies Record<string, TypeStyle>;
 
 /** A type-scale key, such as `body` or `display`. */

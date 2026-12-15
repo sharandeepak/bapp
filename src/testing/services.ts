@@ -9,7 +9,6 @@ import { MemoryFilesRepository } from '@/repositories/files/memory';
 import { MemoryHapticsRepository } from '@/repositories/haptics/memory';
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryMaintenanceRepository } from '@/repositories/maintenance/memory';
-import { MemoryMerchantsRepository } from '@/repositories/merchants/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
 import { MemoryPhoneNotificationsRepository } from '@/repositories/phone-notifications/memory';
 import { MemoryQrImageRepository } from '@/repositories/qr-image/memory';
@@ -32,7 +31,6 @@ export function memoryRepositories() {
     settings: new MemorySettingsRepository(),
     wallets: new MemoryWalletsRepository(),
     entries,
-    merchants: new MemoryMerchantsRepository(),
     paymentSignals: new MemoryPaymentSignalsRepository(entries),
     maintenance: new MemoryMaintenanceRepository(),
     smsInbox: new MemorySmsInboxRepository(),

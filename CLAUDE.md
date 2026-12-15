@@ -23,7 +23,7 @@ Path-scoped rules in `.claude/rules/` load when you touch each layer.
 
 ## Decisions
 
-- Cloud-ready seams. Repository methods are one atomic write each, so a Supabase version maps each to one server call. `AuthRepository` returns the local device user today; a cloud sign-in is a new implementation. IDs come from an `IdGenerator`, time from a `Clock`. `wallets`, `entries` and `merchant_memory` sync later; `payment_signals` and `settings` stay on the device.
+- Cloud-ready seams. Repository methods are one atomic write each, so a Supabase version maps each to one server call. `AuthRepository` returns the local device user today; a cloud sign-in is a new implementation. IDs come from an `IdGenerator`, time from a `Clock`. `wallets` and `entries` sync later; `payment_signals` and `settings` stay on the device.
 - Each repository folder has `create.ts` (and `create.web.ts` when web differs) that picks the implementation. `src/providers/repositories.ts` and `src/services/index.ts` list every repository and service once; parallel PRs swap implementations inside their own folders and never edit those two files.
 
 - Drizzle ORM on `expo-sqlite`. Sequelize needs Node database drivers and cannot run in React Native. Repository interfaces keep the ORM swappable: a move to Supabase or another ORM is a new `<name>/<impl>.ts` per repository with no service changes.

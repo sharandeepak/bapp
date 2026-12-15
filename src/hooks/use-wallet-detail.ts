@@ -1,5 +1,7 @@
 import { dayKeyOf, nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
 import { shortDateOf } from '@/lib/labels';
+import type { HeroCardView } from '@/lib/wallet-deck';
+import type { WalletView } from '@/services/wallet-service';
 import type { WalletColorKey } from '@/types/ledger';
 
 import { entryListState, entryRowView, groupByDay, leftShare, money, pendingText, walletNeighbours } from './entry-view';
@@ -9,28 +11,32 @@ import { useEntryFilter } from './use-entry-filter';
 import { useServices } from './use-services';
 import { useWallet, useWalletList } from './use-wallets';
 
-export type WalletHeaderView = {
-  id: string;
-  name: string;
-  emoji: string;
+export type WalletHeaderView = HeroCardView & {
   accent: WalletColorKey;
   isSystem: boolean;
   /** False for an archived wallet: the service refuses new expenses there. */
   canAddExpense: boolean;
-  /** Left, or spent this month for a wallet with no monthly amount. */
-  amount: number;
-  spent: number;
-  monthly: number;
-  /** Share left, 0 to 1. */
-  progress: number;
-  noLimit: boolean;
-  /** "Resets 1 Dec". */
-  resetLabel: string;
-  /** The previous active wallet's id, for a swipe up on the hero card. Wraps around. */
-  previousId: string | null;
-  /** The next active wallet, shown on the peeking layer. */
-  next: { id: string; emoji: string; name: string; accent: WalletColorKey; amountLabel: string } | null;
+  /** The previous active wallet's hero card, for a swipe up. Wraps around. */
+  previous: HeroCardView | null;
+  /** The next active wallet's hero card, peeking behind this one. */
+  next: HeroCardView | null;
 };
+
+function heroCard(w: WalletView, resetLabel: string): HeroCardView {
+  return {
+    id: w.id,
+    name: w.name,
+    emoji: w.icon,
+    accent: w.colorKey,
+    amount: w.hasLimit ? w.available : w.spentThisPeriod,
+    spent: w.spentThisPeriod,
+    monthly: w.monthlyAmount,
+    progress: leftShare(w),
+    noLimit: !w.hasLimit,
+    resetLabel,
+    amountLabel: w.hasLimit ? `${money(w.available)} left` : `${money(w.spentThisPeriod)} spent`,
+  };
+}
 
 /**
  * Wallet detail (SPEC.md F4, design `detail`): the hero, the pending banner for this wallet, the
@@ -63,31 +69,15 @@ export function useWalletDetail(walletId: string) {
     const w = wallet.state.data;
     const active = list.state.status === 'ready' ? list.state.data : [];
     const { previous: previousWallet, next: nextWallet } = walletNeighbours(active, w.id);
+    const resetLabel = `Resets ${shortDateOf(periodStart(nextPeriodKey(periodKeyOf(now))))}`;
     header = {
       status: 'ready',
       view: {
-        id: w.id,
-        name: w.name,
-        emoji: w.icon,
-        accent: w.colorKey,
+        ...heroCard(w, resetLabel),
         isSystem: w.isSystem,
         canAddExpense: w.archivedAt === null,
-        amount: w.hasLimit ? w.available : w.spentThisPeriod,
-        spent: w.spentThisPeriod,
-        monthly: w.monthlyAmount,
-        progress: leftShare(w),
-        noLimit: !w.hasLimit,
-        resetLabel: `Resets ${shortDateOf(periodStart(nextPeriodKey(periodKeyOf(now))))}`,
-        previousId: previousWallet?.id ?? null,
-        next: nextWallet
-          ? {
-              id: nextWallet.id,
-              emoji: nextWallet.icon,
-              name: nextWallet.name,
-              accent: nextWallet.colorKey,
-              amountLabel: nextWallet.hasLimit ? `${money(nextWallet.available)} left` : `${money(nextWallet.spentThisPeriod)} spent`,
-            }
-          : null,
+        previous: previousWallet ? heroCard(previousWallet, resetLabel) : null,
+        next: nextWallet ? heroCard(nextWallet, resetLabel) : null,
       },
     };
   }

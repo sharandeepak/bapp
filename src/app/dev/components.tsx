@@ -324,7 +324,7 @@ function ControlsSection() {
         <Checkbox checked onChange={noop} label="Disabled" disabled />
       </Row>
       <Card>
-        <Checkbox checked={checked} onChange={setChecked} label="Remember Food for Sharma Tea Stall" />
+        <Checkbox checked={checked} onChange={setChecked} label="Card surface checkbox" />
         <AppText variant="label" style={{ color: colors.textMuted }}>
           Card surface
         </AppText>

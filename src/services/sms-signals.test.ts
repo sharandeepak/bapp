@@ -4,9 +4,9 @@ import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { PermissionState } from '@/types/device';
 import type { Entry, Wallet } from '@/types/ledger';
-import type { CardChoice, InboxSms, MerchantMemory } from '@/types/payments';
+import type { CardChoice, InboxSms } from '@/types/payments';
 import type { Settings } from '@/types/settings';
-import type { MerchantNameMemory, NotificationSignal } from '@/types/signals';
+import type { NotificationSignal } from '@/types/signals';
 
 import { fixedClock } from './clock';
 import { sequentialIds } from './ids';
@@ -59,8 +59,6 @@ type Step = { notifications?: NotificationSignal[]; inbox?: InboxSms[]; choices?
 type Setup = {
   settings?: Partial<Settings>;
   access?: PermissionState;
-  memory?: MerchantMemory[];
-  names?: MerchantNameMemory[];
   entries?: Entry[];
   steps: Step[];
 };
@@ -74,8 +72,6 @@ async function run(s: Setup) {
   const settings: Partial<Settings> = { smsEnabled: true, notificationsEnabled: true, onboardedAt: ONBOARDED, upiApps: ['gpay', 'phonepe'], ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, NOW);
   for (const w of WALLETS) await repos.wallets.insert(w, NOW);
-  for (const m of s.memory ?? []) await repos.merchants.upsert(m, NOW);
-  for (const m of s.names ?? []) await repos.merchants.upsertName(m, NOW);
   for (const e of s.entries ?? []) await repos.entries.insert(e, NOW);
   const results = [];
   for (const step of s.steps) {
@@ -230,9 +226,8 @@ describe('SmsService.scanAndMatch duplicate rule', () => {
       expected: { entries: [e('food', 'notification', 'notification'), e('food', 'sms', 'sms', R1)], signals: { 'n-1': 'assigned', s1: 'assigned' } },
     },
     {
-      case: 'a notification confirms a bapp payment and its SMS 15 minutes later in the same scan raises it: no second entry for a known merchant',
+      case: 'a notification confirms a bapp payment and its SMS 15 minutes later in the same scan raises it: no second entry',
       setup: {
-        memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }],
         entries: [debit('pay', {})],
         steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Tea' })], inbox: [sms('s1', 15 * MIN, { upi: 'tea@okaxis' })] }],
       },
@@ -283,14 +278,13 @@ describe('SmsService.scanAndMatch duplicate rule', () => {
       },
     },
     {
-      // SPEC.md section 5: a card choice comes before memory, and section 12: a choice made after
-      // its signal was saved for To review still applies. The pair's SMS brings a remembered UPI ID.
-      case: 'notification in To review, your card choice for it, and its SMS with a remembered UPI ID: the choice wins',
+      // SPEC.md section 5: a card choice comes before the brand, and section 12: a choice made after
+      // its signal was saved for To review still applies. The pair's SMS brings a travel brand's UPI ID.
+      case: 'notification in To review, your card choice for it, and its SMS with a brand UPI ID: the choice wins',
       setup: {
-        memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }],
         steps: [
           { notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea' })] },
-          { choices: [choice('c1', 0, 'food')], inbox: [sms('s1', 3 * MIN, { upi: 'tea@okaxis' })] },
+          { choices: [choice('c1', 0, 'food')], inbox: [sms('s1', 3 * MIN, { upi: 'uber@okaxis' })] },
         ],
       },
       expected: { entries: [e('food', 'notification', 'sms', R1)], signals: { 'n-1': 'assigned', s1: 'matched' } },
@@ -343,20 +337,14 @@ describe('SmsService.scanAndMatch notifications', () => {
       expected: { entries: [], signals: { 'n-1': 'unassigned' } },
     },
     {
-      case: 'name memory places a notification with no UPI ID',
-      setup: { names: [{ nameKey: 'sharma tea stall', walletId: 'travel', lastName: 'Sharma Tea Stall' }], steps: [{ notifications: [notif('n-1', 0, { payeeName: 'SHARMA TEA STALL' })] }] },
+      case: 'a brand UPI ID places a notification',
+      setup: { steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Tea', payeeUpiId: 'uber@okaxis' })] }] },
       expected: { entries: [e('travel', 'notification', 'notification')], signals: { 'n-1': 'assigned' } },
     },
     {
-      case: 'UPI memory places a notification that has the UPI ID',
-      setup: { memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }], steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Tea', payeeUpiId: 'tea@okaxis' })] }] },
-      expected: { entries: [e('travel', 'notification', 'notification')], signals: { 'n-1': 'assigned' } },
-    },
-    {
-      case: 'notification in To review, then an SMS with a remembered UPI ID: the pair is added there with sms verification',
+      case: 'notification in To review, then an SMS with a brand UPI ID: the pair is added there with sms verification',
       setup: {
-        memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }],
-        steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea' })] }, { inbox: [sms('s1', 2 * MIN, { upi: 'tea@okaxis' })] }],
+        steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea' })] }, { inbox: [sms('s1', 2 * MIN, { upi: 'uber@okaxis' })] }],
       },
       expected: { entries: [e('travel', 'notification', 'sms', R1)], signals: { 'n-1': 'assigned', s1: 'matched' } },
     },
@@ -390,9 +378,14 @@ describe('SmsService.scanAndMatch notifications', () => {
     expect(await outcome(repos, Object.keys(expected.signals))).toEqual(expected);
   });
 
-  it('story 33: a card choice for a notification with no UPI ID is remembered by payee name', async () => {
-    const { repos } = await run({ steps: [{ notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea Stall' })], choices: [choice('c1', 0, 'travel')] }] });
-    await expect(repos.merchants.getByName('sharma tea stall')).resolves.toEqual({ nameKey: 'sharma tea stall', walletId: 'travel', lastName: 'Sharma Tea Stall' });
+  it('design pass 1: a card choice for a notification teaches nothing, so the next one from that payee goes to To review', async () => {
+    const { repos } = await run({
+      steps: [
+        { notifications: [notif('n-1', 0, { payeeName: 'Sharma Tea Stall' })], choices: [choice('c1', 0, 'travel')] },
+        { notifications: [notif('n-2', 20 * MIN, { payeeName: 'Sharma Tea Stall', amount: 5000 })] },
+      ],
+    });
+    expect(await outcome(repos, ['n-1', 'n-2'])).toEqual({ entries: [e('travel', 'notification', 'notification')], signals: { 'n-1': 'assigned', 'n-2': 'unassigned' } });
   });
 
   it('assigning a notification from To review after its SMS paired gives sms verification and the reference', async () => {

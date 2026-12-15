@@ -27,6 +27,26 @@ describe('type scale maxScale', () => {
   );
 });
 
+// Design pass 1, item 15: the shrunk type scale.
+describe('type scale sizes', () => {
+  it.each<{ variant: TypeVariant; size: number; lineHeight: number }>([
+    { variant: 'display', size: 32, lineHeight: 38 },
+    { variant: 'greeting', size: 24, lineHeight: 30 },
+    { variant: 'screenTitle', size: 18, lineHeight: 24 },
+    { variant: 'cardTitle', size: 15, lineHeight: 20 },
+    { variant: 'amount', size: 15, lineHeight: 20 },
+    { variant: 'body', size: 14, lineHeight: 20 },
+    { variant: 'label', size: 12, lineHeight: 16 },
+    { variant: 'micro', size: 11, lineHeight: 14 },
+    { variant: 'navLabel', size: 10, lineHeight: 12 },
+    { variant: 'primaryPill', size: 15, lineHeight: 20 },
+    { variant: 'secondaryPill', size: 14, lineHeight: 20 },
+  ])('$variant is $size / $lineHeight', ({ variant, size, lineHeight }) => {
+    expect(type[variant].fontSize).toBe(size);
+    expect(type[variant].lineHeight).toBe(lineHeight);
+  });
+});
+
 // SPEC.md section 9, "Screen size and text size": a caller may lower a cap but not raise or remove it.
 describe('fontScaleCap', () => {
   it.each<{ case: string; maxScale: number; requested: number | null | undefined; expected: number }>([

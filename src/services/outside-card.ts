@@ -2,9 +2,9 @@
 import { nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
 import type { TrackedAccount } from '@/types/accounts';
 import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
-import type { CardChoice, CardRules, CardState, MerchantMemory, SignalOrigin } from '@/types/payments';
+import type { CardChoice, CardRules, CardState, SignalOrigin } from '@/types/payments';
 import type { ThemePreference } from '@/types/settings';
-import type { MerchantNameMemory } from '@/types/signals';
+import type { SignalSource } from '@/types/signals';
 
 import { balancesByWallet, spendCountsByWallet } from './balance';
 import { BANKS } from './banks';
@@ -18,8 +18,17 @@ import { accountVerdict } from './tracked-accounts';
 export const CHOICE_MATCH_MS = 2 * 60_000;
 /** A choice that matched nothing for this long is dropped. */
 export const CHOICE_TTL_MS = 24 * 60 * 60_000;
-/** Rule 5 (D18): a signal opens the card only while its signal time is within 10 minutes of now (inclusive). */
+/**
+ * Rule 5 (D18): a bank SMS or UPI notification opens the card only while its signal time is within
+ * 10 minutes of now (inclusive).
+ */
 export const CARD_FRESH_MS = 10 * 60_000;
+/**
+ * Rule 5 for a bank email: within 24 hours. A fetch runs every 30 minutes by day, so most bank
+ * emails are older than 10 minutes when bapp reads them; a day keeps a first sync of an old
+ * mailbox from opening a card for each debit.
+ */
+export const EMAIL_CARD_FRESH_MS = 24 * 60 * 60_000;
 
 /**
  * The rule numbers the native card applies, published in its state so Kotlin keeps no copy. Each
@@ -33,7 +42,21 @@ export const CARD_RULES: CardRules = {
   brandPrefixMin: BRAND_PREFIX_MIN,
   appNames: UPI_APP_NAMES,
   freshMs: CARD_FRESH_MS,
+  emailFreshMs: EMAIL_CARD_FRESH_MS,
 };
+
+/** Rule 5's window for a signal from `source`: a day for a bank email, 10 minutes for the rest. */
+export function cardFreshMs(source: SignalSource, rules: Pick<CardRules, 'freshMs' | 'emailFreshMs'>): number {
+  return source === 'email' ? rules.emailFreshMs : rules.freshMs;
+}
+
+/**
+ * How long the card's duplicate list keeps a carded signal: the longest rule 5 window plus the
+ * duplicate window, so a bank email read hours after its SMS opened a card still pairs with it.
+ */
+export function cardedKeepMs(rules: Pick<CardRules, 'freshMs' | 'emailFreshMs' | 'samePaymentMs'>): number {
+  return Math.max(rules.freshMs, rules.emailFreshMs) + rules.samePaymentMs;
+}
 
 type SmsKey = { amount: number; upiRef: string | null; receivedAt: string };
 
@@ -69,7 +92,7 @@ export function isStaleChoice(choice: CardChoice, now: string): boolean {
 /**
  * Rule 4: a bapp payment is pending that started between 30 minutes before and 1 minute after the
  * SMS, whatever its amount. The card stays hidden for such an SMS, and a scan does not add it by
- * memory or brand either, so a payment whose SMS does not fit is never counted twice (SPEC.md section 12).
+ * brand either, so a payment whose SMS does not fit is never counted twice (SPEC.md section 12).
  */
 export function nearPendingPayment(pending: Entry[], smsAt: string): boolean {
   const at = Date.parse(smsAt);
@@ -87,22 +110,25 @@ export type CardDecisionSignal = CardSignal & Pick<SignalOrigin, 'bankId' | 'acc
 export type CardVerdict = 'open' | 'source-off' | 'stale' | 'pending' | 'account' | 'carded';
 
 /**
- * Rule 5: the signal time is within 10 minutes of now, either way (a printed time a little ahead
- * of the phone clock still counts; one far ahead is a parse or clock fault and opens nothing).
+ * Rule 5: the signal time is at most `freshMs` before now and at most `aheadMs` after it, both
+ * inclusive. A printed time a little ahead of the phone clock still counts; one more than 10
+ * minutes ahead is a parse or clock fault and opens nothing, whatever the source's window.
  */
-export function isFreshSignal(signalAt: string, now: string, freshMs: number = CARD_FRESH_MS): boolean {
-  return Math.abs(Date.parse(now) - Date.parse(signalAt)) <= freshMs;
+export function isFreshSignal(signalAt: string, now: string, freshMs: number = CARD_FRESH_MS, aheadMs: number = CARD_FRESH_MS): boolean {
+  const age = Date.parse(now) - Date.parse(signalAt);
+  return age <= freshMs && -age <= aheadMs;
 }
 
 /**
  * SPEC.md section 5, payments made outside bapp: the first card rule `signal` fails, or null.
  * In order: its source's setting (rule 1; a bank email's gate is its connected mailbox, so it has
- * none here), fresh (rule 5), no pending bapp payment near it (rule 4), its account counts (rule 6).
- * Access, "Display over other apps" and "Ask about new merchants" are the native card's own.
+ * none here), fresh (rule 5: a day for a bank email, 10 minutes for the rest), no pending bapp
+ * payment near it (rule 4), its account counts (rule 6). Access and "Display over other apps" are
+ * the native card's own.
  */
 export function cardBlock(signal: CardDecisionSignal, state: CardState, now: string): Exclude<CardVerdict, 'open' | 'carded'> | null {
   if ((signal.source === 'sms' && !state.enabled) || (signal.source === 'notification' && !state.notificationsEnabled)) return 'source-off';
-  if (!isFreshSignal(signal.at, now, state.rules.freshMs)) return 'stale';
+  if (!isFreshSignal(signal.at, now, cardFreshMs(signal.source, state.rules), state.rules.freshMs)) return 'stale';
   const at = Date.parse(signal.at);
   if (state.holds.some((h) => Date.parse(h.startedAt) >= at - state.rules.holdBeforeMs && Date.parse(h.startedAt) <= at + state.rules.holdAfterMs)) return 'pending';
   if (accountVerdict(signal, state.accounts.list, state.accounts.picked) !== 'count') return 'account';
@@ -110,21 +136,23 @@ export function cardBlock(signal: CardDecisionSignal, state: CardState, now: str
 }
 
 /**
- * Whether `signal` opens the card, by the published `state`, the signals carded in the last 10
- * minutes and `now`. PaymentCard.kt decides the same way (card-rules.json, cardDecision).
+ * Whether `signal` opens the card, by the published `state`, the signals carded within
+ * `cardedKeepMs` and `now`. PaymentCard.kt decides the same way (card-rules.json, cardDecision).
  */
 export function cardDecision(signal: CardDecisionSignal, state: CardState, recent: CardedSignal[], now: string): CardVerdict {
-  return cardBlock(signal, state, now) ?? (shouldOpenCard(signal, recent, now) ? 'open' : 'carded');
+  return cardBlock(signal, state, now) ?? (shouldOpenCard(signal, recent, now, cardedKeepMs(state.rules)) ? 'open' : 'carded');
 }
 
 /**
  * The card's header line: where the payment was seen ("Bank SMS" when the request names nowhere,
- * or only blanks), then its age, "just now" under a minute (or ahead of the clock), else "3 min ago".
+ * or only blanks), then its age: "just now" under a minute (or ahead of the clock), "3 min ago"
+ * under an hour, else whole hours, "5 h ago" (a bank email can be up to a day old).
  */
 export function cardHeader(sourceLabel: string | null, signalAt: string, now: string): string {
   const minutes = Math.floor((Date.parse(now) - Date.parse(signalAt)) / 60_000);
   const source = sourceLabel !== null && sourceLabel.trim() !== '' ? sourceLabel : 'Bank SMS';
-  return `${source} · ${minutes < 1 ? 'just now' : `${minutes} min ago`}`;
+  const age = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+  return `${source} · ${age}`;
 }
 
 /** Bank SMS header to bank id, for the card's copy of `parseSmsAccount`. */
@@ -135,12 +163,8 @@ export function smsBanks(): Record<string, string> {
 export type CardStateInput = {
   smsEnabled: boolean;
   notificationsEnabled: boolean;
-  askNewMerchants: boolean;
   theme: ThemePreference;
-  haptics: boolean;
   wallets: Wallet[];
-  memories: MerchantMemory[];
-  nameMemories: MerchantNameMemory[];
   pending: Entry[];
   /** Every entry total, all periods: `left` needs them all, `spent` and `rank` only this period's. */
   totals: EntryTotal[];
@@ -152,29 +176,22 @@ export type CardStateInput = {
 
 /**
  * What the card reads: which sources may open it, active wallets with amount left, spent and usage
- * rank, UPI ID memory, name memory and brand words to active wallets, pending debits, tracked
+ * rank, brand words to active wallets, pending debits, tracked
  * accounts and the SMS headers of known banks, the theme, when the period resets, and the rule
  * numbers the card applies.
  */
 export function buildCardState(input: CardStateInput): CardState {
   const period = periodKeyOf(input.now);
   const active = input.wallets.filter((w) => w.archivedAt === null).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
-  const activeIds = new Set(active.map((w) => w.id));
   const balances = balancesByWallet(input.totals, period);
   const counts = spendCountsByWallet(input.totals, period);
   // `active` is in sort order and Array.sort is stable, so a tie keeps sort order.
   const byUse = [...active].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0));
   const rank = new Map(byUse.map((w, i) => [w.id, i]));
-  const memory: Record<string, string> = {};
-  for (const m of input.memories) if (activeIds.has(m.walletId)) memory[m.upiId.toLowerCase()] = m.walletId;
-  const nameMemory: Record<string, string> = {};
-  for (const m of input.nameMemories) if (activeIds.has(m.walletId)) nameMemory[m.nameKey] = m.walletId;
   return {
     enabled: input.smsEnabled,
     notificationsEnabled: input.notificationsEnabled,
-    askNewMerchants: input.askNewMerchants,
     theme: input.theme,
-    haptics: input.haptics,
     resetsAt: periodStart(nextPeriodKey(period)),
     wallets: active.map((w) => ({
       id: w.id,
@@ -187,8 +204,6 @@ export function buildCardState(input: CardStateInput): CardState {
       rank: rank.get(w.id) ?? 0,
       isOther: w.isSystem,
     })),
-    memory,
-    nameMemory,
     brands: brandRules(input.wallets),
     holds: input.pending.filter((e) => e.kind === 'debit' && e.status === 'pending').map((e) => ({ amount: e.amount, startedAt: e.occurredAt })),
     accounts: { picked: input.picked, list: input.accounts.map((a) => ({ bankId: a.bankId, last4: a.last4, state: a.state })) },

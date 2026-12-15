@@ -42,8 +42,8 @@ export class ReviewService {
   }
 
   /**
-   * Creates a confirmed debit in `walletId` and marks the signal assigned. Remembers the payee for
-   * that wallet, so the next payment there is added on its own (SPEC.md section 5, payments made outside bapp).
+   * Creates a confirmed debit in `walletId` and marks the signal assigned. Nothing is remembered:
+   * the next payment to that payee asks again (SPEC.md section 5, payments made outside bapp).
    */
   async assign(smsId: string, walletId: string): Promise<Entry> {
     const sms = await this.unassigned(smsId);
@@ -51,7 +51,7 @@ export class ReviewService {
     if (!wallet || wallet.archivedAt !== null) throw new WalletUnavailableError(walletId);
     let entry: Entry;
     try {
-      ({ entry } = await this.assigner.assign(sms, wallet, true));
+      entry = await this.assigner.assign(sms, wallet);
     } catch (error) {
       // A scan placed it between the read and the write.
       if (error instanceof SignalNotUnassignedError) throw new SmsNotInReviewError(smsId);

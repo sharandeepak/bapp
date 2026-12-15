@@ -1,10 +1,11 @@
 import { WALLETS } from '@/repositories/entries/contract';
 import { testServices } from '@/testing/services';
 import type { Entry } from '@/types/ledger';
-import { NO_ORIGIN, type PaymentSignal, type MerchantMemory } from '@/types/payments';
+import { NO_ORIGIN, type PaymentSignal } from '@/types/payments';
 
 import type { AppEvent } from './events';
 import { SmsNotInReviewError, WalletUnavailableError } from './review-service';
+import { parseUpiQr } from './upi-qr';
 
 const NOW = '2026-12-20T04:32:00.000Z';
 
@@ -110,17 +111,17 @@ describe('ReviewService', () => {
 });
 
 
-// SPEC.md section 5, payments made outside bapp: assigning a To review signal remembers its payee.
-describe('ReviewService.assign remembers the payee', () => {
-  it.each<{ case: string; saved: PaymentSignal; expected: { upi: MerchantMemory | null; name: string | null } }>([
-    { case: 'by UPI ID when the signal has one', saved: savedSms('s1', { payeeUpiId: 'Q123456@ybl', payeeName: 'Shop' }), expected: { upi: { upiId: 'q123456@ybl', walletId: 'food', lastName: 'Shop' }, name: null } },
-    { case: 'by payee name when it has no UPI ID', saved: savedSms('s1', { payeeUpiId: null, payeeName: 'SHARMA TEA' }), expected: { upi: null, name: 'food' } },
-    { case: 'nothing with neither', saved: savedSms('s1', { payeeUpiId: null, payeeName: null }), expected: { upi: null, name: null } },
-  ])('$case', async ({ saved, expected }) => {
-    const { services, repos } = await setup({ saved: [saved] });
-    await services.review.assign('s1', 'food');
-    expect(await repos.merchants.get('q123456@ybl')).toEqual(expected.upi);
-    expect((await repos.merchants.getByName('sharma tea'))?.walletId ?? null).toBe(expected.name);
+// SPEC.md section 5, payments made outside bapp: assigning a To review signal learns nothing about its payee.
+describe('ReviewService.assign learns nothing', () => {
+  it.each<{ case: string; saved: PaymentSignal }>([
+    { case: 'a payee with a UPI ID', saved: savedSms('s1', { payeeUpiId: 'Q123456@ybl', payeeName: 'Shop' }) },
+    { case: 'a payee with only a name', saved: savedSms('s1', { payeeUpiId: null, payeeName: 'Shop' }) },
+  ])('$case: the Pay screen suggests nothing from the pick (these wallets have no category and no Other)', async ({ saved }) => {
+    const { services } = await setup({ saved: [saved] });
+    await services.review.assign('s1', 'fun');
+    const qr = parseUpiQr('upi://pay?pa=q123456@ybl&pn=Shop&mc=5812');
+    if (!qr.ok) throw new Error('bad QR');
+    await expect(services.payments.prepare(qr.qr)).resolves.toMatchObject({ suggestion: null });
   });
 
   it('a pair saved by an earlier scan gives the entry sms verification and the reference', async () => {

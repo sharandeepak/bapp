@@ -79,7 +79,7 @@ export class SmsService {
   }
 
   /**
-   * Writes the copy the card reads: wallets, memory, brand words and pending payments. Call after
+   * Writes the copy the card reads: wallets, brand words and pending payments. Call after
    * any of those change, and before the app leaves for a UPI app. Every scan also publishes.
    */
   publishCardState(): Promise<void> {
@@ -93,21 +93,19 @@ export class SmsService {
   }
 
   private async scan(force: readonly SignalSource[]): Promise<ScanResult> {
-    const { entries, paymentSignals, walletCard, wallets, merchants, trackedAccounts } = this.repos;
+    const { entries, paymentSignals, walletCard, wallets, trackedAccounts } = this.repos;
     const now = this.deps.clock.now();
     // Read before the signals, so a payment you cancel or mark paid while they are read is caught by the guarded writes.
     const pending = await entries.listPending();
     const read = await this.read(force);
-    let input: ScanInput = { now, signals: [], saved: [], entries: [], pending, confirmed: [], choices: [], waiting: [], wallets: [], memory: [], names: [], accounts: [], picked: false };
+    let input: ScanInput = { now, signals: [], saved: [], entries: [], pending, confirmed: [], choices: [], waiting: [], wallets: [], accounts: [], picked: false };
     if (read) {
       // Read after the signals: a choice for a signal this read missed waits for the next scan.
       const choices = await walletCard.listChoices();
-      const [seen, waiting, active, memory, names, accounts, picked] = await Promise.all([
+      const [seen, waiting, active, accounts, picked] = await Promise.all([
         read.length > 0 ? paymentSignals.listSeen(read.map((s) => s.id), read.flatMap((s) => s.upiRef ?? [])) : [],
         choices.length > 0 ? paymentSignals.listByStatus('unassigned') : [],
         wallets.list({ includeArchived: false }),
-        merchants.list(),
-        merchants.listNames(),
         trackedAccounts.list(),
         this.deps.settings.get('trackedAccountsPicked'),
       ]);
@@ -124,7 +122,7 @@ export class SmsService {
       // The planner reads an entry through the partner a read signal pairs with (duplicate rule).
       const entryIds = windows ? [...new Set(saved.flatMap((s) => s.entryId ?? []))] : [];
       const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
-      input = { now, signals: read, saved, entries: linked, pending, confirmed, choices, waiting, wallets: active, memory, names, accounts, picked };
+      input = { now, signals: read, saved, entries: linked, pending, confirmed, choices, waiting, wallets: active, accounts, picked };
     }
 
     const plan = planScan(input);
@@ -191,18 +189,16 @@ export class SmsService {
    * signal stays out.
    */
   private async release(released: PaymentSignal[], placed: PaymentSignal[], now: string): Promise<ScanSummary> {
-    const { entries, paymentSignals, wallets, merchants, trackedAccounts } = this.repos;
+    const { entries, paymentSignals, wallets, trackedAccounts } = this.repos;
     const ids = new Set(released.map((s) => s.id));
     const signals = released.map(asRead);
     const windows = scanWindows(signals);
     if (!windows) return EMPTY_SUMMARY;
-    const [pending, nearby, confirmed, active, memory, names, accounts] = await Promise.all([
+    const [pending, nearby, confirmed, active, accounts] = await Promise.all([
       entries.listPending(),
       paymentSignals.listReceivedBetween(windows.saved.from, windows.saved.to),
       debitsBetween(entries, windows.confirmed),
       wallets.list({ includeArchived: false }),
-      merchants.list(),
-      merchants.listNames(),
       trackedAccounts.list(),
     ]);
     // Ticket 11: with each nearby payment's linked signals, so the planner sees which sources a payment already has.
@@ -211,7 +207,7 @@ export class SmsService {
     const saved = [...new Map([...heldRows, ...nearby, ...linkedSignals, ...placed].map((s) => [s.id, s])).values()].filter((s) => ids.has(s.id) || s.status !== 'held');
     const entryIds = [...new Set(saved.flatMap((s) => s.entryId ?? []))];
     const linked = (await Promise.all(entryIds.map((id) => entries.get(id)))).filter((e): e is Entry => e !== null);
-    const input: ScanInput = { now, signals, saved, entries: linked, pending, confirmed, choices: [], waiting: [], wallets: active, memory, names, accounts, picked: true };
+    const input: ScanInput = { now, signals, saved, entries: linked, pending, confirmed, choices: [], waiting: [], wallets: active, accounts, picked: true };
 
     const plan = planRelease(input);
     let step = plan.next();
@@ -251,7 +247,7 @@ export class SmsService {
         return this.signalWrite(write.entry?.id ?? null, await this.writes.pairSignal(write.signal, write.partnerPatch, write.entry));
       case 'assign': {
         try {
-          return { kind: 'assigned', ...(await this.assigner.assign(write.signal, write.wallet, write.learn)) };
+          return { kind: 'assigned', entry: await this.assigner.assign(write.signal, write.wallet) };
         } catch (error) {
           // A UPI reference already on an entry, or a signal you assigned or ignored since the scan read it.
           if (error instanceof DuplicateUpiRefError || error instanceof SignalNotUnassignedError) return { kind: 'failed' };
@@ -282,26 +278,22 @@ export class SmsService {
   }
 
   /**
-   * The state the card reads, built from the current settings, wallets, memory, pending payments
+   * The state the card reads, built from the current settings, wallets, pending payments
    * and tracked accounts. Mail sync decides a bank email's card by it (card rules 1 to 6).
    */
   async cardState(): Promise<CardState> {
-    const [smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, accounts, picked] = await Promise.all([
+    const [smsEnabled, notificationsEnabled, theme, wallets, pending, totals, accounts, picked] = await Promise.all([
       this.deps.settings.get('smsEnabled'),
       this.deps.settings.get('notificationsEnabled'),
-      this.deps.settings.get('askNewMerchants'),
       this.deps.settings.get('theme'),
-      this.deps.settings.get('haptics'),
       this.repos.wallets.list({ includeArchived: false }),
-      this.repos.merchants.list(),
-      this.repos.merchants.listNames(),
       this.repos.entries.listPending(),
       this.repos.entries.totals(),
       this.repos.trackedAccounts.list(),
       this.deps.settings.get('trackedAccountsPicked'),
     ]);
     const now = this.deps.clock.now();
-    return buildCardState({ smsEnabled, notificationsEnabled, askNewMerchants, theme, haptics, wallets, memories, nameMemories, pending, totals, accounts, picked, now });
+    return buildCardState({ smsEnabled, notificationsEnabled, theme, wallets, pending, totals, accounts, picked, now });
   }
 
   private emit(result: ScanResult): void {

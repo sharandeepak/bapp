@@ -1,6 +1,5 @@
 // Pay (SPEC.md section 4 steps 3 and 4, F2; design keys `pay`, `pay-locked`, `pay-notenough`,
-// `pay-apps`, `pay-opening`). Merchant card, amount, wallet chips, what's left, note and
-// "Remember", then "Pay ₹200 with GPay", which opens the app with the payee and amount filled in
+// `pay-apps`, `pay-opening`). Merchant card, amount, wallet chips, what's left and note, then "Pay ₹200 with GPay", which opens the app with the payee and amount filled in
 // (Paytm and PhonePe take neither a link nor an image, so for them Pay opens the app to scan). Under
 // it, "Scan in CRED instead" (link apps only) and "Share QR instead". The hook writes the pending hold and opens the app; this screen renders each phase
 // and goes Home once the hand-off is done.
@@ -11,7 +10,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { IconButton, PrimaryPill, TextLink } from '@/components/button';
-import { Checkbox } from '@/components/checkbox';
 import { WalletChip } from '@/components/chips';
 import { AmountInput } from '@/components/amount-input';
 import { displayINR } from '@/components/format';
@@ -263,8 +261,6 @@ function PayForm({ view, pay, onOpenSheet, noLimitIds }: PayFormProps) {
           )}
 
           <TextPillInput value={view.note} onChangeText={pay.setNote} placeholder="Add a note" accessibilityLabel="Note" maxLength={80} testID="pay-note" />
-
-          {selected ? <Checkbox checked={view.remember} onChange={pay.setRemember} label={`Remember ${selected.name} for this merchant`} testID="pay-remember" /> : null}
         </View>
       </ScrollView>
 

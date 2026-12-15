@@ -68,8 +68,6 @@ export type PayView = {
   /** For the selected wallet and typed amount: "₹800 left after this", or the shortfall. */
   quote: PaymentQuote | null;
   note: string;
-  /** design/README.md: "Remember ... for this merchant", checked by default. */
-  remember: boolean;
   /** The app named on the Pay button, chosen for this payment or the preferred one. */
   app: UpiAppId | null;
   /**
@@ -81,8 +79,6 @@ export type PayView = {
   apps: { id: UpiAppId; name: string }[];
   /** Show "Share QR instead". False on web, where no share sheet exists. */
   canShare: boolean;
-  /** The hold was saved but "Remember for this merchant" could not be saved. The screen says so; the payment goes on. */
-  rememberFailed: boolean;
   /** Amount valid and a wallet selected. Not-enough still allows Pay: the sheet decides. */
   canPay: boolean;
   phase: PayPhase;
@@ -130,11 +126,9 @@ export function usePay(raw: string) {
   /** The first read's suggestion (`undefined` until it lands), so a re-read never moves the selection. */
   const [preselectedId, setPreselectedId] = useState<string | null | undefined>(undefined);
   const [note, setNote] = useState('');
-  const [remember, setRemember] = useState(true);
   const [chosenApp, setChosenApp] = useState<UpiAppId | null>(null);
   const [phase, setPhase] = useState<PayPhase>({ name: 'editing' });
   const [handOff, setHandOff] = useState<HandOff>('prefill');
-  const [rememberFailed, setRememberFailed] = useState(false);
   // One hold per tap: blocks a second tap before React re-renders with the `saving` phase.
   const inFlight = useRef(false);
 
@@ -196,13 +190,11 @@ export function usePay(raw: string) {
         suggestionReason: !picked && suggested ? (setup.suggestion?.reason ?? null) : null,
         quote: selected ? payments.quote(selected.available, amount.value) : null,
         note,
-        remember,
         app,
         appName: app ? UPI_APP_NAMES[app] : null,
         prefill: canPrefill(app),
         apps: setup.apps.map((id) => ({ id, name: UPI_APP_NAMES[id] })),
         canShare: setup.canShare,
-        rememberFailed,
         canPay,
         phase,
       },
@@ -220,13 +212,12 @@ export function usePay(raw: string) {
     setHandOff(via);
     setPhase({ name: 'saving' });
     try {
-      const result = await payments.startPayment({ qr, walletId: selected.id, amount: amount.value, note, remember, payAnyway });
+      const result = await payments.startPayment({ qr, walletId: selected.id, amount: amount.value, note, payAnyway });
       if (result.status === 'not-enough') {
         setPhase({ name: 'not-enough', walletName: result.walletName, shortfall: result.shortfall });
         void haptics.notify('warning');
         return;
       }
-      setRememberFailed(remember && !result.memorySaved);
       if (!payAnyway) void haptics.impact('light');
       if (via === 'share') {
         // The hold is saved either way. A share failure only means the person opens their app themselves.
@@ -257,10 +248,6 @@ export function usePay(raw: string) {
       void haptics.selection();
     },
     setNote,
-    setRemember: (value: boolean) => {
-      setRemember(value);
-      void haptics.selection();
-    },
     /** The chevron's "Pay with" sheet: switches app for this payment only. */
     chooseApp: (id: UpiAppId) => {
       setChosenApp(id);

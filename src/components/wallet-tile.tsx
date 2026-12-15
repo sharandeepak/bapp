@@ -86,7 +86,12 @@ export function WalletTile({ emoji, name, accent, countLabel, amount, progress, 
   const look = tileLook(tileStyle, accent, overspent, colors);
   const bg = tileStyle === 'vivid' ? colors.wallet[accent] : colors.card;
   const tagLabel = status === 'low' ? ', Low' : overspent ? ', Overspent' : '';
-  const label = noLimit ? `${name}, ${displayINR(amount)} spent, no monthly limit` : `${name}, ${displayINR(amount)} left${tagLabel}`;
+  const shown = overspent ? Math.abs(amount) : amount;
+  const label = noLimit
+    ? `${name}, ${displayINR(amount)} spent, no monthly limit`
+    : overspent
+      ? `${name}, ${displayINR(shown)} over${tagLabel}`
+      : `${name}, ${displayINR(amount)} left${tagLabel}`;
 
   return (
     <PressScale
@@ -112,7 +117,7 @@ export function WalletTile({ emoji, name, accent, countLabel, amount, progress, 
         {name}
       </AppText>
       <View style={styles.amountRow}>
-        <AmountText amount={amount} variant="amount" style={[styles.amount, { color: look.amount }]} />
+        <AmountText amount={shown} variant="amount" style={[styles.amount, { color: look.amount }]} />
         {status === 'low' || overspent ? (
           <StatusTag
             kind={overspent ? 'overspent' : 'low'}
@@ -121,11 +126,9 @@ export function WalletTile({ emoji, name, accent, countLabel, amount, progress, 
             color={tileStyle === 'vivid' ? look.fg : undefined}
           />
         ) : null}
-        {noLimit ? (
-          <AppText variant="label" style={{ color: look.muted }}>
-            spent
-          </AppText>
-        ) : null}
+        <AppText variant="label" style={{ color: look.muted }}>
+          {noLimit ? 'spent' : overspent ? 'over' : 'left'}
+        </AppText>
       </View>
       {noLimit ? (
         <AppText variant="micro" style={[styles.noLimit, { color: look.muted }]}>

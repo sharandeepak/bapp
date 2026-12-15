@@ -1,11 +1,11 @@
-// Settings > UPI apps (SPEC.md section 8): pick apps, drag to reorder, and choose the default.
-// Rows match onboarding `onb-3`; the default picker is the `pay-apps` logo row.
+// Settings > UPI apps (SPEC.md section 8): pick apps, drag to reorder, and set the default.
+// Rows match onboarding `onb-3`. The first picked app is the default; other picked rows offer "Set default".
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { InfoIcon } from '@/components/icons';
 import { ErrorState, LoadingState } from '@/components/states';
-import { UpiAppPicker, UpiAppRow } from '@/components/upi-app';
+import { UpiAppRow } from '@/components/upi-app';
 import { useUpiAppSettings } from '@/hooks/use-upi-apps';
 import type { UpiAppId } from '@/types/settings';
 import { useScrollColumn, useTheme } from '@/theme';
@@ -28,7 +28,7 @@ export function UpiAppSettings() {
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="upi-apps-settings-screen">
       <SubScreenHeader title="UPI apps" />
       <ScrollView contentContainerStyle={[column, { gap: spacing.sectionGap }]}>
-        <AppText variant="body" style={{ color: colors.textMuted }}>Pick the apps you pay with. Hold one and drag to reorder.</AppText>
+        <AppText variant="body" style={{ color: colors.textMuted }}>The first app is your default. Hold one and drag to reorder.</AppText>
         {state.status === 'loading' ? (
           <LoadingState rows={5} />
         ) : state.status === 'error' ? (
@@ -47,6 +47,7 @@ export function UpiAppSettings() {
                     app={row}
                     checked={row.picked}
                     isDefault={row.isDefault}
+                    onSetDefault={guard(() => editor.makePreferred(row.id))}
                     onToggle={guard(() => editor.toggle(row.id))}
                     onDragStart={noop}
                     onMove={(direction) => editor.move(row.id, index + (direction === 'up' ? -1 : 1))}
@@ -58,27 +59,14 @@ export function UpiAppSettings() {
             {saveState.status === 'error' ? (
               <ErrorState bare title="Couldn't save" line={saveState.error.message} onRetry={() => void retrySave()} />
             ) : null}
-            <View style={styles.section}>
-              <AppText variant="label" accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textMuted }]}>
-                Default app
-              </AppText>
-              {state.rows.some((row) => row.picked) ? (
-                <View style={[styles.pickerCard, { backgroundColor: colors.card, borderRadius: radii.card }]}>
-                  <UpiAppPicker
-                    apps={state.rows.filter((row) => row.picked)}
-                    selectedId={state.rows.find((row) => row.isDefault)?.id ?? ''}
-                    onSelect={(id) => editor.makePreferred(id as UpiAppId)}
-                  />
-                </View>
-              ) : (
-                <View style={styles.note}>
-                  <InfoIcon color={colors.textMuted} size={16} />
-                  <AppText variant="label" style={[styles.noteText, { color: colors.textMuted }]}>
-                    Pick an app above. With none, Pay asks you to open your UPI app yourself.
-                  </AppText>
-                </View>
-              )}
-            </View>
+            {!state.rows.some((row) => row.picked) ? (
+              <View style={styles.note}>
+                <InfoIcon color={colors.textMuted} size={16} />
+                <AppText variant="label" style={[styles.noteText, { color: colors.textMuted }]}>
+                  Pick an app above. With none, Pay asks you to open your UPI app yourself.
+                </AppText>
+              </View>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -91,9 +79,6 @@ const noop = () => undefined;
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   card: { paddingLeft: 8, paddingRight: 16, paddingVertical: 4 },
-  pickerCard: { padding: 20 },
-  section: { gap: 8 },
-  sectionTitle: { paddingLeft: 4 },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 },
   noteText: { flex: 1 },
 });

@@ -92,9 +92,9 @@ const MIN = 60_000;
 const at = (ms: number) => new Date(T0 + ms).toISOString();
 const MONTH_START = '2026-11-30T18:30:00.000Z'; // 1 December, India time
 
-/** An HDFC debit SMS from account `last4`, `ms` after T0, ₹200 to tea@okaxis with reference `ref`. */
+/** An HDFC debit SMS from account `last4`, `ms` after T0, ₹200 to swiggy@okaxis (a Food brand) with reference `ref`. */
 const hdfcSms = (id: string, ms: number, last4: string, ref: string): InboxSms => ({
-  id, sender: 'AX-HDFCBK', receivedAt: at(ms), body: `Rs.200.00 debited from a/c **${last4} on 14-12-26 to VPA tea@okaxis(UPI Ref No ${ref}). Not you? Call 18002586161`,
+  id, sender: 'AX-HDFCBK', receivedAt: at(ms), body: `Rs.200.00 debited from a/c **${last4} on 14-12-26 to VPA swiggy@okaxis(UPI Ref No ${ref}). Not you? Call 18002586161`,
 });
 
 async function existingInstall(sms: InboxSms[] = [], smsEnabled = true) {
@@ -106,7 +106,6 @@ async function existingInstall(sms: InboxSms[] = [], smsEnabled = true) {
   await repos.settings.set('smsEnabled', smsEnabled, at(0));
   await repos.settings.set('lastSmsScanAt', at(-MIN), at(0));
   await repos.wallets.insert({ id: 'food', name: 'Food', icon: '*', colorKey: 'lavender', categoryTag: 'food', monthlyAmount: 100000, unusedMoney: 'expire', period: 'monthly', isSystem: false, sortOrder: 0, archivedAt: null }, at(0));
-  await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, at(0));
   for (const m of sms) smsInbox.simulate(m);
   return { clock, smsInbox, repos, services };
 }
@@ -162,16 +161,6 @@ describe('TrackedAccountsService: the first pick on an existing install', () => 
     expect(labels(await services.trackedAccounts.undecided())).toEqual(['HDFC Bank XX4444 undecided']);
   });
 
-  // SPEC.md section 8, Reset app: tracked accounts are deleted, so the next pick lists this month again.
-  it('after Reset app, the pick reads this month of SMS again', async () => {
-    const { repos, services } = await existingInstall([hdfcSms('s1', -MIN, '1234', '600000000001')]);
-    expect(labels(await services.trackedAccounts.pickList())).toEqual(['HDFC Bank XX1234 undecided']);
-    await services.data.reset();
-    // Onboarding again turns "Read bank SMS" back on.
-    await repos.settings.set('smsEnabled', true, at(0));
-    expect(await services.trackedAccounts.pickNeeded()).toBe(true);
-    expect(labels(await services.trackedAccounts.pickList())).toEqual(['HDFC Bank XX1234 undecided']);
-  });
 
   // Ticket 16, card rule 6: the card reads the pick at once, so an ignored account's next SMS opens no card.
   it('the pick reaches the card state', async () => {

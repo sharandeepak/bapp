@@ -1,8 +1,9 @@
 // Ticket 16, the wallet card from bank email (.scratch/bank-email/spec.md, mail sync step 9;
 // SPEC.md section 5, payments made outside bapp, rules 4 to 6). A fetch asks the card to open for
-// each fresh outside payment it found. The memory card records each request; the native card then
-// applies the same rules again from its published state (card-rules.json, cardDecision), plus the
-// duplicate rule. A stale debit never asks: the next scan places it by memory, brand or To review.
+// every fresh outside payment it found, in one request, oldest first (design pass 1: a bank email
+// waits a day for its card). The memory card records each request; the native card then applies the
+// same rules again from its published state (card-rules.json, cardDecision), plus the duplicate
+// rule. A stale debit never asks: the next scan places it by brand or sends it to To review.
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
@@ -20,6 +21,7 @@ const CONNECTED = '2026-12-01T00:00:00.000Z';
 const T0 = Date.parse('2026-12-14T05:00:00.000Z'); // 10:30 in India
 const SEC = 1000;
 const MIN = 60 * SEC;
+const HOUR = 60 * MIN;
 const at = (ms: number) => new Date(T0 + ms).toISOString();
 const REF = '634812345678';
 const mailbox = (id: string): Mailbox => ({ id, address: `${id}@example.com`, state: 'connected', connectedAt: CONNECTED });
@@ -53,7 +55,6 @@ type Setup = {
   entries?: Entry[];
   /** After the first pick, with these accounts. Absent: no pick yet, every account counts. */
   accounts?: { last4: string; state: TrackedAccountState }[];
-  memory?: { upiId: string; walletId: string }[];
 };
 
 async function setup(s: Setup) {
@@ -64,7 +65,6 @@ async function setup(s: Setup) {
   await repos.settings.set('onboardedAt', CONNECTED, at(0));
   for (const w of WALLETS) await repos.wallets.insert(w, at(0));
   for (const e of s.entries ?? []) await repos.entries.insert(e, at(0));
-  for (const m of s.memory ?? []) await repos.merchants.upsert({ ...m, lastName: m.upiId }, at(0));
   if (s.accounts) {
     await repos.trackedAccounts.noteSeen(s.accounts.map((a) => ({ bankId: 'hdfc', last4: a.last4 })), at(0));
     await repos.trackedAccounts.setStates(s.accounts.map((a) => ({ bankId: 'hdfc', last4: a.last4, state: a.state })), at(0));
@@ -77,21 +77,30 @@ async function setup(s: Setup) {
 
 const id = (messageId: string, mailboxId = 'mb1') => `e-${mailboxId}-${messageId}`;
 
-// Mail sync step 9: fresh (signal time within 10 minutes), no bapp payment pending near it, account
+// Mail sync step 9: fresh (signal time within 24 hours), no bapp payment pending near it, account
 // tracked, the same alert asked once. Background fetches (ticket 15) and foreground ones alike: the
 // native card stays shut while bapp is in front, but records the payment so its SMS opens no card.
 describe('MailSyncService.fetch: which bank emails ask the wallet card to open', () => {
   it.each<Setup & { case: string; fetchMs: number; from?: FetchFrom; expected: string[] }>([
     { case: 'one debit 3 minutes old, background: asks once', emails: [{ id: 'm1', ms: 0 }], fetchMs: 3 * MIN, expected: [id('m1')] },
-    { case: 'exactly 10 minutes old: asks', emails: [{ id: 'm1', ms: 0 }], fetchMs: 10 * MIN, expected: [id('m1')] },
-    { case: '10 minutes and 1 second old: stale, does not ask', emails: [{ id: 'm1', ms: 0 }], fetchMs: 10 * MIN + SEC, expected: [] },
+    { case: '9 minutes old: asks', emails: [{ id: 'm1', ms: 0 }], fetchMs: 9 * MIN, expected: [id('m1')] },
+    { case: '11 minutes old: asks (a bank email waits a day, not 10 minutes)', emails: [{ id: 'm1', ms: 0 }], fetchMs: 11 * MIN, expected: [id('m1')] },
+    { case: '23 hours old: asks', emails: [{ id: 'm1', ms: 0 }], fetchMs: 23 * HOUR, expected: [id('m1')] },
+    { case: 'exactly 24 hours old: asks', emails: [{ id: 'm1', ms: 0 }], fetchMs: 24 * HOUR, expected: [id('m1')] },
+    { case: '24 hours and 1 second old: stale, does not ask', emails: [{ id: 'm1', ms: 0 }], fetchMs: 24 * HOUR + SEC, expected: [] },
+    { case: '25 hours old: stale, does not ask', emails: [{ id: 'm1', ms: 0 }], fetchMs: 25 * HOUR, expected: [] },
     {
       case: 'three stale debits in one fetch: no card at all',
       emails: [{ id: 'm1', ms: 0, ref: '634800000001' }, { id: 'm2', ms: 5 * MIN, ref: '634800000002' }, { id: 'm3', ms: 9 * MIN, ref: '634800000003' }],
-      fetchMs: 2 * 60 * MIN,
+      fetchMs: 25 * HOUR,
       expected: [],
     },
-    { case: 'a stale and a fresh debit: asks for the fresh one only', emails: [{ id: 'm1', ms: 0, ref: '634800000001' }, { id: 'm2', ms: 25 * MIN, ref: '634800000002' }], fetchMs: 30 * MIN, expected: [id('m2')] },
+    {
+      case: 'a stale and a fresh debit: asks for the fresh one only',
+      emails: [{ id: 'm1', ms: 0, ref: '634800000001' }, { id: 'm2', ms: 2 * HOUR, ref: '634800000002' }],
+      fetchMs: 25 * HOUR,
+      expected: [id('m2')],
+    },
     { case: 'a bapp payment started 1 minute before: no card, the scan confirms it (rule 4)', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-MIN)], fetchMs: 2 * MIN, expected: [] },
     { case: 'a bapp payment started 40 minutes before: asks', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-40 * MIN)], fetchMs: 2 * MIN, expected: [id('m1')] },
     { case: 'a tracked account: asks', emails: [{ id: 'm1', ms: 0 }], accounts: [{ last4: '4321', state: 'tracked' }], fetchMs: 2 * MIN, expected: [id('m1')] },
@@ -153,38 +162,56 @@ describe('MailSyncService.fetch: which bank emails ask the wallet card to open',
   });
 
   it('a card that throws fails the fetch after the debit is queued, so the scan still places it', async () => {
-    const { clock, services, walletCard } = await setup({ emails: [{ id: 'm1', ms: 0 }], memory: [{ upiId: 'sharmatea@ybl', walletId: 'chai' }] });
+    const { clock, services, walletCard } = await setup({ emails: [{ id: 'm1', ms: 0, vpa: 'swiggy@icici', name: 'SWIGGY' }] });
     walletCard.show = jest.fn().mockRejectedValue(new Error('card broke'));
     clock.set(at(MIN));
     await expect(services.mailSync.fetch('schedule', at(MIN), 'background')).rejects.toThrow('card broke');
-    expect((await services.sms.scanAndMatch()).added.map((e) => e.walletId)).toEqual(['chai']);
-  });
-
-  it('one card request that throws does not stop the next: each fresh debit is still asked', async () => {
-    const { clock, services, walletCard } = await setup({ emails: [{ id: 'm1', ms: 0, ref: '634800000001' }, { id: 'm2', ms: MIN, ref: '634800000002' }] });
-    const asked: string[] = [];
-    walletCard.show = jest.fn(async (request) => {
-      asked.push(request.signalId);
-      if (asked.length === 1) throw new Error('card broke');
-      return true;
-    });
-    clock.set(at(2 * MIN));
-    await expect(services.mailSync.fetch('schedule', at(2 * MIN), 'background')).rejects.toThrow('card broke');
-    expect(asked).toEqual([id('m1'), id('m2')]);
+    expect((await services.sms.scanAndMatch()).added.map((e) => e.walletId)).toEqual(['food']);
   });
 });
 
-// SPEC.md section 5 rule 5: a stale debit goes to merchant memory, then brand, then To review,
-// and opens no card. Refresh fetches, then scans.
+// Design pass 1, wallet card queue: every eligible debit of one fetch goes to the card in one
+// request, oldest first, so the card shows "1 of 3", "2 of 3", "3 of 3" in the order you paid.
+describe('MailSyncService.fetch: one ordered request per fetch', () => {
+  it.each<{ case: string; emails: Email[]; entries?: Entry[]; fetchMs: number; expected: string[][] }>([
+    { case: 'nothing fresh: no request', emails: [{ id: 'm1', ms: 0 }], fetchMs: 25 * HOUR, expected: [] },
+    { case: 'one fresh debit: one request of one', emails: [{ id: 'm1', ms: 0 }], fetchMs: 2 * MIN, expected: [[id('m1')]] },
+    {
+      case: 'three fresh debits read newest first: one request, oldest first',
+      emails: [{ id: 'm3', ms: 2 * HOUR, ref: '634800000003' }, { id: 'm1', ms: 0, ref: '634800000001' }, { id: 'm2', ms: HOUR, ref: '634800000002' }],
+      fetchMs: 3 * HOUR,
+      expected: [[id('m1'), id('m2'), id('m3')]],
+    },
+    {
+      case: 'two at the same second: ordered by id',
+      emails: [{ id: 'm2', ms: 0, ref: '634800000002' }, { id: 'm1', ms: 0, ref: '634800000001' }],
+      fetchMs: 2 * MIN,
+      expected: [[id('m1'), id('m2')]],
+    },
+    {
+      case: 'one blocked by a pending bapp payment between two fresh: the request skips it',
+      emails: [{ id: 'm1', ms: -2 * HOUR, ref: '634800000001' }, { id: 'm2', ms: 0, ref: '634800000002' }, { id: 'm3', ms: HOUR, ref: '634800000003' }],
+      entries: [pendingPayment(-MIN)],
+      fetchMs: 2 * HOUR,
+      expected: [[id('m1'), id('m3')]],
+    },
+  ])('$case', async ({ emails, entries, fetchMs, expected }) => {
+    const { clock, services, walletCard } = await setup({ emails, entries });
+    clock.set(at(fetchMs));
+    await services.mailSync.fetch('schedule', at(fetchMs), 'background');
+    expect(walletCard.batches.map((b) => b.map((r) => r.signalId))).toEqual(expected);
+  });
+});
+
+// SPEC.md section 5 rule 5: a stale debit goes to its brand's wallet, else To review, and opens no
+// card. Refresh fetches, then scans.
 describe('MailSyncService.refresh: stale bank email debits', () => {
-  it.each<{ case: string; email: Email; memory?: { upiId: string; walletId: string }[]; expected: { wallet: string | null; review: string[] } }>([
-    { case: 'a known merchant: added to its wallet by memory', email: { id: 'm1', ms: 0 }, memory: [{ upiId: 'sharmatea@ybl', walletId: 'chai' }], expected: { wallet: 'chai', review: [] } },
+  it.each<{ case: string; email: Email; expected: { wallet: string | null; review: string[] } }>([
     { case: 'a brand: added to the first wallet with that tag', email: { id: 'm1', ms: 0, vpa: 'swiggy@icici', name: 'SWIGGY' }, expected: { wallet: 'food', review: [] } },
-    { case: 'memory before brand', email: { id: 'm1', ms: 0, vpa: 'swiggy@icici', name: 'SWIGGY' }, memory: [{ upiId: 'swiggy@icici', walletId: 'chai' }], expected: { wallet: 'chai', review: [] } },
-    { case: 'neither: To review', email: { id: 'm1', ms: 0 }, expected: { wallet: null, review: [id('m1')] } },
-  ])('$case', async ({ email, memory, expected }) => {
-    const { clock, repos, services, walletCard } = await setup({ emails: [email], memory });
-    clock.set(at(2 * 60 * MIN));
+    { case: 'not a brand: To review', email: { id: 'm1', ms: 0 }, expected: { wallet: null, review: [id('m1')] } },
+  ])('$case', async ({ email, expected }) => {
+    const { clock, repos, services, walletCard } = await setup({ emails: [email] });
+    clock.set(at(25 * HOUR));
     const { scan } = await services.mailSync.refresh();
     expect(walletCard.shown).toEqual([]);
     expect(scan.added.map((e) => e.walletId)).toEqual(expected.wallet === null ? [] : [expected.wallet]);

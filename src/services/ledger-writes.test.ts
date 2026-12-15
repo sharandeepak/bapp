@@ -54,7 +54,7 @@ describe('Add expense and Pay agree on the shortfall', () => {
   ])('$case', async ({ spent, amount, shortfall }) => {
     const { services } = await setup([credit, entry('spent', { amount: spent })]);
     const added = await services.ledger.addExpense({ walletId: 'food', amount });
-    const paid = await services.payments.startPayment({ qr: tea.qr, walletId: 'food', amount, note: null, remember: false });
+    const paid = await services.payments.startPayment({ qr: tea.qr, walletId: 'food', amount, note: null });
     expect(added).toMatchObject({ status: 'not-enough', shortfall });
     expect(paid).toMatchObject({ status: 'not-enough', shortfall });
   });

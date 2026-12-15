@@ -26,7 +26,7 @@ import { callGate, decideFetch, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS,
 import { configureGmailTrigger, gmailSenderNames } from './gmail-trigger';
 import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
-import { cardBlock, isFreshSignal } from './outside-card';
+import { CARD_FRESH_MS, cardBlock, EMAIL_CARD_FRESH_MS, isFreshSignal } from './outside-card';
 import { repeatedAlerts } from './same-alert';
 import type { SettingsService } from './settings-service';
 import type { ScanResult, SmsService } from './sms-service';
@@ -605,17 +605,18 @@ export class MailSyncService {
   }
 
   /**
-   * Spec, mail sync step 9: asks the wallet card to open for each fresh outside payment this fetch
-   * queued: signal time within 10 minutes, no bapp payment pending near it, account counting, one
-   * request per alert when both mailboxes have it (this fetch or one queued before), oldest first (SPEC.md section 5, card rules 4 to 6). Stale
-   * debits ask nothing; the scan places them by memory, brand or To review. The native card applies
-   * the same rules again with its own clock, its settings and the duplicate rule, and stays shut
-   * while bapp is in front (it records the payment, so its SMS opens no card later).
+   * Spec, mail sync step 9: asks the wallet card to queue every outside payment this fetch found
+   * that may open a card: signal time within 24 hours (a bank email's rule 5 window), no bapp
+   * payment pending near it, account counting, one request per alert when both mailboxes have it
+   * (this fetch or one queued before) (SPEC.md section 5, card rules 4 to 6). They go in one
+   * request, oldest first, so the card shows them in the order you paid. Older debits ask nothing;
+   * the scan places them by brand or sends them to To review. The native card applies the same
+   * rules again with its own clock, its settings and the duplicate rule, and stays shut while bapp
+   * is in front (it records the payments, so their SMS opens no card later).
    */
   private async openCards(queued: ReadSignal[]): Promise<void> {
     const now = this.deps.clock.now();
-    // Oldest first, so the newest payment's card is the one on top.
-    const fresh = queued.filter((s) => isFreshSignal(s.receivedAt, now)).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+    const fresh = queued.filter((s) => isFreshSignal(s.receivedAt, now, EMAIL_CARD_FRESH_MS, CARD_FRESH_MS)).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id));
     if (fresh.length === 0) return;
     // A copy of an alert an earlier fetch queued (read late from the other mailbox) asks nothing:
     // the native card cannot pair two bank emails, they are one source.
@@ -623,11 +624,9 @@ export class MailSyncService {
     const earlier = (await this.queue.since(shift(now, -QUEUE_KEEP_MS))).filter((s) => !ids.has(s.id));
     const repeats = repeatedAlerts(fresh, earlier);
     const state = await this.scanner.cardState();
-    // Every fresh debit is asked even when one request fails: its id is read, so no later fetch asks again.
-    let failure: { error: unknown } | null = null;
-    for (const signal of fresh) {
-      if (repeats.has(signal.id) || cardBlock({ ...signal, at: signal.receivedAt }, state, now) !== null) continue;
-      const request: CardRequest = {
+    const requests = fresh
+      .filter((signal) => !repeats.has(signal.id) && cardBlock({ ...signal, at: signal.receivedAt }, state, now) === null)
+      .map((signal): CardRequest => ({
         signalId: signal.id,
         source: signal.source,
         amount: signal.amount,
@@ -638,14 +637,8 @@ export class MailSyncService {
         sourceLabel: EMAIL_CARD_LABEL,
         bankId: signal.bankId,
         accountLast4: signal.accountLast4,
-      };
-      try {
-        await this.repos.walletCard.show(request);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-    if (failure) throw failure.error;
+      }));
+    if (requests.length > 0) await this.repos.walletCard.show(requests);
   }
 
   private async fetchMailbox(trigger: FetchTrigger, askedAt: string, mailbox: Mailbox, result: MailFetchResult, from: FetchFrom, since: string | undefined, queued: ReadSignal[]): Promise<void> {

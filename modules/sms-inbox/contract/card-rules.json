@@ -1,11 +1,9 @@
 {
-  "about": "The wallet card contract (.scratch/bank-email/issues/04 and 16). The TypeScript rules (src/services) and their Kotlin copies (modules/sms-inbox/android) run these same rows: src/services/card-contract.test.ts in Jest, CardContractTest.kt on the JVM. Times are ISO 8601 UTC, amounts in paise. A cardDecision row's state is the sample state with the row's keys replaced. Add a row here before changing a rule on either side.",
+  "about": "The wallet card contract (.scratch/bank-email/issues/04 and 16, .scratch/design-pass-1). The TypeScript rules (src/services) and their Kotlin copies (modules/sms-inbox/android) run these same rows: src/services/card-contract.test.ts in Jest, CardContractTest.kt on the JVM. Times are ISO 8601 UTC, amounts in paise. A cardDecision row's state is the sample state with the row's keys replaced. Add a row here before changing a rule on either side.",
   "state": {
     "enabled": true,
     "notificationsEnabled": true,
-    "askNewMerchants": true,
     "theme": "dark",
-    "haptics": false,
     "resetsAt": "2026-12-31T18:30:00.000Z",
     "wallets": [
       {
@@ -31,12 +29,6 @@
         "isOther": true
       }
     ],
-    "memory": {
-      "tea@okaxis": "food"
-    },
-    "nameMemory": {
-      "sharma tea stall": "food"
-    },
     "brands": [
       {
         "word": "instamart",
@@ -65,7 +57,8 @@
         "cred": "CRED",
         "bhim": "BHIM"
       },
-      "freshMs": 600000
+      "freshMs": 600000,
+      "emailFreshMs": 86400000
     },
     "accounts": {
       "picked": true,
@@ -616,83 +609,6 @@
       "title": "",
       "body": "",
       "expected": null
-    }
-  ],
-  "payeeNameKey": [
-    {
-      "case": "no name",
-      "name": null,
-      "expected": null
-    },
-    {
-      "case": "empty",
-      "name": "",
-      "expected": null
-    },
-    {
-      "case": "plain name",
-      "name": "Sharma Tea Stall",
-      "expected": "sharma tea stall"
-    },
-    {
-      "case": "lower-case, single spaces",
-      "name": "Sharma  Tea Stall",
-      "expected": "sharma tea stall"
-    },
-    {
-      "case": "bank capitals match app title case",
-      "name": "SHARMA TEA STALL",
-      "expected": "sharma tea stall"
-    },
-    {
-      "case": "punctuation is a space",
-      "name": "Sharma Tea-Stall.",
-      "expected": "sharma tea stall"
-    },
-    {
-      "case": "case, punctuation and runs of spaces",
-      "name": "  SHARMA   tea-stall!! ",
-      "expected": "sharma tea stall"
-    },
-    {
-      "case": "surrounding spaces",
-      "name": "  Chai Point ",
-      "expected": "chai point"
-    },
-    {
-      "case": "letters outside a-z drop out",
-      "name": "Café Coffee Day",
-      "expected": "caf coffee day"
-    },
-    {
-      "case": "digits stay",
-      "name": "Shop 24x7",
-      "expected": "shop 24x7"
-    },
-    {
-      "case": "digits only is not a name",
-      "name": "12345",
-      "expected": null
-    },
-    {
-      "case": "symbols only is not a name",
-      "name": "***",
-      "expected": null
-    },
-    {
-      "case": "one letter",
-      "name": "A",
-      "expected": "a"
-    },
-    {
-      "case": "a UPI ID splits at @ and dots",
-      "name": "Zomato.Order@ybl",
-      "expected": "zomato order ybl"
-    },
-    {
-      "case": "tabs and new lines",
-      "name": "Tea\tStall\nKochi",
-      "expected": "tea stall kochi"
     }
   ],
   "samePayment": [
@@ -1359,6 +1275,38 @@
       "expected": "open"
     },
     {
+      "case": "SMS 10 minutes old: opens",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:00:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "SMS 11 minutes old: stale, no card (10-minute window)",
+      "signal": {
+        "id": "sms-1",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T05:59:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
       "case": "SMS with Read bank SMS off: no card",
       "signal": {
         "id": "sms-1",
@@ -1591,6 +1539,22 @@
       "expected": "open"
     },
     {
+      "case": "notification 11 minutes old: stale, no card (10-minute window)",
+      "signal": {
+        "id": "notification-1",
+        "source": "notification",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T05:59:00.000Z",
+        "bankId": null,
+        "accountLast4": null
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
       "case": "notification with Read payment notifications off: no card",
       "signal": {
         "id": "notification-1",
@@ -1695,6 +1659,102 @@
       "expected": "open"
     },
     {
+      "case": "email 9 minutes old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:01:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email 11 minutes old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T05:59:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email 23 hours old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-19T07:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email exactly 24 hours old: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-19T06:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "open"
+    },
+    {
+      "case": "email 24 hours and 1 ms old: stale, no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-19T06:09:59.999Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
+      "case": "email 25 hours old: stale, no card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-19T05:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [],
+      "expected": "stale"
+    },
+    {
       "case": "email exactly 10 minutes old: opens",
       "signal": {
         "id": "email-1",
@@ -1711,7 +1771,7 @@
       "expected": "open"
     },
     {
-      "case": "email 10 minutes and 1 ms old: stale, no card",
+      "case": "email 10 minutes and 1 ms old: opens (a bank email's window is a day)",
       "signal": {
         "id": "email-1",
         "source": "email",
@@ -1724,23 +1784,23 @@
       },
       "now": "2026-12-20T06:10:00.000Z",
       "recent": [],
-      "expected": "stale"
+      "expected": "open"
     },
     {
-      "case": "email 2 hours old: stale, no card",
+      "case": "email 3 hours old: opens",
       "signal": {
         "id": "email-1",
         "source": "email",
         "amount": 15000,
         "upiRef": "634800000001",
         "payeeUpiId": "tea@okaxis",
-        "at": "2026-12-20T04:10:00.000Z",
+        "at": "2026-12-20T03:10:00.000Z",
         "bankId": "hdfc",
         "accountLast4": "4321"
       },
       "now": "2026-12-20T06:10:00.000Z",
       "recent": [],
-      "expected": "stale"
+      "expected": "open"
     },
     {
       "case": "email 1 minute ahead of the phone clock: opens",
@@ -1874,7 +1934,7 @@
         "amount": 15000,
         "upiRef": "634800000001",
         "payeeUpiId": "tea@okaxis",
-        "at": "2026-12-20T04:10:00.000Z",
+        "at": "2026-12-19T05:10:00.000Z",
         "bankId": "hdfc",
         "accountLast4": "9876"
       },
@@ -2071,7 +2131,33 @@
       "expected": "carded"
     },
     {
-      "case": "a card from 11 minutes ago is forgotten: opens",
+      "case": "email read 5 hours after its SMS carded the payment: no second card",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T01:10:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-20T01:10:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "email 11 minutes after the SMS carded the payment, no reference: no second card",
       "signal": {
         "id": "email-1",
         "source": "email",
@@ -2091,6 +2177,32 @@
           "upiRef": null,
           "payeeUpiId": "tea@okaxis",
           "at": "2026-12-20T05:59:00.000Z",
+          "pairedWith": []
+        }
+      ],
+      "expected": "carded"
+    },
+    {
+      "case": "a card from 24 hours and 11 minutes ago is forgotten: opens",
+      "signal": {
+        "id": "email-1",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-19T06:20:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:10:00.000Z",
+      "recent": [
+        {
+          "id": "carded-sms",
+          "source": "sms",
+          "amount": 15000,
+          "upiRef": "634800000001",
+          "payeeUpiId": "tea@okaxis",
+          "at": "2026-12-19T05:59:00.000Z",
           "pairedWith": []
         }
       ],
@@ -2301,6 +2413,34 @@
       "signalAt": "2026-12-20T06:10:30.000Z",
       "now": "2026-12-20T06:10:00.000Z",
       "expected": "Bank email · just now"
+    },
+    {
+      "case": "59 minutes, Bank email: Bank email · 59 min ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T05:11:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 59 min ago"
+    },
+    {
+      "case": "exactly 1 hour, Bank email: Bank email · 1 h ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T05:10:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 1 h ago"
+    },
+    {
+      "case": "5 hours 50 minutes, Bank email: Bank email · 5 h ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-20T00:20:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 5 h ago"
+    },
+    {
+      "case": "exactly 24 hours, Bank email: Bank email · 24 h ago",
+      "sourceLabel": "Bank email",
+      "signalAt": "2026-12-19T06:10:00.000Z",
+      "now": "2026-12-20T06:10:00.000Z",
+      "expected": "Bank email · 24 h ago"
     }
   ]
 }

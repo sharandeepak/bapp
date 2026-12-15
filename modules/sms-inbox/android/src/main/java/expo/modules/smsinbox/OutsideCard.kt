@@ -16,12 +16,11 @@ object OutsideCard {
     state.holds.any { (_, startedAt) -> signalAtMs - startedAt <= state.rules.holdBeforeMs && startedAt - signalAtMs <= state.rules.holdAfterMs }
 
   /**
-   * Merchant memory (`memoryWallet`), then the first brand word that matches. Null when neither
-   * does, or when the first matching word's tag has no wallet (its wallet id is null).
+   * The first brand word that matches. Null when none does, or when the first matching word's tag
+   * has no wallet (its wallet id is null). bapp keeps no merchant memory (design pass 1).
    */
   fun knownWallet(state: CardState, sms: DebitSms): String? {
     val active = state.wallets.map { it.id }.toSet()
-    memoryWallet(state, sms.payeeUpiId, sms.payeeName)?.let { return it }
     return brandWallet(state.brands, state.rules.brandPrefixMin, sms.payeeName, sms.payeeUpiId)?.takeIf { it in active }
   }
 
@@ -31,28 +30,6 @@ object OutsideCard {
     if (words.isEmpty()) return null
     return brands.firstOrNull { (word, _) -> words.any { wordMatches(word, it, prefixMin) } }?.second
   }
-
-  /**
-   * Merchant memory alone, as `memoryFor` in src/services/sms-service.ts: by payee UPI ID when there
-   * is one, otherwise by normalised payee name. A hit skips the pick: the card opens on "added" with Undo.
-   */
-  fun memoryWallet(state: CardState, payeeUpiId: String?, payeeName: String?): String? {
-    val id = if (payeeUpiId != null) state.memory[payeeUpiId.lowercase()] else payeeNameKey(payeeName)?.let { state.nameMemory[it] }
-    return id?.takeIf { walletId -> state.wallets.any { it.id == walletId } }
-  }
-
-  /**
-   * Mirrors `payeeNameKey` in src/services/notification-parse.ts (card-rules.json checks both):
-   * lower-case, each run of anything but a-z and 0-9 to one space, trimmed. Null without a letter.
-   */
-  fun payeeNameKey(name: String?): String? {
-    if (name == null) return null
-    val key = name.lowercase().replace(NAME_SPLIT, " ").trim()
-    return if (NAME_LETTER.containsMatchIn(key)) key else null
-  }
-
-  private val NAME_SPLIT = Regex("[^a-z0-9]+")
-  private val NAME_LETTER = Regex("[a-z]")
 
   /**
    * The 2x2 grid, at most 4 wallets: `suggestedId`, then the most used others by rank, then Other
@@ -79,19 +56,17 @@ object OutsideCard {
   /**
    * The header line, `cardHeader` in src/services/outside-card.ts (card-rules.json, cardHeader):
    * where the payment was seen ("Bank SMS" when unnamed), then "just now" under a minute (or ahead
-   * of the clock), else "3 min ago".
+   * of the clock), "3 min ago" under an hour, else whole hours, "5 h ago" (a bank email waits a day).
    */
   fun header(sourceLabel: String?, signalAtMs: Long, nowMs: Long): String {
     val source = sourceLabel?.takeIf { it.isNotBlank() } ?: "Bank SMS"
     // Integer division: a time ahead of the clock reads 0 or less, which is "just now".
     val minutes = (nowMs - signalAtMs) / 60_000L
-    return if (minutes < 1) "$source · just now" else "$source · $minutes min ago"
-  }
-
-  /** Whole days until the wallets reset, or null when unknown or already past (the app has not run since). */
-  fun daysLeft(resetsAtMs: Long?, nowMs: Long): Int? {
-    if (resetsAtMs == null || resetsAtMs <= nowMs) return null
-    return ((resetsAtMs - nowMs) / 86_400_000L).toInt()
+    return when {
+      minutes < 1 -> "$source · just now"
+      minutes < 60 -> "$source · $minutes min ago"
+      else -> "$source · ${minutes / 60} h ago"
+    }
   }
 
   /** Up to 2 letters for the payee circle: "Chai Point" to "CP", "q123456@ybl" to "Q1". */

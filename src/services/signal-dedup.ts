@@ -10,7 +10,7 @@ export const SAME_PAYMENT_MS = 10 * 60_000;
 /** A signal with its id, as the card and the scan see it. */
 export type CardSignal = SignalKey & { id: string };
 /**
- * A signal the card opened for, kept for 10 minutes. `pairedWith`: the sources whose signal for the
+ * A signal the card opened for, kept for `keepMs` (`cardedKeepMs` in outside-card.ts). `pairedWith`: the sources whose signal for the
  * same payment already joined it (ticket 11: one signal per source), so a third source still finds it.
  */
 export type CardedSignal = CardSignal & { pairedWith: SignalSource[] };
@@ -40,7 +40,7 @@ export function pairFor<T extends CardSignal & { paired: boolean }>(signal: Card
   return [...candidates].sort(oldestFirst).find((c) => c.id !== signal.id && !c.paired && samePayment(signal, c)) ?? null;
 }
 
-const fresh = (recent: CardedSignal[], now: string) => recent.filter((c) => ms(now) - ms(c.at) <= SAME_PAYMENT_MS);
+const fresh = (recent: CardedSignal[], now: string, keepMs: number) => recent.filter((c) => ms(now) - ms(c.at) <= keepMs);
 
 /** The carded signal `signal` joins: the oldest that is the same payment and has no signal from `signal`'s source yet. */
 function cardedPartner(signal: CardSignal, recent: CardedSignal[]): CardedSignal | null {
@@ -49,22 +49,21 @@ function cardedPartner(signal: CardSignal, recent: CardedSignal[]): CardedSignal
 
 /**
  * The native card's duplicate check: false when `signal` was carded already (same id), or is the
- * same payment as a signal carded in the last 10 minutes that no signal from `signal`'s source
- * joined yet. Every other card rule (access, pending bapp payment, "Ask about new merchants")
- * still applies on top.
+ * same payment as a signal carded within `keepMs` that no signal from `signal`'s source joined
+ * yet. Every other card rule (access, pending bapp payment, tracked accounts) still applies on top.
  */
-export function shouldOpenCard(signal: CardSignal, recentlyCarded: CardedSignal[], now: string): boolean {
-  const recent = fresh(recentlyCarded, now);
+export function shouldOpenCard(signal: CardSignal, recentlyCarded: CardedSignal[], now: string, keepMs: number = SAME_PAYMENT_MS): boolean {
+  const recent = fresh(recentlyCarded, now, keepMs);
   if (recent.some((c) => c.id === signal.id)) return false;
   return cardedPartner(signal, recent) === null;
 }
 
 /**
- * The list after `signal`: entries older than 10 minutes dropped; then a repeat id changes
- * nothing, a partner records `signal`'s source, or, when the card `opened`, the signal is added.
+ * The list after `signal`: entries older than `keepMs` dropped; then a repeat id changes nothing,
+ * a partner records `signal`'s source, or, when the card `opened`, the signal is added.
  */
-export function recordCardDecision(signal: CardSignal, recentlyCarded: CardedSignal[], now: string, opened: boolean): CardedSignal[] {
-  const recent = fresh(recentlyCarded, now);
+export function recordCardDecision(signal: CardSignal, recentlyCarded: CardedSignal[], now: string, opened: boolean, keepMs: number = SAME_PAYMENT_MS): CardedSignal[] {
+  const recent = fresh(recentlyCarded, now, keepMs);
   if (recent.some((c) => c.id === signal.id)) return recent;
   const partner = cardedPartner(signal, recent);
   if (partner) return recent.map((c) => (c.id === partner.id ? { ...c, pairedWith: [...c.pairedWith, signal.source] } : c));

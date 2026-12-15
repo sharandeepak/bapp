@@ -10,7 +10,6 @@ import type { FilesRepository } from '@/repositories/files';
 import type { HapticsRepository } from '@/repositories/haptics';
 import type { MailRepository } from '@/repositories/mail';
 import type { MaintenanceRepository } from '@/repositories/maintenance';
-import type { MerchantsRepository } from '@/repositories/merchants';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
 import type { PhoneNotificationsRepository } from '@/repositories/phone-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
@@ -46,7 +45,6 @@ export type Repositories = {
   settings: SettingsRepository;
   wallets: WalletsRepository;
   entries: EntriesRepository;
-  merchants: MerchantsRepository;
   paymentSignals: PaymentSignalsRepository;
   maintenance: MaintenanceRepository;
   smsInbox: SmsInboxRepository;
@@ -109,7 +107,7 @@ export type Services = {
 /** Builds every service from repository interfaces. Pass memory repositories in tests. */
 export function createServices(repos: Repositories, base: { clock: Clock; ids: IdGenerator }): Services {
   const settings = new SettingsService(repos.settings, base.clock);
-  const haptics = new HapticsService(repos.haptics, settings);
+  const haptics = new HapticsService(repos.haptics);
   const events = new AppEvents();
   const deps: ServiceDeps = { ...base, settings, haptics, events };
   const emailQueue = new EmailSignalQueue(settings);
@@ -131,6 +129,6 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     simulator: new SignalSimulatorService(repos, deps, sms),
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),
-    data: new DataService(repos, deps, mailSync),
+    data: new DataService(repos, deps),
   };
 }

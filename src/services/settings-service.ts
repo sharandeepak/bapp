@@ -7,7 +7,6 @@ import { EMPTY_BACKGROUND_STATE, EMPTY_FETCH_STATE } from './fetch-policy';
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   tileStyle: 'soft',
-  haptics: true,
   upiApps: [],
   preferredUpiApp: null,
   onboardedAt: null,
@@ -15,7 +14,6 @@ export const DEFAULT_SETTINGS: Settings = {
   smsEnabled: false,
   lastSmsScanAt: null,
   scanCamera: 'back',
-  askNewMerchants: true,
   notificationsEnabled: false,
   upiNotifAnswers: {},
   notificationSamples: false,

@@ -27,7 +27,7 @@ function setup({ access = 'unavailable', overlay = 'unavailable', sms = 'unavail
   const repos = { ...memoryRepositories(), smsInbox: new MemorySmsInboxRepository(sms), walletCard: new MemoryWalletCardRepository(card) };
   const clock = fixedClock(NOW);
   const settings = new SettingsService(repos.settings, clock);
-  const haptics = new HapticsService(repos.haptics, settings);
+  const haptics = new HapticsService(repos.haptics);
   const notifications = repos.paymentNotifications as MemoryPaymentNotificationsRepository;
   const device = repos.deviceSettings as MemoryDeviceSettingsRepository;
   notifications.state = access;
@@ -262,7 +262,7 @@ describe('PaymentDetectionService unsupported banks', () => {
     const s = setup();
     const mail = new MemoryMailRepository(mailboxes);
     mail.deliver('mb1', message);
-    const service = new PaymentDetectionService({ ...s.repos, mail }, { clock: fixedClock(NOW), ids: sequentialIds(), settings: s.settings, haptics: new HapticsService(s.repos.haptics, s.settings), events: new AppEvents() });
+    const service = new PaymentDetectionService({ ...s.repos, mail }, { clock: fixedClock(NOW), ids: sequentialIds(), settings: s.settings, haptics: new HapticsService(s.repos.haptics), events: new AppEvents() });
     return { ...s, service, mail };
   }
 

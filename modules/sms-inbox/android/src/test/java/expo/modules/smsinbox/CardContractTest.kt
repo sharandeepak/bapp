@@ -39,16 +39,16 @@ class CardContractTest {
   fun publishedStateParses() {
     assertEquals(true, state.enabled)
     assertEquals("dark", state.theme)
-    assertEquals(false, state.haptics)
     assertNotNull(state.resetsAtMs)
     assertEquals(listOf("food", "other"), state.wallets.map { it.id })
     assertEquals(true, state.wallets[1].isOther)
     assertEquals(-2000L, state.wallets[1].left)
-    assertEquals(mapOf("tea@okaxis" to "food"), state.memory)
-    assertEquals(mapOf("sharma tea stall" to "food"), state.nameMemory)
     assertEquals(listOf("instamart" to null, "swiggy" to "food"), state.brands)
     assertEquals(listOf(20000L to isoToMs("2026-12-20T04:00:00.000Z")), state.holds)
-    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L), state.rules)
+    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L, 86_400_000L), state.rules)
+    assertEquals(86_400_000L, state.rules.freshMsFor("email"))
+    assertEquals(600_000L, state.rules.freshMsFor("sms"))
+    assertEquals(86_400_000L + 600_000L, state.rules.keepCardedMs)
     assertEquals(
       CardAccounts(true, listOf(CardAccount("hdfc", "4321", "tracked"), CardAccount("hdfc", "9876", "ignored"), CardAccount("sbi", "1111", "undecided"))),
       state.accounts,
@@ -60,6 +60,13 @@ class CardContractTest {
   fun stateWithoutFreshnessOpensNoCard() {
     val old = JSONObject(contract.getJSONObject("state").toString()).apply { getJSONObject("rules").remove("freshMs") }
     assertEquals(null, CardStateJson.parse(old.toString()))
+  }
+
+  /** A copy published before design pass 1 has no email window: a bank email keeps the 10-minute one. */
+  @Test
+  fun stateWithoutEmailWindowUsesTheSmsWindow() {
+    val old = JSONObject(contract.getJSONObject("state").toString()).apply { getJSONObject("rules").remove("emailFreshMs") }
+    assertEquals(600_000L, CardStateJson.parse(old.toString())!!.rules.freshMsFor("email"))
   }
 
   @Test
@@ -79,13 +86,6 @@ class CardContractTest {
   fun notificationParse() {
     for (row in rows("notificationParse")) {
       assertEquals(row.getString("case"), debit(row), UpiNotificationParser.parse(row.getString("title"), row.getString("body")))
-    }
-  }
-
-  @Test
-  fun payeeNameKey() {
-    for (row in rows("payeeNameKey")) {
-      assertEquals(row.getString("case"), text(row, "expected"), OutsideCard.payeeNameKey(text(row, "name")))
     }
   }
 

@@ -26,7 +26,7 @@ const MINE: AccountKey = { bankId: 'hdfc', last4: '1234' };
 const NEW: AccountKey = { bankId: 'hdfc', last4: '5678' };
 
 /** An HDFC debit SMS from account `last4`, `ms` after T0, ₹200 to `payee`, reference `ref`. */
-const hdfcSms = (id: string, ms: number, last4: string, ref: string, payee = 'tea@okaxis'): InboxSms => ({
+const hdfcSms = (id: string, ms: number, last4: string, ref: string, payee = 'swiggy@okaxis'): InboxSms => ({
   id, sender: 'AX-HDFCBK', receivedAt: at(ms), body: `Rs.200.00 debited from a/c **${last4} on 14-12-26 to VPA ${payee}(UPI Ref No ${ref}). Not you? Call 18002586161`,
 });
 
@@ -34,7 +34,7 @@ const WALLET = { icon: '*', colorKey: 'lavender', monthlyAmount: 100000, unusedM
 
 /**
  * An install that picked HDFC XX1234 to track, with "Read bank SMS" and UPI notifications on, a
- * Food and a Travel wallet, and tea@okaxis remembered for Food. `permission` is the phone's
+ * Food and a Travel wallet. Payments go to swiggy@okaxis, a Food brand. `permission` is the phone's
  * notification permission and `onRequest` the answer to Android's prompt.
  */
 async function pickedInstall(permission: PermissionState = 'granted', onRequest: PermissionState = 'granted') {
@@ -52,7 +52,6 @@ async function pickedInstall(permission: PermissionState = 'granted', onRequest:
   await repos.settings.set('lastSmsScanAt', at(-MIN), at(0));
   await repos.wallets.insert({ ...WALLET, id: 'food', name: 'Food', categoryTag: 'food', sortOrder: 0 }, at(0));
   await repos.wallets.insert({ ...WALLET, id: 'travel', name: 'Travel', categoryTag: 'travel', sortOrder: 1 }, at(0));
-  await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, at(0));
   await repos.trackedAccounts.noteSeen([MINE], at(0));
   await services.trackedAccounts.pick([MINE]);
   /** Reads `messages` in one scan at `ms`. */
@@ -94,7 +93,6 @@ describe('a debit from a new account is held', () => {
 // a wallet card.
 describe('TrackedAccountsService.setState: Track places held debits', () => {
   it.each<{ case: string; payee: string; setup?: (app: Install) => Promise<void>; expected: { debits: string[]; review: string[]; s1: string } }>([
-    { case: 'a remembered payee goes to its wallet', payee: 'tea@okaxis', expected: { debits: ['food 20000 confirmed sms sms'], review: [], s1: 's1 assigned' } },
     { case: 'a known brand goes to its wallet', payee: 'swiggy@icici', expected: { debits: ['food 20000 confirmed sms sms'], review: [], s1: 's1 assigned' } },
     { case: 'an unknown payee goes to To review', payee: 'ravi@okicici', expected: { debits: [], review: ['s1'], s1: 's1 unassigned' } },
     {
@@ -105,13 +103,13 @@ describe('TrackedAccountsService.setState: Track places held debits', () => {
     },
     {
       case: 'a bapp payment still pending is confirmed by it, no second entry',
-      payee: 'tea@okaxis',
+      payee: 'swiggy@okaxis',
       setup: async ({ repos }) => repos.entries.insert(bappPayment('pending', null), at(0)),
       expected: { debits: ['food 20000 confirmed sms qr'], review: [], s1: 's1 matched' },
     },
     {
       case: 'a bapp payment auto-confirmed meanwhile is raised to SMS, no second entry',
-      payee: 'tea@okaxis',
+      payee: 'swiggy@okaxis',
       setup: async ({ repos }) => repos.entries.insert(bappPayment('confirmed', 'auto'), at(0)),
       expected: { debits: ['food 20000 confirmed sms qr'], review: [], s1: 's1 matched' },
     },
@@ -216,7 +214,7 @@ describe('Track: a held debit paired with a UPI notification makes one entry', (
     },
   ])('$case', async ({ order, known, expected }) => {
     const app = await pickedInstall();
-    const sms = hdfcSms('s1', MIN, NEW.last4, '600000000001', known ? 'tea@okaxis' : 'ravi@okicici');
+    const sms = hdfcSms('s1', MIN, NEW.last4, '600000000001', known ? 'swiggy@okaxis' : 'ravi@okicici');
     if (order === 'notification-first') {
       gpay(app, 0);
       await app.scanAt(MIN / 2);
@@ -243,7 +241,7 @@ describe('Track: a held debit paired with a UPI notification makes one entry', (
     { case: 'SMS first, unknown payee', order: 'sms-first', known: false, expected: { n1: 'n-1 none paired s1', s1: 's1 none paired n-1' } },
   ])('links after Track: $case', async ({ order, known, expected }) => {
     const app = await pickedInstall();
-    const sms = hdfcSms('s1', MIN, NEW.last4, '600000000001', known ? 'tea@okaxis' : 'ravi@okicici');
+    const sms = hdfcSms('s1', MIN, NEW.last4, '600000000001', known ? 'swiggy@okaxis' : 'ravi@okicici');
     if (order === 'notification-first') {
       gpay(app, 0);
       await app.scanAt(MIN / 2);
@@ -266,7 +264,7 @@ describe('Track: a held debit paired with a UPI notification makes one entry', (
 
   it('a notification placed before the SMS was held keeps its one entry, raised to SMS', async () => {
     const app = await pickedInstall();
-    gpay(app, 0, 'tea@okaxis');
+    gpay(app, 0, 'swiggy@okaxis');
     await app.scanAt(MIN / 2);
     expect(await debits(app)).toEqual(['food 20000 confirmed notification notification']);
     await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
@@ -299,7 +297,7 @@ describe('setState: a third signal that joined a held payment goes with it', () 
     await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
     app.mail.deliver('mb1', {
       id: 'm1', from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', subject: 'You have done a UPI txn. Check details!',
-      body: 'Dear Customer,\n\nRs.200.00 has been debited to VPA tea@okaxis TEA on 14-12-26. Your UPI transaction reference number is 600000000001.\n\nWarm Regards,\nHDFC Bank',
+      body: 'Dear Customer,\n\nRs.200.00 has been debited to VPA swiggy@okaxis SWIGGY on 14-12-26. Your UPI transaction reference number is 600000000001.\n\nWarm Regards,\nHDFC Bank',
       sentAt: at(90_000), receivedAt: at(90_000),
     });
     app.clock.set(at(3 * MIN));
@@ -319,7 +317,7 @@ describe('setState: a third signal that joined a held payment goes with it', () 
   });
 
   /** The HDFC alert email for the ₹200 payment with reference `ref`, `ms` after T0, read by a fetch at `ms + 10 s`. */
-  const email = async (app: Install, id: string, ms: number, ref: string, payee = 'tea@okaxis') => {
+  const email = async (app: Install, id: string, ms: number, ref: string, payee = 'swiggy@okaxis') => {
     app.mail.deliver('mb1', {
       id, from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>', subject: 'You have done a UPI txn. Check details!',
       body: `Dear Customer,\n\nRs.200.00 has been debited to VPA ${payee} TEA on 14-12-26. Your UPI transaction reference number is ${ref}.\n\nWarm Regards,\nHDFC Bank`,
@@ -348,7 +346,7 @@ describe('setState: a third signal that joined a held payment goes with it', () 
     },
   ])('two placed signals: $case', async ({ state, expected }) => {
     const app = await pickedInstall();
-    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: 'tea@okaxis', payeeName: 'Tea', upiRef: null }, null);
+    app.notifications.simulate({ id: 'n-1', app: 'gpay', postedAt: at(0), amount: 20000, payeeUpiId: 'swiggy@okaxis', payeeName: 'Tea', upiRef: null }, null);
     await app.scanAt(MIN / 4);
     await email(app, 'm1', MIN / 2, '600000000001');
     await app.scanAt(2 * MIN, hdfcSms('s1', MIN, NEW.last4, '600000000001'));
@@ -571,12 +569,6 @@ describe('the new-account question on the phone', () => {
     expect(app.phone.posted).toEqual([]);
   });
 
-  it('Reset app forgets which accounts were asked about', async () => {
-    const app = await pickedInstall();
-    await app.scanAt(MIN, hdfcSms('s1', 0, NEW.last4, '600000000001'));
-    await app.services.data.reset();
-    expect(await app.services.settings.get('accountsAsked')).toEqual([]);
-  });
 });
 
 // Stories 17 and 21: Track or Ignore on the notification, or in Settings, answers once.
@@ -622,11 +614,11 @@ describe('TrackedAccountsService.listenForAnswers', () => {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A bapp QR payment of ₹200 to tea@okaxis from Food, started 1 minute before the SMS. */
+/** A bapp QR payment of ₹200 to swiggy@okaxis from Food, started 1 minute before the SMS. */
 function bappPayment(status: 'pending' | 'confirmed', verification: 'auto' | null): Entry {
   return entry('pay', {
     walletId: 'food', status, verification, source: 'qr', amount: 20000, occurredAt: at(-MIN), periodKey: '2026-12',
-    merchantUpiId: 'tea@okaxis', merchantName: 'Tea', resolvedAt: status === 'confirmed' ? at(29 * MIN) : null,
+    merchantUpiId: 'swiggy@okaxis', merchantName: 'Tea', resolvedAt: status === 'confirmed' ? at(29 * MIN) : null,
   });
 }
 

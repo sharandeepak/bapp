@@ -3,12 +3,11 @@ import type { EntryFilter } from '@/services/ledger-service';
 import type { WalletColorKey } from '@/types/ledger';
 import type { TileStyle } from '@/types/settings';
 
-import { entryRowView, leftShare, money, pendingText, walletTileView, type EntryRowView, type WalletTileView } from './entry-view';
+import { entryRowView, leftShare, pendingText, walletTileView, type EntryRowView, type WalletTileView } from './entry-view';
 import { useAction } from './use-action';
 import { usePendingEntries } from './use-entries';
 import { onLedgerChange, useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
-import { useSetting } from './use-setting';
 import { useWalletOverview } from './use-wallets';
 
 const RECENT_ROWS = 4;
@@ -28,8 +27,6 @@ export type SummarySegmentView = {
 export type HomeView = {
   /** "Good morning". */
   greeting: string;
-  /** "₹2,910 left this month". */
-  subtitle: string;
   /** "November". */
   monthLabel: string;
   totalLeft: number;
@@ -59,7 +56,6 @@ export function useHome() {
   const pending = usePendingEntries();
   // Only the newest rows: no load-more state and no in and out totals, which Home never shows.
   const recent = useServiceQuery('recent', (s) => s.ledger.listEntries(RECENT_FILTER).then((page) => page.items.slice(0, RECENT_ROWS)), { events: onLedgerChange });
-  const tileStyle = useSetting('tileStyle');
 
   const retry = () => {
     overview.retry();
@@ -79,7 +75,6 @@ export function useHome() {
       status: 'ready',
       view: {
         greeting: greetingFor(now),
-        subtitle: `${money(data.totalLeft)} left this month`,
         monthLabel: monthName(data.periodKey),
         totalLeft: data.totalLeft,
         totalMonthly: data.totalMonthly,
@@ -88,7 +83,8 @@ export function useHome() {
           .map((w) => ({ id: w.id, emoji: w.icon, name: w.name, accent: w.colorKey, monthly: w.monthlyAmount, left: w.available, progress: leftShare(w), isOverspent: w.isOverspent })),
         resetLabel: `Resets ${shortDateOf(data.nextCreditAt)}`,
         tiles: data.wallets.map(walletTileView),
-        tileStyle: tileStyle.state.status === 'ready' ? tileStyle.state.data : 'soft',
+        // Soft for everyone. The setting and the other styles stay in code.
+        tileStyle: 'soft',
         pending: oldest ? { id: oldest.id, text: pendingText(oldest) } : null,
       },
     };

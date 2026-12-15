@@ -75,6 +75,8 @@ type RowProps = {
   checked: boolean;
   onToggle: () => void;
   isDefault?: boolean;
+  /** Shown as a "Set default" text button on a picked row that is not the default. */
+  onSetDefault?: () => void;
   /** Long-press on the handle, for the reorder list to start a drag. */
   onDragStart?: () => void;
   /** One step up or down. Screen reader users reorder with these actions instead of a drag. */
@@ -87,7 +89,7 @@ const MOVE_ACTIONS = [
   { name: 'moveDown', label: 'Move down' },
 ];
 
-export function UpiAppRow({ app, checked, onToggle, isDefault, onDragStart, onMove, testID }: RowProps) {
+export function UpiAppRow({ app, checked, onToggle, isDefault, onSetDefault, onDragStart, onMove, testID }: RowProps) {
   const { colors, size } = useTheme();
   // The grip is 24 wide; the slop widens its touch area to 44.
   const gripSlop = { left: (size.minTouch - GRIP_WIDTH) / 2, right: (size.minTouch - GRIP_WIDTH) / 2 };
@@ -125,6 +127,22 @@ export function UpiAppRow({ app, checked, onToggle, isDefault, onDragStart, onMo
           {app.name}
         </AppText>
         {isDefault ? <StatusTag kind="default" /> : null}
+      </PressScale>
+      {checked && !isDefault && onSetDefault ? (
+        <PressScale
+          accessibilityRole="button"
+          accessibilityLabel={`Set ${app.name} as default`}
+          onPress={onSetDefault}
+          testID={testID ? `${testID}-set-default` : undefined}
+          style={[styles.setDefault, { minHeight: size.minTouch }]}
+        >
+          <AppText variant="label" style={{ color: colors.ink }}>
+            Set default
+          </AppText>
+        </PressScale>
+      ) : null}
+      {/* The row above already toggles; this box is the same tap target, hidden from screen readers. */}
+      <PressScale accessible={false} importantForAccessibility="no" onPress={onToggle} style={styles.box}>
         <CheckboxBox checked={checked} boxSize={22} radius={7} />
       </PressScale>
     </View>
@@ -173,6 +191,8 @@ const styles = StyleSheet.create({
   grip: { width: GRIP_WIDTH, alignItems: 'center', justifyContent: 'center' },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   grow: { flex: 1 },
+  setDefault: { justifyContent: 'center', paddingHorizontal: 4 },
+  box: { minHeight: 44, minWidth: 28, alignItems: 'center', justifyContent: 'center' },
   picker: { flexDirection: 'row', justifyContent: 'space-between' },
   pickerItem: { alignItems: 'center', gap: 8 },
   // 2 ink outline with a 3 gap, as the design's outline-offset.

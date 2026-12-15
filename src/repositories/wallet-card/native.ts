@@ -18,8 +18,10 @@ export type WalletCardModule = {
   publishCardStateAsync?(json: string): Promise<void>;
   listCardChoicesAsync?(): Promise<string>;
   removeCardChoicesAsync?(ids: string[]): Promise<void>;
-  /** Takes a `NativeCardRequest` as JSON. True when the card opened. */
+  /** Takes one `NativeCardRequest` as JSON. True when the card queued it. Builds before the queue have only this. */
   showCardAsync?(json: string): Promise<boolean>;
+  /** Takes a JSON array of `NativeCardRequest`, oldest first. Returns how many the card queued. */
+  showCardsAsync?(json: string): Promise<number>;
 };
 
 /** A choice as OutsideCardStore.kt saves it: times in epoch milliseconds. */
@@ -107,12 +109,21 @@ export class NativeWalletCardRepository implements WalletCardRepository {
     if (ids.length > 0) await this.module.removeCardChoicesAsync?.(ids);
   }
 
-  async show(request: CardRequest): Promise<boolean> {
-    const signalAtMs = cardRequestTimeMs(request);
-    if (!this.module.showCardAsync) return false;
-    const { signalAt: _signalAt, ...rest } = request;
-    const sent: NativeCardRequest = { ...rest, signalAtMs };
-    return (await this.module.showCardAsync(JSON.stringify(sent))) === true;
+  async show(requests: CardRequest[]): Promise<number> {
+    const sent = requests.map((request): NativeCardRequest => {
+      const { signalAt: _signalAt, ...rest } = request;
+      return { ...rest, signalAtMs: cardRequestTimeMs(request) };
+    });
+    if (sent.length === 0) return 0;
+    if (this.module.showCardsAsync) {
+      const queued = await this.module.showCardsAsync(JSON.stringify(sent));
+      return typeof queued === 'number' && Number.isFinite(queued) ? queued : 0;
+    }
+    if (!this.module.showCardAsync) return 0;
+    // A build before the queue: one request each, oldest first, so the newest shows last.
+    let queued = 0;
+    for (const one of sent) if ((await this.module.showCardAsync(JSON.stringify(one))) === true) queued += 1;
+    return queued;
   }
 }
 

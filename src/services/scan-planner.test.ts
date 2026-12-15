@@ -50,7 +50,7 @@ const choice = (id: string, ms: number, walletId: string | null, over: Partial<C
 });
 
 const input = (over: Partial<ScanInput>): ScanInput => ({
-  now: NOW, signals: [], saved: [], entries: [], pending: [], confirmed: [], choices: [], waiting: [], wallets: WALLETS, memory: [], names: [], accounts: [], picked: false, ...over,
+  now: NOW, signals: [], saved: [], entries: [], pending: [], confirmed: [], choices: [], waiting: [], wallets: WALLETS, accounts: [], picked: false, ...over,
 });
 
 /** One line per write, so a row reads like the scan's log. */
@@ -63,7 +63,7 @@ function label(w: ScanWrite): string {
     case 'pair':
       return `pair ${w.signal.id} ~ ${w.signal.pairedId}${w.entry ? ` -> ${w.entry.id} ${w.entry.patch.verification}` : ''}${w.signal.status === 'matched' ? '' : ` ${w.signal.status}`}${w.partnerPatch.status ? ` (partner ${w.partnerPatch.status})` : ''}`;
     case 'assign':
-      return `assign ${w.signal.id} -> ${w.wallet.id}${w.learn ? ' learn' : ''}`;
+      return `assign ${w.signal.id} -> ${w.wallet.id}`;
     case 'ignore':
       return `ignore ${w.signalId}`;
     case 'auto-confirm':
@@ -97,7 +97,7 @@ function run(scan: ScanInput, outcomes: Record<string, WriteOutcome> = {}): { wr
     writes.push(name);
     const forced = left.get(name);
     left.delete(name);
-    const outcome: WriteOutcome = forced ?? (write.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(write), learned: write.learn } : { kind: 'saved' });
+    const outcome: WriteOutcome = forced ?? (write.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(write) } : { kind: 'saved' });
     step = plan.next(outcome);
   }
   return { writes, summary: step.value };
@@ -313,12 +313,12 @@ describe('planScan: duplicate rule', () => {
     {
       case: 'both arrive while bapp is closed, 20 seconds apart: the card choice for the first applies, the second joins',
       scan: { choices: [choice('c1', 0, 'travel')], signals: [signal('n-1', 0), signal('s1', 20_000, { upiRef: R1 })] },
-      writes: ['save n-1 unassigned', 'assign n-1 -> travel learn', 'pair s1 ~ n-1 -> e-n-1 sms', 'drop c1'], attached: ['e-n-1'],
+      writes: ['save n-1 unassigned', 'assign n-1 -> travel', 'pair s1 ~ n-1 -> e-n-1 sms', 'drop c1'], attached: ['e-n-1'],
     },
     {
       case: 'card choice for a notification in To review, SMS 6 minutes later: the pair is placed by the choice',
       scan: { saved: [saved('n-1', 0)], waiting: [saved('n-1', 0)], choices: [choice('c1', 0, 'food')], signals: [signal('s1', 6 * MIN, { upiRef: R1 })] },
-      writes: ['pair s1 ~ n-1', 'assign n-1 -> food learn', 'drop c1'],
+      writes: ['pair s1 ~ n-1', 'assign n-1 -> food', 'drop c1'],
     },
     {
       case: 'two ₹20 notifications 1 minute apart, then two ₹20 SMS: each SMS pairs with one',
@@ -403,8 +403,8 @@ describe('planScan: duplicate rule', () => {
       writes: ['pair s1 ~ n-1', 'ignore n-1', 'drop c1'],
     },
     {
-      case: 'notification in To review, then an SMS with a remembered UPI ID: the pair is added there',
-      scan: { saved: [saved('n-1', 0)], memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }], signals: [signal('s1', 2 * MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })] },
+      case: 'notification in To review, then an SMS with a brand UPI ID: the pair is added there',
+      scan: { saved: [saved('n-1', 0)], signals: [signal('s1', 2 * MIN, { payeeUpiId: 'uber@okaxis', upiRef: R1 })] },
       writes: ['pair s1 ~ n-1', 'assign n-1 -> travel'],
     },
     {
@@ -420,7 +420,7 @@ describe('planScan: duplicate rule', () => {
         choices: [choice('c2', MIN, 'travel', { amount: 12000 })],
         signals: [signal('s1', 90_000, { ...swiggy, upiRef: R1 }), signal('s2', 2 * MIN, { amount: 12000, payeeName: 'Bhola', upiRef: R2 })],
       },
-      writes: ['pair s1 ~ n-1 -> added sms', 'pair s2 ~ n-2', 'assign n-2 -> travel learn', 'drop c2'], attached: ['added'],
+      writes: ['pair s1 ~ n-1 -> added sms', 'pair s2 ~ n-2', 'assign n-2 -> travel', 'drop c2'], attached: ['added'],
     },
   ])('$case', ({ scan, outcomes, writes, attached = [], duplicates = 0 }) => {
     const { writes: got, summary } = run(input(scan), outcomes);
@@ -591,11 +591,10 @@ describe('planScan: duplicate rule with bank email', () => {
       writes: ['note hdfc:1234', 'note hdfc:5678', 'save n-1 unassigned', 'assign n-1 -> food', 'pair s1 ~ n-1 -> e-n-1 sms', 'save e-1 unassigned', 'assign e-1 -> food'], attached: ['e-n-1'],
     },
     {
-      case: 'a pair in To review, then an email with a remembered UPI ID: the email joins and the pair is added there',
+      case: 'a pair in To review, then an email with a brand UPI ID: the email joins and the pair is added there',
       scan: {
         saved: [saved('n-1', 0, { pairedId: 's1' }), saved('s1', MIN, { status: 'matched', pairedId: 'n-1', upiRef: R1 })],
-        memory: [{ upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' }],
-        signals: [signal('e-1', 2 * MIN, { payeeUpiId: 'tea@okaxis', upiRef: R1 })],
+        signals: [signal('e-1', 2 * MIN, { payeeUpiId: 'uber@okaxis', upiRef: R1 })],
       },
       writes: ['pair e-1 ~ n-1', 'assign n-1 -> travel'],
     },
@@ -716,23 +715,22 @@ describe('planScan: duplicate rule, the entry a pair links to', () => {
       if (write.kind === 'pair') got.push(write.signal.entryId);
       const forced = left.get(label(write));
       left.delete(label(write));
-      step = plan.next(forced ?? (write.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(write), learned: write.learn } : { kind: 'saved' }));
+      step = plan.next(forced ?? (write.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(write) } : { kind: 'saved' }));
     }
     expect(got).toEqual(links);
   });
 });
 
-// SPEC.md section 5, payments made outside bapp: 1 a card choice, 2 memory or brand, 3 To review.
+// SPEC.md section 5, payments made outside bapp: 1 a card choice, 2 brand, 3 To review. Nothing is learned.
 describe('planScan: payments made outside bapp', () => {
-  const tea = { upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' };
   it.each<{ case: string; scan: Partial<ScanInput>; outcomes?: Record<string, WriteOutcome>; writes: string[]; added?: string[]; unassigned?: string[]; skipped?: string[]; duplicates?: number }>([
     {
-      case: 'step 1: your card choice adds it and remembers the payee',
+      case: 'step 1: your card choice adds it',
       scan: { choices: [choice('c1', 0, 'travel')], signals: [signal('s1', 30_000)] },
-      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'drop c1'], added: ['e-s1'],
+      writes: ['save s1 unassigned', 'assign s1 -> travel', 'drop c1'], added: ['e-s1'],
     },
     {
-      case: 'step 1: a choice the card made by memory or brand adds it without learning',
+      case: 'step 1: a choice the card made by brand adds it',
       scan: { choices: [choice('c1', 0, 'travel', { by: 'auto' })], signals: [signal('s1', 30_000)] },
       writes: ['save s1 unassigned', 'assign s1 -> travel', 'drop c1'], added: ['e-s1'],
     },
@@ -742,8 +740,8 @@ describe('planScan: payments made outside bapp', () => {
       writes: ['save s1 ignored', 'drop c1'], skipped: ['s1'],
     },
     {
-      case: 'step 1: a choice for an archived wallet falls back to memory',
-      scan: { wallets: [...WALLETS, wallet('old', { archivedAt: at(-MIN) })], memory: [tea], choices: [choice('c1', 0, 'old')], signals: [signal('s1', 30_000, { payeeUpiId: 'TEA@okaxis' })] },
+      case: 'step 1: a choice for an archived wallet falls back to the brand',
+      scan: { wallets: [...WALLETS, wallet('old', { archivedAt: at(-MIN) })], choices: [choice('c1', 0, 'old')], signals: [signal('s1', 30_000, { payeeUpiId: 'UBER@okaxis' })] },
       writes: ['save s1 unassigned', 'assign s1 -> travel', 'drop c1'], added: ['e-s1'],
     },
     {
@@ -754,17 +752,12 @@ describe('planScan: payments made outside bapp', () => {
     {
       case: 'step 1: a choice is used once',
       scan: { choices: [choice('c1', 0, 'travel')], signals: [signal('s1', 0, { upiRef: R1 }), signal('s2', MIN, { upiRef: R2 })] },
-      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'save s2 unassigned', 'assign s2 -> travel', 'drop c1'], added: ['e-s1', 'e-s2'],
+      writes: ['save s1 unassigned', 'assign s1 -> travel', 'save s2 unassigned', 'drop c1'], added: ['e-s1'], unassigned: ['s2'],
     },
     {
-      case: 'step 2: memory by payee UPI ID',
-      scan: { memory: [tea], signals: [signal('s1', 0, { payeeUpiId: 'tea@okaxis' })] },
+      case: 'step 2: brand by payee UPI ID',
+      scan: { signals: [signal('s1', 0, { payeeUpiId: 'uber@okaxis' })] },
       writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
-    },
-    {
-      case: 'step 2: memory by payee name when the signal has no UPI ID',
-      scan: { names: [{ nameKey: 'sharma tea stall', walletId: 'travel', lastName: 'Sharma Tea Stall' }], signals: [signal('n-1', 0, { payeeName: 'SHARMA TEA STALL' })] },
-      writes: ['save n-1 unassigned', 'assign n-1 -> travel'], added: ['e-n-1'],
     },
     {
       case: 'step 2: brand',
@@ -772,15 +765,14 @@ describe('planScan: payments made outside bapp', () => {
       writes: ['save n-1 unassigned', 'assign n-1 -> food'], added: ['e-n-1'],
     },
     {
-      case: 'step 2: a payee you picked earlier in the same scan is remembered',
+      case: 'step 2: a payee you picked earlier in the same scan is not remembered: its next payment goes to To review',
       scan: { choices: [choice('c1', 0, 'travel')], signals: [signal('s1', 0, { payeeUpiId: 'chai@ybl' }), signal('s2', 5 * MIN, { amount: 5000, payeeUpiId: 'chai@ybl' })] },
-      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'save s2 unassigned', 'assign s2 -> travel', 'drop c1'], added: ['e-s1', 'e-s2'],
+      writes: ['save s1 unassigned', 'assign s1 -> travel', 'save s2 unassigned', 'drop c1'], added: ['e-s1'], unassigned: ['s2'],
     },
     {
-      case: 'step 2: a payee whose memory write failed earlier in the scan is not remembered',
-      scan: { choices: [choice('c1', 0, 'travel')], signals: [signal('s1', 0, { payeeUpiId: 'chai@ybl' }), signal('s2', 5 * MIN, { amount: 5000, payeeUpiId: 'chai@ybl' })] },
-      outcomes: { 'assign s1 -> travel learn': { kind: 'assigned', entry: confirmed('e-s1', { walletId: 'travel', merchantUpiId: 'chai@ybl', smsId: 's1' }), learned: false } },
-      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'save s2 unassigned', 'drop c1'], added: ['e-s1'], unassigned: ['s2'],
+      case: 'step 2: a payee you placed in an earlier scan is not remembered either',
+      scan: { saved: [saved('s0', -60 * MIN, { payeeUpiId: 'chai@ybl', status: 'assigned', entryId: 'e-s0' })], signals: [signal('s1', 0, { payeeUpiId: 'chai@ybl' })] },
+      writes: ['save s1 unassigned'], unassigned: ['s1'],
     },
     {
       case: 'step 3: nothing known goes to To review',
@@ -811,7 +803,7 @@ describe('planScan: payments made outside bapp', () => {
     {
       case: 'section 12: a choice made after its signal went to To review applies at the next scan',
       scan: { waiting: [saved('w1', 0)], choices: [choice('c1', 0, 'travel')] },
-      writes: ['assign w1 -> travel learn', 'drop c1'], added: ['e-w1'],
+      writes: ['assign w1 -> travel', 'drop c1'], added: ['e-w1'],
     },
     {
       case: 'section 12: Not a spend for a signal waiting in To review ignores it',
@@ -883,29 +875,28 @@ describe('planScan: tracked accounts', () => {
   const PARENT = account('5678', 'ignored');
   const NEW = account('9999', 'undecided');
   const SECOND = account('2468', 'tracked');
-  const tea = { upiId: 'tea@okaxis', walletId: 'travel', lastName: 'Tea' };
-  /** An HDFC SMS naming account `last4` (null: names none), ₹200 to tea@okaxis. */
-  const hdfc = (id: string, ms: number, last4: string | null, over: Partial<ReadSignal> = {}) => signal(id, ms, { bankId: 'hdfc', accountLast4: last4, payeeUpiId: 'tea@okaxis', ...over });
+  /** An HDFC SMS naming account `last4` (null: names none), ₹200 to uber@okaxis (a travel brand). */
+  const hdfc = (id: string, ms: number, last4: string | null, over: Partial<ReadSignal> = {}) => signal(id, ms, { bankId: 'hdfc', accountLast4: last4, payeeUpiId: 'uber@okaxis', ...over });
 
   it.each<{ case: string; scan: Partial<ScanInput>; writes: string[]; added?: string[]; unassigned?: string[]; held?: string[]; dropped?: string[]; confirmed?: string[] }>([
     {
-      case: 'tracked account: placed by memory',
-      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], signals: [hdfc('s1', 0, '1234')] },
+      case: 'tracked account: placed by brand',
+      scan: { picked: true, accounts: [MINE, PARENT], signals: [hdfc('s1', 0, '1234')] },
       writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
     },
     {
       case: 'tracked account: confirms a pending payment',
-      scan: { picked: true, accounts: [MINE], pending: [debit('pay')], signals: [hdfc('s1', MIN, '1234')] },
+      scan: { picked: true, accounts: [MINE], pending: [debit('pay', { merchantUpiId: 'uber@okaxis' })], signals: [hdfc('s1', MIN, '1234')] },
       writes: ['match s1 -> pay confirmed sms'], confirmed: ['pay'],
     },
     {
-      case: 'ignored account: dropped, not placed by memory, not in To review',
-      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], signals: [hdfc('s1', 0, '5678')] },
+      case: 'ignored account: dropped, not placed by brand, not in To review',
+      scan: { picked: true, accounts: [MINE, PARENT], signals: [hdfc('s1', 0, '5678')] },
       writes: ['save s1 ignored'], dropped: ['s1'],
     },
     {
       case: 'ignored account: does not confirm a pending payment',
-      scan: { picked: true, accounts: [MINE, PARENT], pending: [debit('pay')], signals: [hdfc('s1', MIN, '5678')] },
+      scan: { picked: true, accounts: [MINE, PARENT], pending: [debit('pay', { merchantUpiId: 'uber@okaxis' })], signals: [hdfc('s1', MIN, '5678')] },
       writes: ['save s1 ignored'], dropped: ['s1'], confirmed: [],
     },
     {
@@ -924,23 +915,23 @@ describe('planScan: tracked accounts', () => {
       writes: ['save s1 held', 'save s2 unassigned', 'drop c1'], held: ['s1'], unassigned: ['s2'],
     },
     {
-      case: 'undecided account: held, not placed by memory',
-      scan: { picked: true, accounts: [MINE, NEW], memory: [tea], signals: [hdfc('s1', 0, '9999')] },
+      case: 'undecided account: held, not placed by brand',
+      scan: { picked: true, accounts: [MINE, NEW], signals: [hdfc('s1', 0, '9999')] },
       writes: ['save s1 held'], held: ['s1'],
     },
     {
       case: 'account never seen, after the pick: noted and held',
-      scan: { picked: true, accounts: [MINE], memory: [tea], signals: [hdfc('s1', 0, '4444')] },
+      scan: { picked: true, accounts: [MINE], signals: [hdfc('s1', 0, '4444')] },
       writes: ['note hdfc:4444', 'save s1 held'], held: ['s1'],
     },
     {
       case: 'account never seen, before the pick: noted and counted',
-      scan: { picked: false, accounts: [], memory: [tea], signals: [hdfc('s1', 0, '4444')] },
+      scan: { picked: false, accounts: [], signals: [hdfc('s1', 0, '4444')] },
       writes: ['note hdfc:4444', 'save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
     },
     {
       case: 'before the pick, an ignored account still counts',
-      scan: { picked: false, accounts: [PARENT], memory: [tea], signals: [hdfc('s1', 0, '5678')] },
+      scan: { picked: false, accounts: [PARENT], signals: [hdfc('s1', 0, '5678')] },
       writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
     },
     {
@@ -954,58 +945,58 @@ describe('planScan: tracked accounts', () => {
       writes: ['note sbi:1234', 'save s1 held'], held: ['s1'],
     },
     {
-      case: 'no account, one tracked at that bank: placed by memory',
-      scan: { picked: true, accounts: [MINE, PARENT, NEW], memory: [tea], signals: [hdfc('s1', 0, null)] },
+      case: 'no account, one tracked at that bank: placed by brand',
+      scan: { picked: true, accounts: [MINE, PARENT, NEW], signals: [hdfc('s1', 0, null)] },
       writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
     },
     {
-      case: 'no account, two tracked at that bank: To review even with memory',
-      scan: { picked: true, accounts: [MINE, SECOND], memory: [tea], signals: [hdfc('s1', 0, null)] },
+      case: 'no account, two tracked at that bank: To review even with a brand',
+      scan: { picked: true, accounts: [MINE, SECOND], signals: [hdfc('s1', 0, null)] },
       writes: ['save s1 unassigned'], unassigned: ['s1'],
     },
     {
       case: 'no account, two tracked: a pending payment you started is still confirmed',
-      scan: { picked: true, accounts: [MINE, SECOND], pending: [debit('pay')], signals: [hdfc('s1', MIN, null)] },
+      scan: { picked: true, accounts: [MINE, SECOND], pending: [debit('pay', { merchantUpiId: 'uber@okaxis' })], signals: [hdfc('s1', MIN, null)] },
       writes: ['match s1 -> pay confirmed sms'], confirmed: ['pay'],
     },
     {
       case: 'no account, two tracked: your card choice still places it',
       scan: { picked: true, accounts: [MINE, SECOND], choices: [choice('c1', 0, 'travel')], signals: [hdfc('s1', 30_000, null)] },
-      writes: ['save s1 unassigned', 'assign s1 -> travel learn', 'drop c1'], added: ['e-s1'],
+      writes: ['save s1 unassigned', 'assign s1 -> travel', 'drop c1'], added: ['e-s1'],
     },
     {
       case: 'no bank (a UPI notification): counts after the pick',
-      scan: { picked: true, accounts: [PARENT], memory: [tea], signals: [signal('n-1', 0, { payeeUpiId: 'tea@okaxis' })] },
+      scan: { picked: true, accounts: [PARENT], signals: [signal('n-1', 0, { payeeUpiId: 'uber@okaxis' })] },
       writes: ['save n-1 unassigned', 'assign n-1 -> travel'], added: ['e-n-1'],
     },
     {
       case: 'a notification for a payment from an ignored account pairs with it and is not counted',
-      scan: { picked: true, accounts: [PARENT], memory: [tea], saved: [saved('s1', 0, { bankId: 'hdfc', accountLast4: '5678', payeeUpiId: 'tea@okaxis', status: 'ignored' })], signals: [signal('n-1', MIN, { payeeUpiId: 'tea@okaxis' })] },
+      scan: { picked: true, accounts: [PARENT], saved: [saved('s1', 0, { bankId: 'hdfc', accountLast4: '5678', payeeUpiId: 'uber@okaxis', status: 'ignored' })], signals: [signal('n-1', MIN, { payeeUpiId: 'uber@okaxis' })] },
       writes: ['pair n-1 ~ s1'],
     },
     {
       case: 'a notification read before an ignored account\'s SMS in one scan pairs with it and is not counted',
-      scan: { picked: true, accounts: [PARENT], memory: [tea], signals: [signal('n-1', 0, { payeeUpiId: 'tea@okaxis' }), hdfc('s1', 30_000, '5678')] },
+      scan: { picked: true, accounts: [PARENT], signals: [signal('n-1', 0, { payeeUpiId: 'uber@okaxis' }), hdfc('s1', 30_000, '5678')] },
       writes: ['save s1 ignored', 'pair n-1 ~ s1'], dropped: ['s1'],
     },
     {
       case: 'a notification read before an ignored account\'s SMS does not confirm a pending payment',
-      scan: { picked: true, accounts: [PARENT], pending: [debit('pay')], signals: [signal('n-1', 30_000, { payeeUpiId: 'tea@okaxis' }), hdfc('s1', MIN, '5678')] },
+      scan: { picked: true, accounts: [PARENT], pending: [debit('pay', { merchantUpiId: 'uber@okaxis' })], signals: [signal('n-1', 30_000, { payeeUpiId: 'uber@okaxis' }), hdfc('s1', MIN, '5678')] },
       writes: ['save s1 ignored', 'pair n-1 ~ s1'], dropped: ['s1'], confirmed: [],
     },
     {
       case: 'a notification in To review from an earlier scan leaves To review with the ignored SMS it pairs with',
-      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis' })], signals: [hdfc('s1', 30_000, '5678')] },
+      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'uber@okaxis' })], signals: [hdfc('s1', 30_000, '5678')] },
       writes: ['pair s1 ~ n-1 ignored (partner ignored)'], dropped: ['s1'],
     },
     {
       case: 'a notification in To review is held with the undecided account\'s SMS it pairs with',
-      scan: { picked: true, accounts: [NEW], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis' })], signals: [hdfc('s1', 30_000, '9999')] },
+      scan: { picked: true, accounts: [NEW], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'uber@okaxis' })], signals: [hdfc('s1', 30_000, '9999')] },
       writes: ['pair s1 ~ n-1 held (partner held)'], held: ['s1'],
     },
     {
       case: 'a notification already placed: the ignored SMS links to it and its entry stays',
-      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'tea@okaxis', status: 'assigned', entryId: 'e-n-1' })], signals: [hdfc('s1', 30_000, '5678')] },
+      scan: { picked: true, accounts: [PARENT], saved: [saved('n-1', 0, { source: 'notification', app: 'gpay', sender: 'GPay', payeeUpiId: 'uber@okaxis', status: 'assigned', entryId: 'e-n-1' })], signals: [hdfc('s1', 30_000, '5678')] },
       writes: ['pair s1 ~ n-1 ignored'], dropped: ['s1'],
     },
     {
@@ -1025,7 +1016,7 @@ describe('planScan: tracked accounts', () => {
     },
     {
       case: 'a tracked account\'s SMS does not pair with an ignored email from another account of the same amount',
-      scan: { picked: true, accounts: [MINE, PARENT], memory: [tea], saved: [saved('e-1', 0, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '5678', status: 'ignored' })], signals: [hdfc('s1', 30_000, '1234')] },
+      scan: { picked: true, accounts: [MINE, PARENT], saved: [saved('e-1', 0, { source: 'email', sender: 'HDFC Bank', bankId: 'hdfc', accountLast4: '5678', status: 'ignored' })], signals: [hdfc('s1', 30_000, '1234')] },
       writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'],
     },
     {

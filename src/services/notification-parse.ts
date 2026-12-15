@@ -60,13 +60,6 @@ export function maskDigits(text: string): string {
   return text.replace(/\d/g, '#');
 }
 
-/** Merchant memory key for a payee name: lower-case words, single spaces. Null with no letter. */
-export function payeeNameKey(name: string | null): string | null {
-  if (name === null) return null;
-  const key = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return HAS_LETTER.test(key) ? key : null;
-}
-
 /**
  * A notification signal id: `n-<app>-<unique>`. The `n-` keeps it apart from Android SMS ids; the
  * app lets Entry detail name it without a lookup. NotificationSignalStore.kt makes the same shape.

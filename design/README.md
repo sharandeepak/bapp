@@ -1,6 +1,6 @@
 # Design source
 
-These files come from the Claude Design project "Wallets" (project id `f55e6d13-72b9-4049-9392-cc215be4a38a`), copied byte for byte on 2026-11-26. On 2026-12-14 the outside payment card was added here by hand to `WalletsApp.dc.html` and `Wallets Screens.dc.html` (section "Outside payment card" below). From that date the files in this folder are the source; edit them here and keep `support.js` as it is.
+These files come from the Claude Design project "Wallets" (project id `f55e6d13-72b9-4049-9392-cc215be4a38a`), copied byte for byte on 2026-11-26. On 2026-12-14 the outside payment card was added here by hand to `WalletsApp.dc.html` and `Wallets Screens.dc.html` (section "Outside payment card" below). From that date the files in this folder are the source; edit them here and keep `support.js` as it is. On 2026-12-15 onboarding was redrawn as 3 screens (section "Onboarding redesign" below).
 
 To view the files, serve this folder (`python3 -m http.server 8765 --directory design`) and open `http://127.0.0.1:8765/WalletsApp.dc.html`. Opened from `file://`, some browsers do not run `support.js`.
 
@@ -66,13 +66,13 @@ Tints are `color-mix(in srgb, <colour> N%, transparent)`: warning tag 22%, succe
 
 | Role | Size / line height | Weight | Letter spacing |
 |------|--------------------|--------|----------------|
-| Display | 40 / 44 | 500 | -0.8 |
-| Greeting | 30 / 36 | 600 | -0.5 |
-| Screen title | 20 / 26 | 500 | -0.2 |
-| Card title | 17 / 22 | 500 | 0 |
-| Amount | 17 / 22 | 500 | 0 |
-| Body | 15 / 22 | 400 | 0 |
-| Label, meta | 13 / 18 | 400, muted | 0 |
+| Display | 32 / 38 | 500 | -0.64 |
+| Greeting | 24 / 30 | 600 | -0.4 |
+| Screen title | 18 / 24 | 500 | -0.18 |
+| Card title | 15 / 20 | 500 | 0 |
+| Amount | 15 / 20 | 500 | 0 |
+| Body | 14 / 20 | 400 | 0 |
+| Label, meta | 12 / 16 | 400, muted | 0 |
 | Micro | 11 / 14 | 500 | +0.2 |
 
 Balances use Medium, never Bold. SemiBold is only for the greeting and onboarding headlines. Money uses Indian grouping (`₹1,00,000`), drops paise when zero, and writes minus as `−₹60` (U+2212).
@@ -87,8 +87,8 @@ Balances use Medium, never Bold. SemiBold is only for the greeting and onboardin
 | Gap between cards | 12 |
 | Gap between sections | 24 |
 | Icon button | 48 circle, icon 22 (40 inside settings rows) |
-| Primary pill | 56 high, 16 Medium |
-| Secondary pill | 44 high, 15 Medium |
+| Primary pill | 56 high, 15 Medium |
+| Secondary pill | 44 high, 14 Medium |
 | Segmented control | 52 high, 4 inner padding |
 | Progress bar | 8 high |
 | Floating nav | 64 high, 16 from bottom; centre Scan button 76 circle with a 6 px canvas ring |
@@ -133,11 +133,19 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 
 | Key | Screen | Components |
 |-----|--------|-----------|
-| `onb-1` | Welcome | Progress bar ("1 of 4"), greeting headline "Spend with a plan.", primary pill "Get started" |
-| `onb-2` | Your wallets | Progress bar, back circle, wallet tiles, locked "Other" tile ("Catches anything unassigned"), dashed "Add wallet" tile, primary pill "Continue" |
+| `onb-1` | Welcome | Progress bar ("1 of 3"), greeting headline "Spend with a plan.", primary pill "Get started" |
+| `onb-2` | Your wallets | Progress bar, back circle, wallet tiles, locked "Other" tile ("Catches anything unassigned"), dashed "Add wallet" tile, UPI apps row (overlapping logos, "GPay, PhonePe", "UPI apps on this phone. GPay opens first.", "Change" pill), primary pill "Continue" |
 | `onb-2-sheet` | Edit wallet sheet | Bottom sheet, emoji circle, name input, accent swatches, amount input, category chips, segmented Expire / Carry over |
-| `onb-3` | Your UPI apps | UPI app rows with logo circle, checkbox and grip handle, "Default" tag on the first, note "First is your default" |
-| `onb-4` | Permissions | Two permission cards (icon circle, title, reason, Allow pill turning into "Allowed"), "Not now" links, primary pill "Finish" |
+| `onb-2-apps` | UPI apps sheet | From "Change". App rows with grip, logo circle, name, "On this phone" or "Not installed", "Default" tag on the first picked, checkbox, "Done" pill |
+| `onb-3` | Track payments | One list card of source rows (icon circle, title, one line, ink "Allow" or "Connect" pill, "Why?" link), "Everything stays on this phone." line, primary pill "Continue" that always works |
+| `onb-3-why` | Why? open | The SMS row's reason expanded in place: check and cross lines, "Hide" |
+| `onb-3-sms` | SMS on | The SMS row's pill replaced by an "On" tag |
+| `onb-3-gmail` | Gmail connected | Bank email row reads "aarav@gmail.com. Found HDFC Bank alerts." with "On"; a third row "Instant email alerts" with "Turn on" |
+| `onb-3-done` | All on | All three rows read "On" |
+| `onb-3-unsupported` | Bank not supported | Bank email row in warning ink, "Your bank's emails aren't supported yet.", muted "Connected" tag, no instant alerts row |
+| `onb-3-blocked` | Blocked by Android | Warning panel under the SMS row: restricted settings steps and an "Open App info" pill |
+| `onb-3-help` | Gmail not notifying | Sheet from the instant alerts reason: three numbered steps, "Open Gmail", "Done" |
+| `home-setup` | Home, Finish setup | Home plus a "Finish setup" card under the summary: count chip ("2 left"), 40 close circle, one row per item still off (icon circle, title, one line, chevron) |
 | `home` | Home | Greeting header, summary card (segmented ring, legend, cut-out "Scan & pay" pill), wallet tiles grid, Recent card with entry rows and "View all", floating nav |
 | `home-pending` | Home, waiting for SMS | Home plus pending banner (spinner, text, Cancel pill) and a pending entry row |
 | `confirmed` | Confirmed by SMS | Home with updated balances, verified entry row, success toast "₹200 paid from Food. ₹440 left." |
@@ -171,7 +179,15 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `card-over` | Outside payment card, overspent | "Over budget in Entertainment", Overspent chip, empty bar |
 | `card-landscape` | Outside payment card, 844 x 390 | Card 440 wide and centred; amount in the header row; tiles scroll |
 | `card-fold` | Outside payment card, 720 x 840 | Card 440 wide and centred |
-| `settings` | Settings tab | Grouped cards: Appearance (Theme segmented, Wallet cards segmented Soft / Vivid / Plain, Haptics toggle), Wallets (Manage wallets, Archived), Payments (UPI apps, Read bank SMS toggle with Allowed status, Auto-confirm after 30 min), Cycle (Credit day), Data (Export, Reset app), About (Version, "Wallets never holds your money.") |
+| `detect` | Payment detection | Back circle, title. Sources card with the onboarding source rows: Bank SMS (Allow, then a toggle), Bank email (Connect, then one row per mailbox with "Checked 4 min ago" and Remove, then "Add Gmail account" while under two), Instant email alerts (once a mailbox is connected), Wallet card. Bank accounts card (Tracked accounts, "2 of 3 accounts"). Collapsed Testing card. "Everything stays on this phone." |
+| `detect-off` | Nothing on | Allow, Connect and Turn on pills; no Instant email alerts row |
+| `detect-all` | All on, two Gmail | Every source "On", two mailbox rows, no Add row |
+| `detect-disc` | Gmail disconnected | Mailbox line in warning ink, "Reconnect" ink pill and "Remove" under it |
+| `detect-remove` | Remove Gmail | Inline confirm under the mailbox: "Remove <address>? bapp stops reading it. Its entries stay.", Cancel and a danger Remove pill |
+| `detect-attn` | Needs attention | Card above Sources with a count chip and one row per problem (warning icon circle, title, line, one secondary pill) |
+| `detect-blocked` | Blocked by Android | The onboarding warning panel under the SMS row |
+| `detect-testing` | Testing open | "Save notification samples" toggle, "4 of 20 saved, digits hidden.", "Share samples" pill |
+| `settings` | Settings tab | Grouped cards: Appearance (Theme segmented, Wallet cards segmented Soft / Vivid / Plain, Haptics toggle), Wallets (Manage wallets, Archived), Payments (UPI apps with the picked apps' logos, which opens the UPI apps sheet; Payment detection with one status line: "3 of 4 on", "All on" or "Needs attention" in warning ink; Auto-confirm after 30 min), Cycle (Credit day), Data (Export, Reset app), About (Version, "Wallets never holds your money.") |
 
 The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump list, haptic log, and on card screens the Frame switch and "Replay card") is a design tool, not app UI. "Simulate bank SMS now" is the web dev panel from SPEC.md section 5.
 
@@ -202,10 +218,12 @@ The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump l
 | Toast | Ink pill from the top; success (check), error |
 | Empty state | Icon circle, title, one line |
 | Error state | Danger icon circle, "Couldn't save", "Your changes are still here.", "Try again" pill |
-| Floating nav | Home, Review (badge), centre Scan button, Activity, Settings |
+| Floating nav | Home, Review (badge), centre Scan button, Activity, Subs. Settings opens from the circle in the Home header (section "Subscriptions") |
 | UPI app picker | 56 logo circles, selected ringed; logos are letter placeholders to swap for real ones |
 | Settings row | Icon circle, label, value, toggle or chevron |
 | Calendar | Month grid, range in ink pills |
+| Source row | Icon circle, title, one line, then an ink pill (Allow, Connect, Turn on; 50% while connecting) or an "On" tag that crossfades in; "Why?" link that expands one level of check and cross lines; optional warning panel |
+| Setup card | Title, count chip, close circle, rows with chevron. Each row leaves when its item is done; the card hides when none are left |
 
 ## Differences from SPEC.md
 
@@ -237,7 +255,7 @@ The design wins on look and on the items it adds. SPEC.md fills the gaps, built 
 | Item | Decision | Owner PR |
 |------|----------|----------|
 | Activity tab | Build it as `/(tabs)/activity`. `EntryQuery.walletId` is optional. | 2 (route), 8 (screen) |
-| Floating nav | Four tabs (Home, Activity, Review, Settings) and a centre Scan button that opens `/scan`. | 2 |
+| Floating nav | Four tabs (Home, Review, Activity, Subscriptions) and a centre Scan button that opens `/scan`. Settings is a pushed screen from the Home header circle (section "Subscriptions"). | 2 |
 | Wallet cards setting | New setting key `tileStyle`: `soft` (default), `vivid`, `plain`. | 1 (key), 7 (row) |
 | Low tag | Shown when under 25% of the monthly amount is left. | 6, 8 |
 | Remember checkbox | Shown on Pay, checked by default. Unchecked skips the merchant memory write. | 4, 9 |
@@ -274,3 +292,107 @@ The card from SPEC.md section 5 that shows over any app after a UPI payment made
 8. Font scale 1.5 on a window under 360 dp: tiles stack in one column and the middle scrolls (rule 5).
 
 SPEC.md section 5 still describes the old header balance and has no close button or size limits. Update it with the implementation.
+
+## Onboarding redesign (2026-12-15)
+
+The 9-step onboarding (SPEC.md F1 as of this date) is replaced by 3 screens. The audit and the decisions behind it are in `.scratch/onboarding-revamp/audit.md`.
+
+| Before | Now |
+|--------|-----|
+| Your UPI apps step | A row on Your wallets with the apps found on the phone; "Change" opens the picker sheet |
+| How it works explainer | Removed. Each source row says what it does in one line |
+| Notification access for UPI app notifications, and the per-app notification check | Removed. UPI apps do not notify the debits bapp needs |
+| Bank SMS step, Connect Gmail step | Rows on Track payments |
+| Faster email detection card with its toggle | The "Instant email alerts" row, shown once Gmail connects. No toggle |
+| "Add Gmail account" | Settings > Payment detection only |
+| Settings: Read bank SMS toggle, per-app UPI rows, Faster email toggle, three problem sections | Payment detection uses the same source rows as onboarding. SMS is a toggle there once allowed. Problems share one "Needs attention" card that shows only when something is wrong. Notification samples sit in a collapsed Testing card |
+| Wallet card step | A row in the Home setup card |
+| You're set summary | The Home setup card, which lists only what is still off |
+
+Rules:
+
+1. Every reason sits behind "Why?" and opens one level only. The row's one line says what the source does.
+2. Continue always works. Skipped items show on the Home setup card, and in Settings.
+3. bapp ships on Play (SPEC.md D15), so Allow on the SMS row opens a disclosure sheet with "Agree and allow" and "Not now" before the system dialog. This sheet is not drawn yet; "Why?" holds only the short reason.
+
+SPEC.md F1, the routes table, the Settings table and the Payment detection screen describe this flow. `src/services/onboarding-steps.ts`, the onboarding screens and the e2e tests still run the 9-step flow until the redesign is built. Not drawn yet: the SMS disclosure sheet and the wallet card offer (SPEC.md F1).
+
+## Subscriptions (2026-12-15)
+
+The design for the subscriptions feature in `.scratch/subscriptions/spec.md` (SPEC.md D19 to D23, phase P6). Open the prototype and pick a key from the "Subscriptions" group in the rail. The screens canvas shows the same keys as flow 08.
+
+### Navigation
+
+The nav's Settings slot becomes Subs (aria label "Subscriptions"): Home, Review, Scan, Activity, Subs. Settings already had a circle in the Home header, so it loses nothing. In the build Settings becomes a pushed screen with a back circle. The prototype still opens it as a tab with no nav item lit.
+
+### Direction
+
+The second pass drops the Wallets layout for these screens. The first pass reused the ink summary card, a List / Calendar segment and grouped white rows, and the same facts showed up two or three times on one screen. The rules now:
+
+- Each fact appears once per screen. A trial's price is in the hero line, its end date is on the reminder track, and there are no Cycle or Price rows.
+- The screen leads with one countdown number (80 to 96 px, SemiBold, -4 to -5 tracking, tabular figures) and one decision.
+- Amber (`warn` mixed into `card`) means "a trial needs an answer". A paid plan uses its own accent the same way. Red is only for Price up and Delete.
+- Time is shown as a runway, a dial and stacked columns, not a list or a month grid.
+
+### Screen keys
+
+| Key | Screen | Components |
+|-----|--------|-----------|
+| `subs` | Subscriptions tab, Runway lens | Left-aligned 28 px title with "₹650 a month across 5 plans" under it, 48 plus circle. Up next card. Lens switch. Runway: a month marker ("December"), then one stop per subscription at its next charge (date column, accent node on the rail, stop pill with initials, name, tag, "In 6 days", amount and period). Gaps between stops scale with the days between them (3 px a day, 8 to 24 px); a gap over 14 days becomes a "37 days later" break. Stopped section under the rail |
+| `subs-bar` | Spend lens, month picked | Up next shrinks to the compact row. Card: "January 2027, expected", the total at 44 px, 15 stacked columns, then the picked month's services with swatches and amounts. A Paid or Due label shows only in a month that has both |
+| `subs-cal` | Month lens, month dial | Card with chevron circles and "December 2026". A 300 px dial: a ring with one dot a day, 44 px beads on charge days, week labels (1, 8, 15, 22, 29) where no bead is near, "Today" and a 12 px ink dot in November. The middle shows the month total and "4 charges due" (November: "₹348 paid, ₹119 due"). Key: Due, Paid, Trial ends |
+| `subs-cal-day` | Month dial, day picked | Picked bead at 1.14 scale with an ink ring. The middle turns `alt` and shows "Mon 14 Dec", "₹299", "JioHotstar, due" with a chevron; tapping it opens the subscription |
+| `subs-empty` | Empty | A dashed rail with a Today dot and three ghost stops fading out, "Nothing on the runway", one line naming both ways in, "Add subscription" pill with a plus |
+| `subs-missed` | Missed reminder | A strip at the top of the Up next card: bell, "Missed the 9:00 am reminder. Your phone was off." Keep it or I cancelled it clears it |
+| `subs-add` | Add sheet | "What do you pay for?", search pill, a three-column grid of 112 px service tiles (accent gradient, 40 px initials square, name), and a dashed "Something else" tile |
+| `subs-form` | Subscription form | Initials square, name and source. Price panel: label ("Price after trial" while Free trial is on), the price at 52 px, cycle chips wrapped and centred under it. Free trial toggle and "Trial ends" row. Pays with chips. Rows for AutoPay app, wallet and reminders. "Save and remind me" pill |
+| `subs-found` | New AutoPay found | The form with a success-tint panel ("GPay reported a ₹2 AutoPay on 25 Nov..."), the price label "Price after trial, from the AutoPay", "Guessed" tag on the end date with a warning line, "Not a subscription" link |
+| `subs-calendar` | Add to calendar? | A preview of the calendar event as it will sync (date block, accent event bar "Spotify trial ends, ₹119", reminder line), title, the sync warning, radio list, "Add to calendar" pill, "Not now" |
+| `subs-detail` | Detail, trial | Back and edit circles. Hero in amber: initials, name, "2 days" at 96 px, "of free trial left. Then ₹119 a month." Reminder track: three stops (done with a check, the next one with a bell when it rings as an alarm, the charge with a wallet icon), filled up to today, then "No answer? bapp asks daily at 9:00 am." 2 × 2 tiles: Pays with, Wallet, Remind me (toggle), Calendar. Charges card with a "so far" total. Delete link. Bottom dock: "Keep it" (card) and "I cancelled it" (ink, 1.4 × wider) over a canvas fade |
+| `subs-detail-paid` | Detail, price up | Hero in the plan's accent with a Price up tag, "6 days", "until the ₹199 monthly charge." The 2 Nov charge carries a "+₹50" danger chip |
+| `subs-detail-cancelled` | Detail, cancelled, AutoPay open | Card-colour hero, "Stopped" at 48 px in muted ink, "On 12 Nov. No more reminders." Warning card "AutoPay still open in Paytm" with "Open Paytm" (ink) and "I revoked it". Two tiles, Charges, "Restart subscription". No dock |
+| `subs-cancel` | I cancelled it sheet | "Stop Spotify in two steps", a two-part progress bar with "0 of 2", two step cards (40 px number circle, title, why; step 2 has an "Open GPay" pill). A done step turns green with a check. The note under them names what an open step leaves behind. "Done" pill |
+| `subs-notif` | Reminder notification | Android-style card under the status bar: app line, "Spotify trial ends in 3 days", "Then ₹119 a month through AutoPay in GPay. Keep it?", a 44 px amber initial on the right, three pill actions (I cancelled it in ink) |
+| `subs-alarm` | Final reminder alarm | Fixed dark surface with an amber radial glow. "bapp final reminder · 8:00 pm", a 92 px amber initial inside two rings (the outer one pulses), "Tomorrow" at 40 px, "Spotify's free trial ends", the price line. "I cancelled it" amber pill, then "Keep it" and "Open GPay" outline pills side by side |
+| `home-remind-warn` | Home, reminders may not fire | Unchanged: card under the greeting with a warning icon, title, "Alarms & reminders is off. Tap to fix." and a chevron |
+| `settings-subs` | Settings, alarms off | Unchanged: Subscriptions group above Payments |
+
+On the tab, the same warning shows as a strip under the header: "Alarms are off, so evening reminders can't ring." with a "Fix" pill.
+
+### New components
+
+| Component | Variants and states |
+|-----------|---------------------|
+| Up next card | 32 radius. Full on the Runway lens: initials, name, optional Price up tag, weekday date, 84 px countdown with its unit, one line, "Keep it" and "I cancelled it". Compact on Month and Spend: 72 high, 34 px countdown, "Spotify trial", "₹119 a month from 28 Nov", chevron circle. Tapping the card opens the detail; the buttons do not. It shows the soonest live subscription not yet kept, so after Keep it the next one moves up |
+| Lens switch | Card pill, 4 padding, three 40 high tabs with icons (`wi-runway`, `wi-clock`, `wi-chart`). Selected tab is ink. `role="tablist"` |
+| Runway | 44 date column (day at 20 px, weekday), 36 node column, stop pill (64 min height, 22 radius). 2 px `dash` rail. Node is the plan's accent, amber for a trial, with a 4 px canvas ring. Month markers in 11 px caps, 1.4 tracking |
+| Stopped stop | Dashed 1.5 px outline, muted initials, warning line with an icon while the AutoPay is open |
+| Month dial | 300 px square, ring radius 124. Beads: due (accent fill, dark initials), paid (card fill, 2 px accent outline, muted initials), trial end (amber fill, amber halo). Picked: ink ring, 1.14 scale. Middle: 168 px disc |
+| Stacked spend columns | 15 columns, 4 gap, up to 118 px. One segment per service in its accent, 4 radius, 2 gap, smallest on top. Paid is solid; expected is 135° stripes with a 1.5 px accent edge, so the state does not rely on colour. Unpicked columns at 55% |
+| Countdown hero | Detail hero, accent or amber gradient from 50% to 16% on `card`. 96 px number. Cancelled: card colour and "Stopped" |
+| Reminder track | 22 px stops on a 2 px line, filled in `text` up to today. Past: text fill with a check. Next: card fill with a clock or bell. Charge: text fill with a wallet. Labels align left, centre and right |
+| Fact tile | 2 × 2 grid, 100 high, 24 radius: icon (and a toggle for Remind me), label, value |
+| Decision dock | Absolute at the bottom of the detail, canvas fade behind, 56 high pills |
+| Step card | 76 high, 24 radius, `alt`; done: 16% `ok` with a green check circle. Two-part progress bar above |
+| Service tile | 112 high, 24 radius, accent gradient on `sheet`, 40 px initials square with 14 radius |
+| Calendar event preview | Date block and an accent bar with a 4 px left edge, as a phone calendar shows it |
+| Icons | `wi-runway`, `wi-chart`, `wi-search` (Lucide paths) |
+
+### Motion and haptics
+
+- Tab and lens changes crossfade (240 ms). Runway stops rise with a 40 ms stagger.
+- Picking a spend column or a dial bead: selection tick, 120 ms. A bead grows on the snappy spring (280 ms).
+- Detail pushes from the right (360 ms); the dock rises in (360 ms). Sheets spring up (soft).
+- Keep it: success haptic, the dock leaves and the hero shows "Kept for this charge". On the tab the next plan takes the Up next card.
+- I cancelled it, then Done: heavy impact, the countdown crossfades to "Stopped". A ticked step: selection tick and a snappy check.
+- I revoked it: success haptic, the warning card collapses (240 ms).
+- The alarm's outer ring pulses on the same 1.2 s loop as the Opening overlay.
+
+### Not drawn yet
+
+- The reminder edit sheet (days and times per subscription) and the Default reminders and Ring as alarm screens in Settings.
+- The edit form for an existing subscription (the pencil circle only logs).
+- The To review card for a subscription find and for "Is this your Netflix charge?".
+- The price change and "cancelled but still charging" notifications. They follow `subs-notif` with different text.
+- The prototype's amounts, dates and services are placeholders. The quick-add list in the build also shows each service's usual price.
+

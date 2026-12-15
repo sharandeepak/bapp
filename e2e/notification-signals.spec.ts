@@ -7,19 +7,19 @@ import { seedApp } from './seed';
 test.describe('UPI notification and bank SMS for one payment', () => {
   test('makes one Food entry', async ({ page }) => {
     await seedApp(page);
-    await expect(page.getByTestId('home-left')).toHaveText('₹5,300 left this month');
+    await expect(page.getByTestId('summary-card')).toContainText('₹5,300');
 
     await page.getByTestId('notif-simulator-open').click();
     await page.getByTestId('notif-simulate').click();
     await expect(page.getByTestId('notif-simulator-status')).toHaveText('1 entry added');
-    await expect(page.getByTestId('home-left')).toHaveText('₹5,180 left this month');
+    await expect(page.getByTestId('summary-card')).toContainText('₹5,180');
 
     await page.getByTestId('notif-simulate-sms').click();
     await expect(page.getByTestId('notif-simulator-status')).toHaveText('joined an existing entry');
     await page.getByTestId('notif-simulator-close').click();
 
     // Still one ₹120 spend: the SMS joined the notification's entry.
-    await expect(page.getByTestId('home-left')).toHaveText('₹5,180 left this month');
+    await expect(page.getByTestId('summary-card')).toContainText('₹5,180');
     await expect(page.getByTestId('recent-card').getByText('Swiggy')).toHaveCount(1);
   });
 });

@@ -3,7 +3,9 @@
 // Scan button in the centre gap with a 6 pt canvas ring.
 // Built from Pressable, Reanimated and react-native-svg: @expo/ui has no tab bar, and its
 // Button cannot hold the SVG icon, badge and overlapping ring this design needs.
+import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
 import { GearIcon, HomeIcon, InboxIcon, ListIcon, QrIcon } from '@/components/icons';
@@ -29,6 +31,9 @@ const TABS = {
   settings: { label: 'Settings', Icon: GearIcon },
 } as const;
 
+/** The fade starts this far above the pill's top edge. */
+const FADE_LEAD = 32;
+
 const LEFT: NavTab[] = ['home', 'review'];
 const RIGHT: NavTab[] = ['activity', 'settings'];
 
@@ -37,6 +42,9 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
   const { columnInset } = useLayout();
   const nav = size.nav;
   const ringed = nav.scan + nav.scanRing * 2;
+  // From 32 above the pill's top to the screen bottom, safe-area inset included.
+  const fadeHeight = bottomInset + nav.bottom + nav.height + FADE_LEAD;
+  const rootHeight = Math.max(fadeHeight, bottomInset + nav.scanBottom - nav.scanRing + ringed);
 
   const renderTab = (tab: NavTab) => (
     <TabButton
@@ -50,9 +58,10 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
 
   return (
     <View
-      style={[styles.root, { height: bottomInset + nav.scanBottom - nav.scanRing + ringed }]}
+      style={[styles.root, { height: rootHeight }]}
       testID="floating-nav"
     >
+      <BottomFade color={colors.canvas} height={fadeHeight} />
       <View
         accessibilityRole="tablist"
         style={[
@@ -95,6 +104,25 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
           <QrIcon color={colors.navOnText} size={nav.scanIcon} />
         </CirclePressable>
       </View>
+    </View>
+  );
+}
+
+/** Canvas colour from 0 to full opacity, so rows scrolled under the nav dissolve instead of being cut. */
+function BottomFade({ color, height }: { color: string; height: number }) {
+  // Each gradient needs its own id: on web every inline SVG shares one id space.
+  const id = `fade${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <View pointerEvents="none" style={[styles.fade, { height }]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity={0} />
+            <Stop offset="1" stopColor={color} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
     </View>
   );
 }
@@ -148,6 +176,7 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
 
 const styles = StyleSheet.create({
   root: { position: 'absolute', left: 0, right: 0, bottom: 0, pointerEvents: 'box-none' },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   bar: {
     position: 'absolute',
     borderRadius: 999,

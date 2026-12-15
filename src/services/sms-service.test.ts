@@ -356,7 +356,7 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
 describe('SmsService.scanAndMatch loads', () => {
   const notif = (over: Partial<PaymentSignal>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
   const added = hold('p9', { status: 'confirmed', verification: 'notification', source: 'notification', amount: 50000, merchantUpiId: null, resolvedAt: T0 });
-  it.each<{ case: string; setup: Setup; memory?: boolean; nearby: number; linked: number; debits: number; entryReads: number; walletReads: number }>([
+  it.each<{ case: string; setup: Setup; nearby: number; linked: number; debits: number; entryReads: number; walletReads: number }>([
     {
       case: 'a read of repeats only loads no saved signals or debits',
       setup: { entries: [hold('p1')], inbox: [inbox('s1')], saved: [savedSms('s1')] },
@@ -365,11 +365,6 @@ describe('SmsService.scanAndMatch loads', () => {
     {
       case: 'a fresh signal loads the signals and debits around it once',
       setup: { inbox: [inbox('s1')] },
-      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
-    },
-    {
-      case: 'a signal placed by memory reads no wallet by id',
-      setup: { inbox: [inbox('s1')] }, memory: true,
       nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
     },
     {
@@ -383,9 +378,8 @@ describe('SmsService.scanAndMatch loads', () => {
       setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9' })] },
       nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
     },
-  ])('$case', async ({ setup: s, memory, nearby, linked, debits, entryReads, walletReads }) => {
+  ])('$case', async ({ setup: s, nearby, linked, debits, entryReads, walletReads }) => {
     const { services, repos } = await setup(s);
-    if (memory) await repos.merchants.upsert({ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }, NOW);
     const spies = {
       nearby: jest.spyOn(repos.paymentSignals, 'listReceivedBetween'),
       linked: jest.spyOn(repos.paymentSignals, 'listLinked'),
@@ -393,8 +387,7 @@ describe('SmsService.scanAndMatch loads', () => {
       entryReads: jest.spyOn(repos.entries, 'get'),
       walletReads: jest.spyOn(repos.wallets, 'get'),
     };
-    const result = await services.sms.scanAndMatch();
-    if (memory) expect(result.added.map((e) => e.walletId)).toEqual(['food']);
+    await services.sms.scanAndMatch();
     expect({
       nearby: spies.nearby.mock.calls.length,
       linked: spies.linked.mock.calls.length,

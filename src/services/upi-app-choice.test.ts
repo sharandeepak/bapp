@@ -68,3 +68,15 @@ describe('savedUpiApps and preferredUpiApp', () => {
     expect(preferredUpiApp(start)).toBe(preferred);
   });
 });
+
+// SPEC.md section 8, UPI apps: "Set default" moves a picked app to the top, and unchecking the default promotes the next picked app.
+describe('set default and uncheck the default', () => {
+  it.each<{ case: string; start: UpiAppChoice; run: (c: UpiAppChoice) => UpiAppChoice; preferred: UpiAppId | null }>([
+    { case: 'Set default on a lower picked app', start: choice(ALL, ['gpay', 'paytm']), run: (c) => makePreferred(c, 'paytm'), preferred: 'paytm' },
+    { case: 'unchecking the default promotes the next picked app', start: choice(ALL, ['gpay', 'paytm']), run: (c) => toggleUpiApp(c, 'gpay'), preferred: 'paytm' },
+    { case: 'unchecking the only picked app leaves no default', start: choice(ALL, ['gpay']), run: (c) => toggleUpiApp(c, 'gpay'), preferred: null },
+    { case: 'unchecking a non-default keeps the default', start: choice(ALL, ['gpay', 'paytm']), run: (c) => toggleUpiApp(c, 'paytm'), preferred: 'gpay' },
+  ])('$case', ({ start, run, preferred }) => {
+    expect(preferredUpiApp(run(start))).toBe(preferred);
+  });
+});

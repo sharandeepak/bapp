@@ -49,7 +49,6 @@ export function OpeningOverlay({ view, onDone }: Props) {
       : phase.name === 'open-failed'
         ? phase.message
         : `Open ${appName ?? 'your UPI app'} yourself and scan the QR`;
-  const walletName = view.wallets.find((w) => w.id === view.selectedWalletId)?.name;
   const waiting = phase.name === 'opening';
 
   return (
@@ -66,11 +65,6 @@ export function OpeningOverlay({ view, onDone }: Props) {
         <AppText variant="body" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.centre, { color: colors.text }]} testID="pay-opening-text">
           {message}
         </AppText>
-        {view.rememberFailed && walletName ? (
-          <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>
-            Couldn&apos;t remember {walletName} for this merchant.
-          </AppText>
-        ) : null}
         {waiting ? null : (
           <>
             <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>

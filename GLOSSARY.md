@@ -43,15 +43,19 @@ _Avoid_: External payment, untracked payment
 ## Choosing a wallet
 
 **Wallet card**:
-The small card bapp shows over other apps to place an outside payment in a wallet.
+The small card bapp shows over other apps to place an outside payment in a wallet. It works through the card queue one debit at a time.
 _Avoid_: Overlay, popup, outside-payment card
+
+**Card queue**:
+The outside payments waiting on the wallet card, oldest first. The card shows the head with "1 of 3"; Add or Not a spend moves to the next; closing the card empties the queue.
+_Avoid_: Card stack, backlog
 
 **Overlay**:
 The short message bapp shows while handing off to a UPI app ("Opening GPay with ₹200 filled in").
 _Avoid_: Using it for the wallet card
 
 **Stale debit**:
-An outside payment whose signal time is more than 10 minutes old when bapp learns of it. It never opens a wallet card.
+An outside payment too old for the wallet card when bapp learns of it: a bank SMS or UPI notification more than 10 minutes old, a bank email more than 24 hours old. It goes to its brand's wallet or To review.
 _Avoid_: Late payment, old transaction
 
 **Held debit**:
@@ -95,3 +99,61 @@ _Avoid_: Unknown bank (when the bank is named), unreadable bank
 **Masked sample**:
 The one part of an unreadable alert bapp keeps: the bank's sender address, subject and body with every digit replaced by `#`. Shared only when the user taps Share sample.
 _Avoid_: Raw sample, email copy
+
+## Subscriptions
+
+**Subscription**:
+A plan that charges the user again and again on a cycle (weekly to yearly), tracked so bapp can remind before each charge. Its charges are ordinary debits in a wallet.
+_Avoid_: Recurring payment, membership, plan (alone)
+
+**Free trial**:
+A subscription in its trial state. It charges first on its trial end date, at its price after the trial.
+_Avoid_: Trial subscription, free plan
+
+**Charge date**:
+The local date the next charge of a subscription is due. For a free trial, the trial end date.
+_Avoid_: Renewal date, due date, billing date
+
+**Mandate**:
+A UPI AutoPay permission the user gave a merchant to debit their account on a schedule. Revoking it stops future debits but does not cancel the plan with the merchant.
+_Avoid_: AutoPay (alone), e-mandate, standing instruction
+
+**Pre-debit notice**:
+The message a bank must send at least 24 hours before a mandate debit, naming the merchant, amount, date and mandate reference (RBI E-mandate Framework 2026).
+_Avoid_: Pre-debit alert, upcoming debit SMS
+
+**Mandate notice**:
+A message bapp reads that reports a mandate created, a pre-debit notice, or a mandate revoked. It is not a payment signal: no money has moved.
+_Avoid_: Mandate signal, mandate alert
+
+**Subscription find**:
+A mandate notice for a merchant with no subscription, waiting for the user to say Track it or Not a subscription.
+_Avoid_: Detected subscription, suggestion
+
+**Linked charge**:
+A debit entry joined to the subscription it paid for.
+_Avoid_: Subscription payment, matched charge
+
+**Expected charge**:
+A debit bapp writes as Not verified when no linked charge arrives within 3 days after a charge date. A later bank signal upgrades it.
+_Avoid_: Assumed charge, auto charge
+
+**Reminder**:
+A phone notification before a charge date, asking Keep it or I cancelled it.
+_Avoid_: Alert, nudge
+
+**Repeat reminder**:
+The reminder bapp sends each morning after the first one, until the user answers or the charge date comes.
+_Avoid_: Nag, follow-up
+
+**Final reminder**:
+The last reminder before a charge. It rings as an alarm for a free trial or a charge at or above the alarm threshold.
+_Avoid_: Alarm (alone), last call
+
+**Calendar backup**:
+An event per charge in a phone calendar the user picked, with the same reminders, so the calendar app warns even when bapp cannot run.
+_Avoid_: Calendar sync, Google Calendar integration
+
+**Reminder health**:
+Whether reminders can fire: notification permission, the Alarms & reminders permission and battery optimisation.
+_Avoid_: Reminder status, notification health

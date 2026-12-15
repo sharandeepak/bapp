@@ -4,7 +4,8 @@
 // cannot hold the leading logo circle, trailing chevron or the press scale this design needs.
 import type { ReactNode } from 'react';
 import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { useEffect } from 'react';
+import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { ChevronDownIcon, type IconProps } from '@/components/icons';
@@ -217,11 +218,26 @@ type IconButtonProps = {
   disabled?: boolean;
   /** 48 by default; 40 inside settings rows and sheets (still a 44 touch target). */
   compact?: boolean;
+  /** The icon turns once per 800 ms. With Reduce Motion it stays still and the button dims to 50%. */
+  spinning?: boolean;
   testID?: string;
 };
 
-export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, surface = 'canvas', disabled, compact, testID }: IconButtonProps) {
-  const { colors, size } = useTheme();
+const SPIN_MS = 800;
+
+export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, surface = 'canvas', disabled, compact, spinning, testID }: IconButtonProps) {
+  const { colors, size, reduceMotion } = useTheme();
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (spinning && !reduceMotion) {
+      turn.set(0);
+      turn.set(withRepeat(withTiming(1, { duration: SPIN_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never }), -1, false));
+    } else {
+      cancelAnimation(turn);
+      turn.set(0);
+    }
+  }, [spinning, reduceMotion, turn]);
+  const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get() * 360}deg` }] }));
   const diameter = compact ? size.iconButtonInRow : size.iconButton;
   const slop = Math.max(0, (size.minTouch - diameter) / 2);
 
@@ -240,11 +256,13 @@ export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, s
           width: diameter,
           height: diameter,
           backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,
-          opacity: disabled ? DISABLED_SECONDARY : 1,
+          opacity: disabled || (spinning && reduceMotion) ? DISABLED_SECONDARY : 1,
         },
       ]}
     >
-      <IconComponent color={colors.text} size={compact ? 20 : size.icon} />
+      <Animated.View style={spin}>
+        <IconComponent color={colors.text} size={compact ? 20 : size.icon} />
+      </Animated.View>
     </CirclePressable>
   );
 }

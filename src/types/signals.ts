@@ -46,9 +46,6 @@ export type NotificationReaderConfig = { enabled: boolean; apps: UpiAppId[]; sam
  */
 export type GmailTriggerConfig = { enabled: boolean; senderNames: string[] };
 
-/** Merchant memory by payee name, for signals with no payee UPI ID. `nameKey` is normalised. */
-export type MerchantNameMemory = { nameKey: string; walletId: string; lastName: string };
-
 /**
  * A payment signal as a signal reader returns it: one shape for every source. `receivedAt` is the
  * signal time. `sender` is the bank sender ID, the UPI app's name for a notification, or the bank's

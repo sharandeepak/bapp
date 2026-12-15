@@ -1,55 +1,38 @@
-// Settings tab, design `settings` and SPEC.md section 8: Appearance, Wallets, Payments, Cycle,
-// Data and About. Each row reads and writes through its hook; Reset asks twice in a sheet.
+// Settings tab, design `settings` and SPEC.md section 8: Wallets, Payments and Data. The theme
+// button sits in the header and opens a sheet with System, Light and Dark. A footer says the
+// data stays on the phone. Each row reads and writes through its hook.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
-import { PrimaryPill, TextLink } from '@/components/button';
-import { CalendarIcon, ClockIcon, InfoIcon, ResetIcon, ShieldIcon } from '@/components/icons';
-import { SegmentedControl, type SegmentOption } from '@/components/segmented-control';
+import { CheckIcon } from '@/components/icons';
+import { CirclePressable, PressScale } from '@/components/press-scale';
 import { Sheet } from '@/components/sheet';
-import { ErrorState, LoadingState } from '@/components/states';
+import { ErrorState } from '@/components/states';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
 import { useSetting } from '@/hooks/use-setting';
-import {
-  APP_VERSION,
-  AUTO_CONFIRM_LABEL,
-  CREDIT_DAY_LABEL,
-  HOLDS_NO_MONEY_LABEL,
-  useExport,
-  useResetApp,
-  useSettingWriter,
-  useCardSetting,
-  useSmsSetting,
-  useWalletCounts,
-} from '@/hooks/use-settings';
+import { useExport, useSettingWriter, useSmsSetting, useWalletCounts } from '@/hooks/use-settings';
 import { useUpiAppSummary } from '@/hooks/use-upi-apps';
 import { navClearance, useContentColumn, useTheme } from '@/theme';
-import type { ThemePreference, TileStyle } from '@/types/settings';
+import type { ThemePreference } from '@/types/settings';
 
 import { AccountQuestionsSection } from './account-questions';
-import { ArchiveIcon, BellIcon, CardIcon, ContrastIcon, DownloadIcon, MessageIcon, PhoneIcon, VibrateIcon, WalletIcon } from './icons';
-import { Row, Section, StackedRow } from './rows';
+import { ArchiveIcon, BellIcon, ContrastIcon, DownloadIcon, MessageIcon, MoonIcon, PhoneIcon, SunIcon, WalletIcon } from './icons';
+import { Row, Section } from './rows';
 
 export { ArchivedWallets } from './archived-wallets';
 export { ManageWallets } from './manage-wallets';
 export { UpiAppSettings } from './upi-apps';
 
-const THEME_OPTIONS: SegmentOption<ThemePreference>[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-];
-
-const TILE_OPTIONS: SegmentOption<TileStyle>[] = [
-  { value: 'soft', label: 'Soft' },
-  { value: 'vivid', label: 'Vivid' },
-  { value: 'plain', label: 'Plain' },
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof SunIcon }[] = [
+  { value: 'system', label: 'System', icon: ContrastIcon },
+  { value: 'light', label: 'Light', icon: SunIcon },
+  { value: 'dark', label: 'Dark', icon: MoonIcon },
 ];
 
 export function Settings() {
@@ -57,16 +40,11 @@ export function Settings() {
   const insets = useSafeAreaInsets();
   const column = useContentColumn();
   const theme = useSetting('theme');
-  const tileStyle = useSetting('tileStyle');
-  const haptics = useSetting('haptics');
   const writer = useSettingWriter();
   const exporter = useExport();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const scroll = useScrolled();
-
-  const appearance = [theme, tileStyle, haptics];
-  const failed = appearance.find((s) => s.state.status === 'error');
 
   const runExport = async () => {
     // `state` lags a re-render; `isRunning` stops a double tap showing "Couldn't export".
@@ -78,10 +56,15 @@ export function Settings() {
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="settings-screen">
-      <StickyHeader scrolled={scroll.scrolled} style={[column, { paddingTop: 10, paddingBottom: spacing.cardGap }]}>
+      <StickyHeader scrolled={scroll.scrolled} style={[column, styles.header, { paddingTop: 10, paddingBottom: spacing.cardGap }]}>
+        {/* An equal spacer keeps the title centred. */}
+        <View style={styles.headerSide} />
         <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
           Settings
         </AppText>
+        <View style={styles.headerSide}>
+          <ThemeButton theme={theme} onPick={(v) => writer.run('theme', v)} />
+        </View>
       </StickyHeader>
       <ScrollView
         {...scroll.scrollProps}
@@ -89,49 +72,80 @@ export function Settings() {
       >
         <AccountQuestionsSection />
 
-        <Section title="Appearance">
-          {failed ? (
-            <ErrorState bare title="Couldn't load settings" line="Your settings are still saved." retryLabel="Try again" onRetry={() => appearance.forEach((s) => s.retry())} />
-          ) : theme.state.status !== 'ready' || tileStyle.state.status !== 'ready' || haptics.state.status !== 'ready' ? (
-            <LoadingState bare rows={3} />
-          ) : (
-            <>
-              <StackedRow icon={ContrastIcon} label="Theme">
-                <SegmentedControl options={THEME_OPTIONS} value={theme.state.data} onChange={(v) => writer.run('theme', v)} surface="card" accessibilityLabel="Theme" testID="theme-control" />
-              </StackedRow>
-              <StackedRow icon={WalletIcon} label="Wallet cards" note="Each wallet uses its own colour. Change it in Edit wallet.">
-                <SegmentedControl options={TILE_OPTIONS} value={tileStyle.state.data} onChange={(v) => writer.run('tileStyle', v)} surface="card" accessibilityLabel="Wallet cards" testID="tile-style-control" />
-              </StackedRow>
-              <Row
-                icon={VibrateIcon}
-                label="Haptics"
-                divider={false}
-                control={<Toggle value={haptics.state.data} onValueChange={(v) => writer.run('haptics', v)} accessibilityLabel="Haptics" testID="haptics-toggle" />}
-              />
-            </>
-          )}
-          {writer.state.status === 'error' ? <AppText variant="label" style={[styles.inlineError, { color: colors.dangerInk }]}>{writer.state.error.message}</AppText> : null}
-        </Section>
-
         <WalletsSection />
         <PaymentsSection />
 
-        <Section title="Cycle">
-          <Row icon={CalendarIcon} label="Credit day" value={CREDIT_DAY_LABEL} divider={false} />
-        </Section>
-
         <Section title="Data">
-          <Row icon={DownloadIcon} label={exporter.state.status === 'running' ? 'Exporting…' : 'Export'} onPress={runExport} testID="export-row" accessibilityLabel="Export all data as JSON" />
-          <ResetRow />
+          <Row icon={DownloadIcon} label={exporter.state.status === 'running' ? 'Exporting…' : 'Export'} divider={false} onPress={runExport} testID="export-row" accessibilityLabel="Export all data as JSON" />
         </Section>
 
-        <Section title="About">
-          <Row icon={InfoIcon} label="Version" value={APP_VERSION} />
-          <Row icon={ShieldIcon} label={HOLDS_NO_MONEY_LABEL} divider={false} />
-        </Section>
+        <View style={styles.footer} testID="settings-footer">
+          <CheckIcon color={colors.successInk} size={16} />
+          <AppText variant="label" style={{ color: colors.successInk }}>
+            Your transactions stay on this phone.
+          </AppText>
+        </View>
+        {writer.state.status === 'error' ? (
+          <AppText variant="label" style={[styles.inlineError, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
+            {writer.state.error.message}
+          </AppText>
+        ) : null}
       </ScrollView>
       <Toast toast={toast} onHide={() => setToast(null)} testID="settings-toast" />
     </View>
+  );
+}
+
+type ThemeState = ReturnType<typeof useSetting<'theme'>>;
+
+/** 44 round button at the header's right. Shows the current choice and opens the three options. */
+function ThemeButton({ theme, onPick }: { theme: ThemeState; onPick: (value: ThemePreference) => void }) {
+  const { colors, size } = useTheme();
+  const [open, setOpen] = useState(false);
+  const failed = theme.state.status === 'error';
+  const current = theme.state.status === 'ready' ? theme.state.data : 'system';
+  const Icon = THEME_OPTIONS.find((o) => o.value === current)?.icon ?? ContrastIcon;
+  const label = THEME_OPTIONS.find((o) => o.value === current)?.label ?? 'System';
+
+  return (
+    <>
+      <CirclePressable
+        accessibilityRole="button"
+        accessibilityLabel={`Theme, ${label}`}
+        onPress={failed ? theme.retry : () => setOpen(true)}
+        testID="theme-button"
+        style={[styles.themeButton, { width: size.minTouch, height: size.minTouch, backgroundColor: colors.card }]}
+      >
+        <Icon color={colors.text} size={size.icon} />
+      </CirclePressable>
+      <Sheet isPresented={open} onDismiss={() => setOpen(false)} title="Theme" testID="theme-sheet">
+        <View accessibilityRole="radiogroup">
+          {THEME_OPTIONS.map((option) => {
+            const selected = option.value === current;
+            return (
+              <PressScale
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                aria-checked={selected}
+                onPress={() => {
+                  setOpen(false);
+                  onPick(option.value);
+                }}
+                testID={`theme-${option.value}`}
+                style={[styles.themeOption, { minHeight: size.minTouch + 8 }]}
+              >
+                <option.icon color={colors.text} size={size.icon} />
+                <AppText variant="body" style={[styles.themeLabel, { color: colors.text }]}>
+                  {option.label}
+                </AppText>
+                {selected ? <CheckIcon color={colors.text} size={size.icon} /> : null}
+              </PressScale>
+            );
+          })}
+        </View>
+      </Sheet>
+    </>
   );
 }
 
@@ -151,18 +165,7 @@ function PaymentsSection() {
   const { colors } = useTheme();
   const apps = useUpiAppSummary();
   const sms = useSmsSetting();
-  const card = useCardSetting();
-  const askNew = useSetting('askNewMerchants');
-  const writer = useSettingWriter();
-
   const toneColor = (tone: 'success' | 'warning' | 'muted') => (tone === 'success' ? colors.successInk : tone === 'warning' ? colors.warningInk : colors.textMuted);
-  const cardStatus =
-    card.state.status === 'ready'
-      ? { text: card.state.view.status, color: toneColor(card.state.view.tone) }
-      : card.state.status === 'error'
-        ? { text: "Couldn't check permission. Tap to try again", color: colors.dangerInk }
-        : { text: 'Checking…', color: colors.textMuted };
-
   const smsStatus =
     sms.state.status === 'ready'
       ? { text: sms.state.view.status, color: toneColor(sms.state.view.tone) }
@@ -201,38 +204,8 @@ function PaymentsSection() {
             testID="sms-toggle"
           />
         }
+        divider={false}
       />
-      <Row
-        icon={CardIcon}
-        label="Payment cards"
-        status={cardStatus}
-        onPress={card.state.status === 'error' ? card.retry : card.state.status === 'ready' && card.state.view.actionable ? () => void card.request() : undefined}
-        accessibilityLabel={`Payment cards, ${cardStatus.text}`}
-        testID="card-row"
-      />
-      <Row
-        icon={WalletIcon}
-        label="Ask about new merchants"
-        status={{ text: 'A card asks which wallet for an unknown merchant', color: colors.textMuted }}
-        control={
-          <Toggle
-            value={askNew.state.status === 'ready' && askNew.state.data}
-            onValueChange={(on) => writer.run('askNewMerchants', on)}
-            disabled={askNew.state.status !== 'ready'}
-            accessibilityLabel="Ask about new merchants"
-            testID="ask-new-merchants-toggle"
-          />
-        }
-      />
-      <Row icon={ClockIcon} label="Auto-confirm after" value={AUTO_CONFIRM_LABEL} divider={false} />
-      {askNew.state.status === 'error' ? (
-        <ErrorState bare title="Couldn't load this setting" line="Ask about new merchants is still saved." onRetry={askNew.retry} testID="ask-new-merchants-error" />
-      ) : null}
-      {writer.state.status === 'error' ? (
-        <AppText variant="label" style={[styles.inlineError, { color: colors.dangerInk }]} accessibilityLiveRegion="polite">
-          {writer.state.error.message}
-        </AppText>
-      ) : null}
     </Section>
   );
 }
@@ -250,58 +223,17 @@ function LogoStack({ rows }: { rows: { id: string; name: string; short: string }
   );
 }
 
-function ResetRow() {
-  const { colors } = useTheme();
-  const reset = useResetApp();
-  const { step, action } = reset.state;
-  const running = action.status === 'running';
-  // The last open step stays in the sheet while it slides away.
-  const [lastStep, setLastStep] = useState(step);
-  if (step !== 'idle' && step !== lastStep) setLastStep(step);
-  const shownStep = step === 'idle' ? lastStep : step;
-
-  return (
-    <>
-      <Row icon={ResetIcon} label="Reset app" destructive divider={false} onPress={reset.start} testID="reset-row" />
-      <Sheet
-        isPresented={step !== 'idle'}
-        onDismiss={reset.cancel}
-        title={shownStep === 'final' ? 'Delete everything?' : 'Reset app?'}
-        subtitle={
-          shownStep === 'final'
-            ? "This can't be undone. Export first if you want a copy."
-            : 'This deletes every wallet, entry and setting on this phone, then starts setup again.'
-        }
-        testID="reset-sheet"
-      >
-        <View style={styles.sheetActions}>
-          {action.status === 'error' ? (
-            <AppText variant="label" style={{ color: colors.dangerInk }} accessibilityLiveRegion="polite">
-              {`Couldn't reset. ${action.error.message}`}
-            </AppText>
-          ) : null}
-          <PrimaryPill
-            label={shownStep === 'final' ? (running ? 'Deleting…' : action.status === 'error' ? 'Try again' : 'Delete everything') : 'Continue'}
-            onPress={() => void reset.confirm()}
-            disabled={running}
-            testID="reset-confirm"
-          />
-          <View style={styles.center}>
-            <TextLink label="Cancel" onPress={reset.cancel} disabled={running} testID="reset-cancel" />
-          </View>
-        </View>
-      </Sheet>
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { flexGrow: 1 },
-  title: { textAlign: 'center', minHeight: 48, textAlignVertical: 'center', paddingTop: 11 },
+  header: { flexDirection: 'row', alignItems: 'center' },
+  headerSide: { width: 44, alignItems: 'flex-end' },
+  title: { flex: 1, textAlign: 'center', minHeight: 48, textAlignVertical: 'center', paddingTop: 11 },
+  themeButton: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  themeOption: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  themeLabel: { flex: 1 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   inlineError: { paddingBottom: 10 },
   logos: { flexDirection: 'row' },
   logoRing: { borderWidth: 2, borderRadius: 999 },
-  sheetActions: { gap: 12 },
-  center: { alignItems: 'center' },
 });

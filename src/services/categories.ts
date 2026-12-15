@@ -1,6 +1,5 @@
 // SPEC.md section 6: merchant category code to tag, and the wallet suggestion order. Pure.
 import type { CategoryTag, Wallet } from '@/types/ledger';
-import type { MerchantMemory } from '@/types/payments';
 
 const TAG_CODES: Record<CategoryTag, readonly string[]> = {
   food: ['5812', '5813', '5814'],
@@ -30,23 +29,19 @@ export function tagForMcc(mcc: string | null): CategoryTag | null {
   return n >= AIRLINES.from && n <= AIRLINES.to ? 'travel' : null;
 }
 
-export type SuggestionReason = 'memory' | 'category' | 'other';
+export type SuggestionReason = 'category' | 'other';
 export type WalletSuggestion = { walletId: string; reason: SuggestionReason };
 
 const bySortOrder = (a: Wallet, b: Wallet) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id);
 
 /**
  * SPEC.md section 6 suggestion order:
- * 1. merchant memory, skipped when that wallet is archived or gone;
- * 2. the category code's tag, to the active wallet with that tag (lowest sort order first);
- * 3. the "Other" system wallet.
+ * 1. the category code's tag, to the active wallet with that tag (lowest sort order first);
+ * 2. the "Other" system wallet.
  * Null only when none of these exists.
  */
-export function suggestWallet(input: { wallets: Wallet[]; memory: MerchantMemory | null; mcc: string | null }): WalletSuggestion | null {
+export function suggestWallet(input: { wallets: Wallet[]; mcc: string | null }): WalletSuggestion | null {
   const active = input.wallets.filter((w) => w.archivedAt === null).sort(bySortOrder);
-
-  const remembered = input.memory && active.find((w) => w.id === input.memory!.walletId);
-  if (remembered) return { walletId: remembered.id, reason: 'memory' };
 
   const tag = tagForMcc(input.mcc);
   const tagged = tag && active.find((w) => w.categoryTag === tag);
@@ -103,18 +98,15 @@ export function brandWallet(brands: readonly { word: string; walletId: string | 
   return brands.find((b) => words.some((w) => wordMatches(b.word, w)))?.walletId ?? null;
 }
 
-export type KnownWallet = { walletId: string; reason: 'memory' | 'brand' };
+export type KnownWallet = { walletId: string; reason: 'brand' };
 
 const activeSorted = (wallets: Wallet[]) => wallets.filter((w) => w.archivedAt === null).sort(bySortOrder);
 
 /**
- * SPEC.md section 5, payments made outside bapp: merchant memory, then brand. Null when neither
- * finds an active wallet. Unlike `suggestWallet` there is no fallback to "Other".
+ * SPEC.md section 5, payments made outside bapp: the brand's active wallet, or null. bapp never
+ * places a payment by an earlier choice. Unlike `suggestWallet` there is no fallback to "Other".
  */
-export function knownWallet(input: { wallets: Wallet[]; memory: MerchantMemory | null; payeeName: string | null; payeeUpiId: string | null }): KnownWallet | null {
-  const active = activeSorted(input.wallets);
-  const remembered = input.memory && active.find((w) => w.id === input.memory!.walletId);
-  if (remembered) return { walletId: remembered.id, reason: 'memory' };
+export function knownWallet(input: { wallets: Wallet[]; payeeName: string | null; payeeUpiId: string | null }): KnownWallet | null {
   const branded = brandWallet(brandRules(input.wallets), input.payeeName, input.payeeUpiId);
   return branded ? { walletId: branded, reason: 'brand' } : null;
 }

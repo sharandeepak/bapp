@@ -64,6 +64,13 @@
       "when": 1797262733840,
       "tag": "0008_tracked_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797326353033,
+      "tag": "0009_drop_merchant_memory",
+      "breakpoints": true
     }
   ]
 }

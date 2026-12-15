@@ -2,8 +2,8 @@ import type { UpiAppId } from '@/types/settings';
 
 import { appOfSignal, maskDigits, notificationSignalId } from './notification-parse';
 
-// parseUpiNotification and payeeNameKey run on the rows of modules/sms-inbox/contract/card-rules.json
-// (card-contract.test.ts), which UpiNotification.kt and OutsideCard.kt run too.
+// parseUpiNotification runs on the rows of modules/sms-inbox/contract/card-rules.json
+// (card-contract.test.ts), which UpiNotification.kt runs too.
 
 // Story 28: samples keep the wording, never the numbers.
 describe('maskDigits', () => {

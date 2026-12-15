@@ -1,7 +1,7 @@
 import { MemorySmsInboxRepository } from '@/repositories/sms-inbox/memory';
 import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
-import type { CardAccess, CardChoice, InboxSms, MerchantMemory } from '@/types/payments';
+import type { CardAccess, CardChoice, InboxSms } from '@/types/payments';
 import type { Entry, Wallet } from '@/types/ledger';
 import type { Settings } from '@/types/settings';
 
@@ -45,7 +45,6 @@ type Setup = {
   settings?: Partial<Settings>;
   inbox?: InboxSms[];
   choices?: CardChoice[];
-  memory?: MerchantMemory[];
   entries?: Entry[];
   access?: CardAccess;
 };
@@ -58,7 +57,6 @@ async function setup(s: Setup = {}) {
   const settings: Partial<Settings> = { smsEnabled: true, onboardedAt: ONBOARDED, ...s.settings };
   for (const [key, value] of Object.entries(settings)) await repos.settings.set(key as keyof Settings, value as never, NOW);
   for (const w of WALLETS) await repos.wallets.insert(w, NOW);
-  for (const m of s.memory ?? []) await repos.merchants.upsert(m, NOW);
   for (const e of s.entries ?? []) await repos.entries.insert(e, NOW);
   for (const m of s.inbox ?? []) smsInbox.simulate(m);
   for (const c of s.choices ?? []) walletCard.addChoice(c);
@@ -76,23 +74,18 @@ const hold = (id: string, at: string, amount = 20000, upi: string | null = 'tea@
 });
 
 // SPEC.md section 5, payments made outside bapp: what a scan does with a debit SMS that matches no
-// bapp payment. 1: a card choice. 2: memory or brand. 3: To review.
+// bapp payment. 1: a card choice. 2: brand. 3: To review. Nothing is learned from any of them.
 describe('SmsService.scanAndMatch outside payments', () => {
-  it.each<{ case: string; setup: Setup; expected: Record<string, Outcome>; memory?: Record<string, string | null>; choicesLeft: string[] }>([
+  it.each<{ case: string; setup: Setup; expected: Record<string, Outcome>; choicesLeft: string[] }>([
     {
       case: 'unknown merchant, no choice: To review',
       setup: { inbox: [sms('s1')] },
       expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
     },
     {
-      case: 'remembered UPI ID, no choice: added to that wallet',
-      setup: { inbox: [sms('s1', { upi: 'tea@okaxis' })], memory: [{ upiId: 'tea@okaxis', walletId: 'fun', lastName: 'Tea' }] },
-      expected: { s1: { status: 'assigned', walletId: 'fun' } }, choicesLeft: [],
-    },
-    {
       case: 'brand in the UPI ID, no choice: added to the tagged wallet',
       setup: { inbox: [sms('s1', { upi: 'swiggy@icici' })] },
-      expected: { s1: { status: 'assigned', walletId: 'food' } }, memory: { 'swiggy@icici': null }, choicesLeft: [],
+      expected: { s1: { status: 'assigned', walletId: 'food' } }, choicesLeft: [],
     },
     {
       case: 'brand in the payee name with no UPI ID',
@@ -105,29 +98,24 @@ describe('SmsService.scanAndMatch outside payments', () => {
       expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
     },
     {
-      case: 'memory to an archived wallet falls to To review',
-      setup: { inbox: [sms('s1', { upi: 'tea@okaxis' })], memory: [{ upiId: 'tea@okaxis', walletId: 'old', lastName: 'Tea' }] },
-      expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
-    },
-    {
-      case: 'your card pick: added there and the UPI ID is remembered',
+      case: 'your card pick: added there',
       setup: { inbox: [sms('s1', { upi: 'q123456@ybl' })], choices: [choice('c1', { walletId: 'fun' })] },
-      expected: { s1: { status: 'assigned', walletId: 'fun' } }, memory: { 'q123456@ybl': 'fun' }, choicesLeft: [],
+      expected: { s1: { status: 'assigned', walletId: 'fun' } }, choicesLeft: [],
     },
     {
-      case: 'your card pick beats memory and brand, and replaces the memory',
-      setup: { inbox: [sms('s1', { upi: 'swiggy@icici' })], memory: [{ upiId: 'swiggy@icici', walletId: 'food', lastName: 'Swiggy' }], choices: [choice('c1', { walletId: 'other' })] },
-      expected: { s1: { status: 'assigned', walletId: 'other' } }, memory: { 'swiggy@icici': 'other' }, choicesLeft: [],
+      case: 'your card pick beats the brand',
+      setup: { inbox: [sms('s1', { upi: 'swiggy@icici' })], choices: [choice('c1', { walletId: 'other' })] },
+      expected: { s1: { status: 'assigned', walletId: 'other' } }, choicesLeft: [],
     },
     {
-      case: 'card pick for an SMS with no UPI ID: added, nothing remembered',
+      case: 'card pick for an SMS with no UPI ID: added',
       setup: { inbox: [sms('s1', { upi: null, name: 'SHARMA TEA' })], choices: [choice('c1')] },
       expected: { s1: { status: 'assigned', walletId: 'fun' } }, choicesLeft: [],
     },
     {
-      case: 'auto choice: added, memory not written',
+      case: 'auto choice: added',
       setup: { inbox: [sms('s1', { upi: 'zomato@hdfc' })], choices: [choice('c1', { walletId: 'food', by: 'auto' })] },
-      expected: { s1: { status: 'assigned', walletId: 'food' } }, memory: { 'zomato@hdfc': null }, choicesLeft: [],
+      expected: { s1: { status: 'assigned', walletId: 'food' } }, choicesLeft: [],
     },
     {
       case: 'Skip: SMS ignored, no entry',
@@ -151,7 +139,6 @@ describe('SmsService.scanAndMatch outside payments', () => {
     },
     {
       case: 'a choice is used once: the second SMS follows rule 3',
-      // Another payee: the same payee name would now be placed by the name memory s1's choice taught.
       setup: { inbox: [sms('s1', { upi: null }), sms('s2', { upi: null, name: 'OTHER SHOP', at: '2026-12-20T04:31:30.000Z' })], choices: [choice('c1')] },
       expected: { s1: { status: 'assigned', walletId: 'fun' }, s2: { status: 'unassigned', walletId: null } }, choicesLeft: [],
     },
@@ -183,16 +170,11 @@ describe('SmsService.scanAndMatch outside payments', () => {
           resolvedAt: null, source: 'qr', verification: null, merchantUpiId: 'tea@okaxis', merchantName: 'Tea', merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false,
         }],
       },
-      expected: { s1: { status: 'matched', walletId: 'food' } }, memory: { 'tea@okaxis': null }, choicesLeft: [],
+      expected: { s1: { status: 'matched', walletId: 'food' } }, choicesLeft: [],
     },
     {
       case: 'brand merchant while a bapp payment of another amount is pending: To review, not added (section 12)',
       setup: { inbox: [sms('s1', { upi: 'swiggy@icici', amount: '450.00' })], entries: [hold('p1', '2026-12-20T04:30:00.000Z')] },
-      expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
-    },
-    {
-      case: 'remembered merchant while a bapp payment is pending: To review',
-      setup: { inbox: [sms('s1', { upi: 'chai@okaxis', amount: '450.00' })], memory: [{ upiId: 'chai@okaxis', walletId: 'fun', lastName: 'Chai' }], entries: [hold('p1', '2026-12-20T04:31:30.000Z')] },
       expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
     },
     {
@@ -220,7 +202,7 @@ describe('SmsService.scanAndMatch outside payments', () => {
       setup: { settings: { smsEnabled: false }, inbox: [sms('s1')], choices: [choice('c1')] },
       expected: { s1: { status: 'none', walletId: null } }, choicesLeft: ['c1'],
     },
-  ])('$case', async ({ setup: s, expected, memory, choicesLeft }) => {
+  ])('$case', async ({ setup: s, expected, choicesLeft }) => {
     const { services, repos, walletCard } = await setup(s);
     await services.sms.scanAndMatch();
     for (const [id, want] of Object.entries(expected)) {
@@ -230,9 +212,6 @@ describe('SmsService.scanAndMatch outside payments', () => {
       if (row?.status === 'assigned') {
         expect(entry).toMatchObject({ kind: 'debit', status: 'confirmed', source: 'sms', verification: 'sms', amount: row.amount, smsId: id, upiRef: row.upiRef, occurredAt: row.receivedAt, resolvedAt: NOW });
       }
-    }
-    for (const [upiId, walletId] of Object.entries(memory ?? {})) {
-      expect((await repos.merchants.get(upiId))?.walletId ?? null).toBe(walletId);
     }
     expect((await walletCard.listChoices()).map((c) => c.id).sort()).toEqual([...choicesLeft].sort());
   });
@@ -258,7 +237,6 @@ describe('SmsService.scanAndMatch outside payments', () => {
     const result = await services.sms.scanAndMatch();
     expect((await repos.paymentSignals.get('s1'))?.status).toBe('assigned');
     expect(result.added.map((e) => [e.smsId, e.walletId])).toEqual([['s1', 'food']]);
-    expect((await repos.merchants.get('q123456@ybl'))?.walletId).toBe('food');
     await expect(walletCard.listChoices()).resolves.toEqual([]);
   });
 
@@ -271,27 +249,30 @@ describe('SmsService.scanAndMatch outside payments', () => {
   });
 
   it('every scan publishes the card state', async () => {
-    const { services, walletCard } = await setup({ memory: [{ upiId: 'tea@okaxis', walletId: 'food', lastName: 'Tea' }], settings: { askNewMerchants: false } });
+    const { services, walletCard } = await setup();
     await services.sms.scanAndMatch();
     expect(walletCard.published).toMatchObject({
-      enabled: true, askNewMerchants: false,
+      enabled: true,
       wallets: [{ id: 'food', name: 'Food', icon: '*' }, { id: 'fun', name: 'Fun', icon: '*' }, { id: 'other', name: 'Other', icon: '*' }],
-      memory: { 'tea@okaxis': 'food' }, holds: [],
+      holds: [],
     });
+    expect(Object.keys(walletCard.published ?? {})).not.toContain('memory');
   });
 });
 
-// SPEC.md section 5: assigning an SMS a scan saved for To review remembers its payee UPI ID.
-describe('To review after a scan: assign remembers the merchant', () => {
-  it.each<{ case: string; inbox: InboxSms; expected: MerchantMemory | null }>([
-    { case: 'with a UPI ID and name', inbox: sms('s1', { upi: 'q123456@ybl' }), expected: { upiId: 'q123456@ybl', walletId: 'other', lastName: 'q123456@ybl' } },
-    { case: 'with no UPI ID nothing is remembered', inbox: sms('s1', { upi: null, name: 'SHARMA TEA' }), expected: null },
-  ])('$case', async ({ inbox, expected }) => {
-    const { services, repos } = await setup({ inbox: [inbox] });
+// Design pass 1: assigning an SMS from To review learns nothing. The next SMS to the same payee
+// goes to To review again.
+describe('To review after a scan: assign learns nothing', () => {
+  it.each<{ case: string; payee: { upi: string | null; name: string } }>([
+    { case: 'with a UPI ID', payee: { upi: 'q123456@ybl', name: 'SHOP' } },
+    { case: 'with only a payee name', payee: { upi: null, name: 'SHARMA TEA' } },
+  ])('$case', async ({ payee }) => {
+    const { services, repos, smsInbox } = await setup({ inbox: [sms('s1', payee)] });
     await services.sms.scanAndMatch();
     await services.review.assign('s1', 'other');
-    const upiId = expected?.upiId ?? 'q123456@ybl';
-    expect(await repos.merchants.get(upiId)).toEqual(expected);
+    smsInbox.simulate(sms('s2', { ...payee, amount: '75.00', at: NOW }));
+    await services.sms.scanAndMatch();
+    expect((await repos.paymentSignals.get('s2'))?.status).toBe('unassigned');
   });
 });
 
@@ -321,6 +302,7 @@ describe('SmsService.publishCardState', () => {
       brandPrefixMin: 5,
       appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
       freshMs: 10 * 60_000,
+      emailFreshMs: 24 * 60 * 60_000,
     });
   });
 
@@ -335,21 +317,13 @@ describe('SmsService.publishCardState', () => {
     expect(walletCard.published?.smsBanks.HDFCBK).toBe('hdfc');
   });
 
-  // SPEC.md section 5: each source follows its own setting, and the card places a signal with no
-  // UPI ID by name memory. An archived wallet's name pick is left out.
-  it.each<{ case: string; notificationsEnabled: boolean; names: { nameKey: string; walletId: string }[]; expected: { notificationsEnabled: boolean; nameMemory: Record<string, string> } }>([
-    { case: 'notifications off, no names', notificationsEnabled: false, names: [], expected: { notificationsEnabled: false, nameMemory: {} } },
-    {
-      case: 'notifications on, name picks for active wallets only',
-      notificationsEnabled: true,
-      names: [{ nameKey: 'sharma tea stall', walletId: 'food' }, { nameKey: 'old shop', walletId: 'old' }],
-      expected: { notificationsEnabled: true, nameMemory: { 'sharma tea stall': 'food' } },
-    },
-  ])('publishCardState sends $case', async ({ notificationsEnabled, names, expected }) => {
-    const { services, walletCard, repos } = await setup({ settings: { notificationsEnabled } });
-    for (const n of names) await repos.merchants.upsertName({ ...n, lastName: n.nameKey }, NOW);
+  // SPEC.md section 5: each source follows its own setting.
+  it.each<{ case: string; notificationsEnabled: boolean }>([
+    { case: 'notifications off', notificationsEnabled: false },
+    { case: 'notifications on', notificationsEnabled: true },
+  ])('publishCardState sends $case', async ({ notificationsEnabled }) => {
+    const { services, walletCard } = await setup({ settings: { notificationsEnabled } });
     await services.sms.publishCardState();
-    expect(walletCard.published).toMatchObject({ enabled: true, ...expected });
-    expect(walletCard.published?.nameMemory).toEqual(expected.nameMemory);
+    expect(walletCard.published).toMatchObject({ enabled: true, notificationsEnabled });
   });
 });

@@ -1,9 +1,9 @@
 import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
-import type { CardChoice, CardState, CardWallet, MerchantMemory } from '@/types/payments';
-import type { MerchantNameMemory } from '@/types/signals';
+import type { CardChoice, CardState, CardWallet } from '@/types/payments';
+import type { SignalSource } from '@/types/signals';
 
 import { BRAND_WORDS } from './categories';
-import { buildCardState, choiceForSms, choiceMatches, isStaleChoice, nearPendingPayment } from './outside-card';
+import { buildCardState, cardedKeepMs, cardFreshMs, choiceForSms, choiceMatches, isFreshSignal, isStaleChoice, nearPendingPayment } from './outside-card';
 
 const T = '2026-12-20T04:31:00.000Z';
 const at = (ms: number) => new Date(Date.parse(T) + ms).toISOString();
@@ -69,8 +69,6 @@ const FOOD = wallet('food', { name: 'Food', icon: '🍜', categoryTag: 'food', s
 const FUN = wallet('fun', { name: 'Fun', icon: '🎬', sortOrder: 0 });
 const OLD = wallet('old', { name: 'Old', archivedAt: '2026-11-01T00:00:00.000Z' });
 const OTHER = wallet('other', { name: 'Other', icon: '•', monthlyAmount: 0, isSystem: true, sortOrder: 9 });
-const mem = (upiId: string, walletId: string): MerchantMemory => ({ upiId, walletId, lastName: upiId });
-const nameMem = (nameKey: string, walletId: string): MerchantNameMemory => ({ nameKey, walletId, lastName: nameKey });
 const pending = (id: string, over: Partial<Entry> = {}): Entry => ({
   id, walletId: 'food', kind: 'debit', status: 'pending', amount: 5000, periodKey: '2026-12', occurredAt: T, resolvedAt: null,
   source: 'qr', verification: null, merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false, ...over,
@@ -88,14 +86,14 @@ const cw = (w: Wallet, over: Partial<CardWallet> = {}): CardWallet => ({
 });
 type Input = Parameters<typeof buildCardState>[0];
 const input = (over: Partial<Input> = {}): Input => ({
-  smsEnabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, wallets: [], memories: [], nameMemories: [], pending: [], totals: [], accounts: [], picked: false, now: T, ...over,
+  smsEnabled: true, notificationsEnabled: true, theme: 'system', wallets: [], pending: [], totals: [], accounts: [], picked: false, now: T, ...over,
 });
 /** 1 January 2027, 00:00 in India (tests run with TZ=Asia/Kolkata). */
 const JAN_1 = '2026-12-31T18:30:00.000Z';
 /** The rule numbers from SPEC.md section 5 and .scratch/payment-signals/spec.md, published for the card. */
 const RULES: CardState['rules'] = {
   samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5,
-  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000,
+  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000, emailFreshMs: 86_400_000,
 };
 /** Bank SMS headers from SPEC.md section 5 (banks.ts), as the card reads them. */
 const SMS_BANKS: CardState['smsBanks'] = {
@@ -104,7 +102,7 @@ const SMS_BANKS: CardState['smsBanks'] = {
   INDBNK: 'indian', ICICIB: 'icici', ICICIT: 'icici', BOIIND: 'boi', IDFCFB: 'idfc', INDUSB: 'indusind', YESBNK: 'yes', FEDBNK: 'federal',
 };
 const base = (over: Partial<CardState> = {}): CardState => ({
-  enabled: true, notificationsEnabled: true, askNewMerchants: true, theme: 'system', haptics: true, resetsAt: JAN_1, wallets: [], memory: {}, nameMemory: {}, brands: NO_BRANDS, holds: [], accounts: { picked: false, list: [] }, smsBanks: SMS_BANKS, rules: RULES, ...over,
+  enabled: true, notificationsEnabled: true, theme: 'system', resetsAt: JAN_1, wallets: [], brands: NO_BRANDS, holds: [], accounts: { picked: false, list: [] }, smsBanks: SMS_BANKS, rules: RULES, ...over,
 });
 
 describe('buildCardState', () => {
@@ -116,17 +114,16 @@ describe('buildCardState', () => {
     },
     {
       case: 'active wallets in sort order, archived left out, no spends: rank follows sort order',
-      input: input({ askNewMerchants: false, wallets: [OTHER, FOOD, OLD, FUN] }),
+      input: input({ wallets: [OTHER, FOOD, OLD, FUN] }),
       expected: base({
-        askNewMerchants: false,
         wallets: [cw(FUN, { rank: 0 }), cw(FOOD, { rank: 1 }), cw(OTHER, { rank: 2, isOther: true })],
         brands: FOOD_BRANDS,
       }),
     },
     {
-      case: 'theme and haptics pass through',
-      input: input({ theme: 'dark', haptics: false }),
-      expected: base({ theme: 'dark', haptics: false }),
+      case: 'theme passes through',
+      input: input({ theme: 'dark' }),
+      expected: base({ theme: 'dark' }),
     },
     {
       case: 'left: credits minus debits and expires plus adjusts; cancelled ignored; spent is this period only',
@@ -220,21 +217,6 @@ describe('buildCardState', () => {
       expected: base({ enabled: false, notificationsEnabled: true }),
     },
     {
-      case: 'name memory keeps active wallets only, keys as stored',
-      input: input({ wallets: [FOOD, OLD], nameMemories: [nameMem('sharma tea stall', 'food'), nameMem('old shop', 'old'), nameMem('gone shop', 'gone')] }),
-      expected: base({ wallets: [cw(FOOD)], nameMemory: { 'sharma tea stall': 'food' }, brands: FOOD_BRANDS }),
-    },
-    {
-      case: 'name memory and UPI ID memory are separate maps',
-      input: input({ wallets: [FOOD, FUN], memories: [mem('tea@okaxis', 'food')], nameMemories: [nameMem('tea', 'fun')] }),
-      expected: base({ wallets: [cw(FUN), cw(FOOD, { rank: 1 })], memory: { 'tea@okaxis': 'food' }, nameMemory: { tea: 'fun' }, brands: FOOD_BRANDS }),
-    },
-    {
-      case: 'memory keeps active wallets only, keys lower-case',
-      input: input({ wallets: [FOOD, OLD], memories: [mem('Tea@OKAXIS', 'food'), mem('old@ybl', 'old'), mem('gone@ybl', 'gone')] }),
-      expected: base({ wallets: [cw(FOOD)], memory: { 'tea@okaxis': 'food' }, brands: FOOD_BRANDS }),
-    },
-    {
       case: 'holds are pending debits only',
       input: input({ pending: [pending('a', { amount: 20000, occurredAt: at(-60_000) }), pending('b', { kind: 'adjust' }), pending('c', { status: 'confirmed' })] }),
       expected: base({ holds: [{ amount: 20000, startedAt: at(-60_000) }] }),
@@ -277,5 +259,43 @@ describe('nearPendingPayment', () => {
     { case: 'pending adjust is not a hold', pending: [pending('a', { kind: 'adjust' })], expected: false },
   ])('$case', ({ pending: p, expected }) => {
     expect(nearPendingPayment(p, T)).toBe(expected);
+  });
+});
+
+// SPEC.md section 5, rule 5: a bank email waits a day for its card, a bank SMS or UPI notification
+// 10 minutes. Every source allows 10 minutes ahead of the phone clock.
+describe('cardFreshMs', () => {
+  it.each<{ case: string; source: SignalSource; expected: number }>([
+    { case: 'bank SMS: 10 minutes', source: 'sms', expected: 600_000 },
+    { case: 'UPI notification: 10 minutes', source: 'notification', expected: 600_000 },
+    { case: 'bank email: 24 hours', source: 'email', expected: 86_400_000 },
+  ])('$case', ({ source, expected }) => {
+    expect(cardFreshMs(source, RULES)).toBe(expected);
+  });
+});
+
+describe('isFreshSignal', () => {
+  const MIN = 60_000;
+  it.each<{ case: string; ageMs: number; freshMs: number; expected: boolean }>([
+    { case: 'this moment', ageMs: 0, freshMs: 10 * MIN, expected: true },
+    { case: 'exactly the window old', ageMs: 10 * MIN, freshMs: 10 * MIN, expected: true },
+    { case: '1 ms past the window', ageMs: 10 * MIN + 1, freshMs: 10 * MIN, expected: false },
+    { case: '23 hours old in a day window', ageMs: 23 * 60 * MIN, freshMs: 24 * 60 * MIN, expected: true },
+    { case: '25 hours old in a day window', ageMs: 25 * 60 * MIN, freshMs: 24 * 60 * MIN, expected: false },
+    { case: 'exactly 10 minutes ahead of the clock', ageMs: -10 * MIN, freshMs: 24 * 60 * MIN, expected: true },
+    { case: '11 minutes ahead of the clock, even in a day window', ageMs: -11 * MIN, freshMs: 24 * 60 * MIN, expected: false },
+  ])('$case', ({ ageMs, freshMs, expected }) => {
+    expect(isFreshSignal(at(-ageMs), T, freshMs)).toBe(expected);
+  });
+});
+
+// .scratch/design-pass-1/spec.md, duplicate rule: the card keeps a carded signal for the longest
+// rule 5 window plus the duplicate window, so a late bank email still pairs with its SMS.
+describe('cardedKeepMs', () => {
+  it.each<{ case: string; rules: Pick<CardState['rules'], 'freshMs' | 'emailFreshMs' | 'samePaymentMs'>; expected: number }>([
+    { case: 'published rules: a day and 10 minutes', rules: RULES, expected: 86_400_000 + 600_000 },
+    { case: 'the longer window wins whichever source has it', rules: { freshMs: 900_000, emailFreshMs: 600_000, samePaymentMs: 600_000 }, expected: 1_500_000 },
+  ])('$case', ({ rules, expected }) => {
+    expect(cardedKeepMs(rules)).toBe(expected);
   });
 });

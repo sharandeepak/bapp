@@ -11,17 +11,19 @@ data class SignalAccount(val bankId: String?, val last4: String?) {
  * Kotlin copy of `cardBlock` and `cardDecision` in src/services/outside-card.ts (SPEC.md section 5,
  * payments made outside bapp, rules 1 and 4 to 6, and the duplicate rule). The numbers come from
  * the published state; modules/sms-inbox/contract/card-rules.json (cardDecision) runs the same rows
- * on both sides. Access, "Display over other apps" and "Ask about new merchants" stay in PaymentCard.
+ * on both sides. Access and "Display over other apps" stay in PaymentCard.
  */
 object CardDecision {
   /**
    * The first rule `signal` fails, or null: "source-off" (its setting; a bank email's gate is its
-   * connected mailbox, so it has none here), "stale" (signal time more than `freshMs` from now,
-   * either way), "pending" (a bapp payment pending near it), "account" (its account does not count).
+   * connected mailbox, so it has none here), "stale" (signal time older than its source's window,
+   * `CardRules.freshMsFor`, or more than `freshMs` ahead of the clock), "pending" (a bapp payment
+   * pending near it), "account" (its account does not count).
    */
   fun block(signal: CardSignal, account: SignalAccount, state: CardState, nowMs: Long): String? {
     if ((signal.source == "sms" && !state.enabled) || (signal.source == "notification" && !state.notificationsEnabled)) return "source-off"
-    if (Math.abs(nowMs - signal.atMs) > state.rules.freshMs) return "stale"
+    val ageMs = nowMs - signal.atMs
+    if (ageMs > state.rules.freshMsFor(signal.source) || -ageMs > state.rules.freshMs) return "stale"
     if (OutsideCard.nearHold(state, signal.atMs)) return "pending"
     if (!accountCounts(account, state.accounts)) return "account"
     return null
@@ -30,7 +32,7 @@ object CardDecision {
   /** "open", "carded" (the payment opened a card already), or the rule `block` names. */
   fun decide(signal: CardSignal, account: SignalAccount, state: CardState, recent: List<CardedSignal>, nowMs: Long): String =
     block(signal, account, state, nowMs)
-      ?: if (SignalDedup.shouldOpenCard(signal, recent, nowMs, state.rules.samePaymentMs)) "open" else "carded"
+      ?: if (SignalDedup.shouldOpenCard(signal, recent, nowMs, state.rules.samePaymentMs, state.rules.keepCardedMs)) "open" else "carded"
 
   /**
    * `accountVerdict` in src/services/tracked-accounts.ts, "count" only: no bank, or before the

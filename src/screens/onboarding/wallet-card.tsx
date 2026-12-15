@@ -82,8 +82,7 @@ export function OnboardingWalletCard() {
         />
       </Card>
       <Card notch>
-        <CheckLine ok text="Shops you paid before go in on their own" />
-        <CheckLine ok text="Your pick is remembered for that shop" />
+        <CheckLine ok text="Known brands like Swiggy go in on their own" />
       </Card>
       <AppText variant="label" style={[styles.inset, { color: colors.textMuted }]}>On Xiaomi, Oppo or Vivo, also turn on Autostart and pop-up windows for bapp.</AppText>
     </OnboardingFrame>

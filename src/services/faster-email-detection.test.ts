@@ -382,7 +382,7 @@ describe('Faster email detection: the wallet card for what a Gmail-notification 
       emails: [{ mailbox: 'mb1', id: 'm1', ms: 0 }, { mailbox: 'mb2', id: 'x1', ms: 0 }], post: 0, expected: [card('mb1', 'm1')],
     },
     { case: 'closed, a bapp payment pending near it: no card (rule 4)', open: false, entries: [pendingPayment], emails: [{ mailbox: 'mb1', id: 'm1', ms: 0 }], post: 0, expected: [] },
-    { case: 'closed, an alert 11 minutes old: stale, no card', open: false, emails: [{ mailbox: 'mb1', id: 'm1', ms: -6 * MIN }], post: 5 * MIN, expected: [] },
+    { case: 'closed, an alert 11 minutes old: asks (a bank email waits a day for its card)', open: false, emails: [{ mailbox: 'mb1', id: 'm1', ms: -6 * MIN }], post: 5 * MIN, expected: [card('mb1', 'm1')] },
   ])('$case', async ({ open, fetchState, mailboxes, emails, post, entries, expected }) => {
     const s = await setup({ fetchState, mailboxes, entries });
     if (open) await s.services.mailSync.opened();
@@ -439,7 +439,6 @@ describe('Faster email detection: what the listener is told', () => {
     { case: 'turned on in Settings: watches at once', act: (s) => s.services.fasterEmail.setOn(true), expected: true },
     { case: 'turned off in Settings: stops at once', act: async (s) => { await s.services.fasterEmail.setOn(true); await s.services.fasterEmail.setOn(false); }, expected: false },
     { case: 'Remove the last mailbox: stops', act: async (s) => { await s.services.fasterEmail.setOn(true); await s.services.mailSync.remove('mb1'); }, expected: false },
-    { case: 'Reset app: stops', act: async (s) => { await s.services.fasterEmail.setOn(true); await s.services.data.reset(); }, expected: false },
     {
       case: 'the only mailbox loses consent in a background fetch: stops',
       act: async (s) => { await s.services.fasterEmail.setOn(true); s.mail.loseConsent('mb1'); await s.services.mailSync.left(); await untilClosed(s, at(30 * MIN)); },
@@ -452,13 +451,6 @@ describe('Faster email detection: what the listener is told', () => {
     expect(s.listener.gmailConfig.enabled).toBe(expected);
   });
 
-  it('a request left from before Reset app fetches nothing after it', async () => {
-    const s = await setup();
-    await s.services.mailSync.opened();
-    s.listener.postGmail(BANK, at(MIN));
-    await s.services.data.reset();
-    expect(await s.listener.takeGmailRequest()).toBeNull();
-  });
 });
 
 // Settings > Payment detection and onboarding: the optional "Faster email detection" step.

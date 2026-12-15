@@ -17,10 +17,12 @@ export interface WalletCardRepository {
   /** Removes used or stale choices. Unknown ids are skipped. */
   removeChoices(ids: string[]): Promise<void>;
   /**
-   * Asks the card to open for one signal from a source the native side does not read itself (bank
-   * email). The card still applies every card rule from the published state. Resolves true when it
-   * opened; false when a rule kept it shut, which includes any call while bapp itself is in front
-   * (the app's own screens handle the payment then). Throws when `signalAt` is not a valid time.
+   * Asks the card to queue one payment per request, in the order given (oldest first), in one call,
+   * for a source the native side does not read itself (bank email). The card applies every card
+   * rule from the published state to each, shows the head of its queue, and adds the rest behind
+   * it. Resolves how many it queued: 0 when every rule kept it shut, which includes any call while
+   * bapp itself is in front (the app's own screens handle the payments then). An empty list sends
+   * nothing. Throws, before sending anything, when a `signalAt` is not a valid time.
    */
-  show(request: CardRequest): Promise<boolean>;
+  show(requests: CardRequest[]): Promise<number>;
 }

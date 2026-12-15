@@ -29,7 +29,12 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D15 | Published on Google Play for about 10,000 users (ADR 0001). |
 | D16 | Bank email is an optional third payment signal. The phone searches up to two connected Gmail mailboxes for supported banks' alert emails with the read-only scope. No server, no Pub/Sub, no Gmail labels or filters. Email text never leaves the phone. See section 5, bank email. |
 | D17 | A tracked account (bank plus last four digits) decides which debits count, for every source that carries an account number. |
-| D18 | The wallet card opens only for a fresh outside payment: signal time within 10 minutes of now. Older debits go to merchant memory, brand, or To review. |
+| D18 | The wallet card opens only for a fresh outside payment: a bank SMS or UPI notification at most 10 minutes old, a bank email at most 24 hours old (design pass 1). Older debits go to their brand's wallet, or To review. |
+| D19 | Subscriptions and free trials are tracked beside wallets. Each real charge is an ordinary debit in a wallet the user picks ("Other" by default), linked to its subscription (`.scratch/subscriptions/spec.md`). |
+| D20 | bapp reminds before every subscription charge with phone notifications, 3 days before at 09:00 and the evening before at 20:00 by default, then every morning until the user answers "Keep it" or "I cancelled it". For a trial or a charge of ₹500 or more, the evening-before reminder rings as an alarm. No server. |
+| D21 | Optional calendar backup: each charge becomes an event in a phone calendar the user picks, synced by Android to Google Calendar. No new Google scope. |
+| D22 | Subscriptions are found only from sources bapp already reads (bank SMS, UPI notifications, bank email from supported bank senders): mandate created, pre-debit notice, mandate revoked. ADR 0001 is unchanged. Merchant email is not read. |
+| D23 | D10 is lifted for the Subscriptions tab only: a monthly subscription spend chart and a charges calendar. Other analytics stay out. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
 
@@ -39,7 +44,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | A2 | Virtual ledger. A "hold" is a pending debit, not money moved. |
 | A3 | No login, no backend in the MVP. JSON export in settings. |
 | A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
-| A5 | Wallet is suggested from the QR's merchant category code only when the code is known. You can change it. The app remembers your pick per merchant UPI ID. |
+| A5 | Wallet is suggested from the QR's merchant category code only when the code is known. You can change it. bapp keeps no merchant memory (design pass 1): the pick is for that payment only. |
 | A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. A wallet with no monthly amount ("Other") has no limit: no warning and never an overspend. |
 | A7 | Every wallet is credited on the 1st of each month. The first month gets the full amount at the end of onboarding. |
 | A8 | Each wallet has its own "Unused money" setting: expire (default) or carry over. |
@@ -187,18 +192,6 @@ entries
   unique (wallet_id, kind, period_key) where kind in ('credit', 'expire')   -- cycle idempotency
   unique (upi_ref) where upi_ref is not null                                -- one SMS, one entry
 
-merchant_memory
-  upi_id      text pk
-  wallet_id   text not null fk -> wallets.id
-  last_name   text not null
-  created_at, updated_at, deleted_at
-
-merchant_names                       -- merchant memory for signals with a payee name and no UPI ID
-  name_key    text pk              -- payee name, lower case, spaces collapsed
-  wallet_id   text not null fk -> wallets.id
-  last_name   text not null
-  created_at, updated_at, deleted_at
-
 payment_signals                      -- every payment signal: SMS, notification or bank email. Device only.
   id              text pk          -- Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
   received_at     text not null
@@ -237,13 +230,13 @@ settings
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `haptics` (bool), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `askNewMerchants` (bool, default true; section 5, payments made outside bapp), `notificationsEnabled` (bool, default off; "Read payment notifications"), `upiNotifAnswers` (per UPI app, `on` or `off`: your answer to "Are <app> notifications on now?"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `emailFaster` (bool, default off; "Faster email detection"), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
+Settings keys: `theme` (system, light, dark), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `notificationsEnabled` (bool, default off; "Read payment notifications"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `setupHidden` (bool, default off: the Home Finish setup card was closed), `cardOffered` (bool, default off: the wallet card offer was shown, F1), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the follow-ups and paced waits the background wakes still run, and the next scheduled fetch time).
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
-The outside-payment card reads a small copy of wallets, merchant memory, brand words and pending payments that the app writes to Android shared preferences after each change, and leaves its choices there for the next scan. Neither is part of the database.
+The outside-payment card reads a small copy of wallets, brand words and pending payments that the app writes to Android shared preferences after each change, keeps its queue of debits waiting to be placed there, and leaves its choices there for the next scan. None of it is part of the database.
 
 ### Wallet entries query
 
@@ -299,7 +292,7 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - It reads bank SMS and UPI app notifications received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed), and handles them together, oldest first. The first run after onboarding reads from `onboardedAt`.
 - SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted. Email signals queued by a fetch are read with them (bank email, below).
 - The scan reads every source through one signal reader shape, so matching, pairing, the card and To review run once for all sources. A new source is a new reader.
-- Tracked accounts apply to every signal that names an account, before any other rule. A tracked account passes. An ignored one is dropped: saved as `ignored`, no card, not in To review, and a notification for the same payment pairs with it and is not counted either. A new or undecided one is held: saved as `held` until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review: it still confirms a payment you started in bapp and takes your card choice, but memory and brand never place it. Held and dropped signals are set aside before the scan places anything, so a notification for the same payment pairs with them even when it arrived first, and a To review partner moves to the same status. A card choice for a held or dropped signal is used up. Two signals that name different accounts are never the same payment. A signal with no bank (a UPI notification, an unknown SMS header) counts. Until you first pick, every account counts, and each account seen is saved as undecided so the pick can list it.
+- Tracked accounts apply to every signal that names an account, before any other rule. A tracked account passes. An ignored one is dropped: saved as `ignored`, no card, not in To review, and a notification for the same payment pairs with it and is not counted either. A new or undecided one is held: saved as `held` until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review: it still confirms a payment you started in bapp and takes your card choice, but a brand never places it. Held and dropped signals are set aside before the scan places anything, so a notification for the same payment pairs with them even when it arrived first, and a To review partner moves to the same status. A card choice for a held or dropped signal is used up. Two signals that name different accounts are never the same payment. A signal with no bank (a UPI notification, an unknown SMS header) counts. Until you first pick, every account counts, and each account seen is saved as undecided so the pick can list it.
 - "Pick the accounts to track" asks once. Home shows the note while you have not picked and an account was found. The list holds the accounts in the current budget month of bank SMS (when "Read bank SMS" is on) and in each connected mailbox's first sync, all ticked. Ticked accounts are tracked, the rest ignored. An account found after the list was shown stays undecided. Settings > Payment detection lists every account with Track and Ignore. An account found in both mailboxes is listed and tracked once. A mailbox added after the pick asks "Track its debits?" only for accounts not seen before.
 
 ### Parsing
@@ -362,7 +355,7 @@ A signal that is the same payment as one already handled joins that entry: it fi
 | SMS, then notification 30 seconds later | One entry from the SMS. The notification changes nothing else. |
 | Both arrive while bapp is closed, 20 seconds apart | Card shows once. The second signal joins the entry at the next scan. |
 | Card shown for the notification, you pick Food, SMS 6 minutes later | No second card. One Food entry, verification `sms`. |
-| Card shown for the SMS, its notification joined, then its bank email | No second card: the card remembers which sources joined each payment it opened for, for 10 minutes. |
+| Card shown for the SMS, its notification joined, then its bank email | No second card: the card keeps which sources joined each payment it opened for, for a day and 10 minutes (the bank email window plus the duplicate window). |
 | Two ₹20 notifications 1 minute apart, then two ₹20 SMS | Two entries. Each SMS pairs with one notification. |
 | Two ₹20 payments, notification for the first only, SMS for both | Two entries. |
 | References differ | Two payments. |
@@ -383,11 +376,11 @@ A signal that is the same payment as one already handled joins that entry: it fi
 | Bank email naming another account than the SMS paired with a notification | Two payments. |
 | Bank email for a payment started in bapp | It confirms the payment, verification `email`. A later SMS or notification joins it. |
 | Bank email fetched 2 hours late, signal time 1 minute after a payment that auto-confirmed | It raises the payment to `email` (section 12). With a signal time more than 30 minutes after the payment started: To review. |
-| A pair in To review, then its bank email | The email joins the To review row. A UPI ID it brings can place the payment by merchant memory. |
+| A pair in To review, then its bank email | The email joins the To review row. A brand UPI ID it brings can place the payment by brand. |
 
-### Merchant memory by name
+### No merchant memory
 
-Notifications often have a payee name and no UPI ID. When a signal has no UPI ID, memory learns and looks up by the normalised payee name (`merchant_names`). A UPI ID always wins when present.
+bapp keeps no merchant memory (design pass 1). A wallet you pick on the card, in To review or on the Pay screen is used for that payment only. The next payment to the same payee is placed by its brand, else it goes to the card or To review again.
 
 ### Outcomes
 
@@ -398,7 +391,7 @@ Notifications often have a payee name and no UPI ID. When a signal has no UPI ID
 | Payment failed in the UPI app | No SMS comes. You tap Cancel on the pending banner, or later on the entry. Money returns to the wallet. |
 | Debit SMS with no pending payment | Saved as `unassigned` and shown in To review. |
 | Notification matches | Debit becomes `confirmed`, `verification: notification`. Same toast and haptic as an SMS. |
-| Notification with no pending payment | Same steps as an SMS: card choice, memory or brand, else To review. |
+| Notification with no pending payment | Same steps as an SMS: card choice, brand, else To review. |
 
 The "Not verified" fallback exists because some banks skip SMS for small UPI payments. For example, HDFC Bank stopped SMS alerts for UPI debits under ₹100 in 2024. Counting the spend when unsure keeps the budget on the safe side.
 
@@ -417,7 +410,7 @@ While a payment is pending, Home and the wallet show a slim banner: "Waiting for
 
 From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2026-27/167) but must email every transaction. Bank email covers that gap. It is optional: with it off, or with no Gmail connected, the rest of this section works as before.
 
-**Connected mailboxes.** You connect up to two Gmail accounts, in onboarding or Settings > Payment detection, each with its own Google consent for read-only access. Connect and Reconnect run a fetch at once; a connect's first fetch is the first sync. Remove asks once, then revokes access at Google; entries already made stay, and if revoking fails (offline) nothing changes. When consent is lost (revoked at myaccount.google.com, or Gmail refuses the token twice), that mailbox shows "Gmail disconnected. Reconnect", one phone notification "Gmail disconnected" is posted (once per loss; the permission is asked when Android has not asked yet), and the other mailbox, SMS and notifications keep working. Reconnect and Remove clear the notification. A disconnected mailbox still counts toward the two; a removed one does not. Picking an account that is already connected changes nothing and says "<address> is already connected. Pick another account." An error in one mailbox (Gmail down, no network) does not stop the other: what the other found is still placed, then the error shows. Removing a mailbox keeps its entries and the tracked accounts.
+**Connected mailboxes.** You connect up to two Gmail accounts, the first in onboarding or Settings > Payment detection and the second in Settings only, each with its own Google consent for read-only access. Connect and Reconnect run a fetch at once; a connect's first fetch is the first sync. Remove asks once, then revokes access at Google; entries already made stay, and if revoking fails (offline) nothing changes. When consent is lost (revoked at myaccount.google.com, or Gmail refuses the token twice), that mailbox shows "Gmail disconnected. Reconnect", one phone notification "Gmail disconnected" is posted (once per loss; the permission is asked when Android has not asked yet), and the other mailbox, SMS and notifications keep working. Reconnect and Remove clear the notification. A disconnected mailbox still counts toward the two; a removed one does not. Picking an account that is already connected changes nothing and says "<address> is already connected. Pick another account." An error in one mailbox (Gmail down, no network) does not stop the other: what the other found is still placed, then the error shows. Removing a mailbox keeps its entries and the tracked accounts.
 
 **Supported banks.** A bank is supported once masked real samples of its debit alert pass the parser tests. Each bank has its alert sender addresses (old and new `.bank.in` ones), loose subject words, and a parser. Parser fixes ship through EAS Update. A mailbox with no supported bank shows "Your bank's emails aren't supported yet". Coverage target: all 53 public sector, private sector, small finance, payments and retail foreign banks on RBI's list (table in `.scratch/bank-email/spec.md`), worked in NPCI UPI volume order. The daily discovery also counts alerts from banks with no profile and shows "Found alerts from Canara Bank. Not supported yet" (see Unsupported banks).
 
@@ -425,7 +418,7 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 **Daily discovery.** Once per local day per mailbox, the fetch searches every supported bank instead, from 10 minutes before the last discovery (the last day when there was none, never before the connection), so an account at a new bank is found. A mailbox's first sync is its discovery for that day. Discovery waits for a day under 75% of the daily fuse; the call gate applies to it like any search. It is stamped only when it ran in full, so one the fuse or pace stopped runs again.
 
-**Unsupported banks.** The discovery also runs a count search: the known alert senders of every bank on the coverage table with no profile, plus any sender under `.bank.in`, with debit subject words (debited, debit, spent, withdrawn). For each match it reads only the sender (Gmail `format=metadata` with the From header, 20 units; the body and snippet are never fetched), at most 50 per discovery. A sender of a listed bank, or under its domain, is counted under that bank's name; another `.bank.in` domain is counted under the domain (`saraswat.bank.in`). A supported bank's other addresses (offers) are not counted. Payment detection shows "Found alerts from Canara Bank. Not supported yet" per bank, with the count. Share sample reads that bank's newest alert then, and only then, and shares it with every digit masked (`bapp-unsupported-bank-sample-<date>.txt`). Counts are device-only, left out of Export and cleared by Reset app. Bank names and domains come from RBI's list of bank websites (rbi.org.in/Scripts/BankLinks.aspx, 14 December 2026).
+**Unsupported banks.** The discovery also runs a count search: the known alert senders of every bank on the coverage table with no profile, plus any sender under `.bank.in`, with debit subject words (debited, debit, spent, withdrawn). For each match it reads only the sender (Gmail `format=metadata` with the From header, 20 units; the body and snippet are never fetched), at most 50 per discovery. A sender of a listed bank, or under its domain, is counted under that bank's name; another `.bank.in` domain is counted under the domain (`saraswat.bank.in`). A supported bank's other addresses (offers) are not counted. Payment detection shows "Found alerts from Canara Bank. Not supported yet" per bank, with the count. Share sample reads that bank's newest alert then, and only then, and shares it with every digit masked (`bapp-unsupported-bank-sample-<date>.txt`). Counts are device-only and left out of Export. Bank names and domains come from RBI's list of bank websites (rbi.org.in/Scripts/BankLinks.aspx, 14 December 2026).
 
 **Gmail domain search (unconfirmed).** Google's search operator page shows `from:` only with a name or a full address and says nothing about domains, wildcards or partial matches (support.google.com/mail/answer/7190, read 15 December 2026); the Gmail API's `q` takes "most of the same advanced search syntax" (developers.google.com/gmail/api/guides/filtering). So whether `from:bank.in` matches `alerts@canarabank.bank.in` is not documented. bapp sends it behind a flag (`senderDomainSearch` on the Gmail mail access, on), and checks every match's sender itself, so a looser match costs only sender reads. If a real inbox shows `from:bank.in` finds nothing, turn the flag off: the count search then holds the known senders only.
 
@@ -441,14 +434,14 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 | Trigger | When | Rule |
 |---------|------|------|
-| Gmail notification | The Gmail app (or Gmail Go) posts a notification whose sender name holds a supported bank's name as whole words ("HDFC Bank InstaAlerts" holds "HDFC Bank") | The notification listener reads only the sender name, keeps only the time, and asks Android for a background wake at once; with bapp open the wake runs in bapp and fetches in the foreground. Its text is never parsed, stored or logged. Needs "Faster email detection" on, a connected mailbox, and Notification access. Several requests before a wake runs are one fetch. |
+| Gmail notification | The Gmail app (or Gmail Go) posts a notification whose sender name holds a supported bank's name as whole words ("HDFC Bank InstaAlerts" holds "HDFC Bank") | The notification listener reads only the sender name, keeps only the time, and asks Android for a background wake at once; with bapp open the wake runs in bapp and fetches in the foreground. Its text is never parsed, stored or logged. Needs a connected mailbox and Notification access; there is no separate switch. Several requests before a wake runs are one fetch. |
 | Schedule | 07:00 to 23:00 every 30 min, 23:00 to 07:00 every 2 h, device local time, while bapp is not in the foreground | Each scheduled fetch sets the next: 30 minutes later by day, 2 hours later at night but never past 07:00. Best effort: Android may run a wake late, and may hold background work for hours when bapp is rarely opened. A wake that runs late fetches once and counts the next time from then. |
 | App open | bapp opens or returns to the foreground | Only when the last successful fetch is more than 10 minutes old |
 | Refresh | You tap Refresh on Home or To review | Always fetches once, unless the daily fuse is spent or back-off is on. Then a toast gives the paused reason. |
 | Pending payment | You return to bapp with a pending payment | At return, then +2, +5 and +10 minutes, in the foreground or, once you leave bapp, in the background. A new return starts them again from the return. Stops once no payment is pending. |
 | Retry | A Gmail-notification fetch searched and read no new email | Once, 60 s later, inside that fetch's 2-minute gap. Gmail's search can lag a new email by a few seconds. A retry is never retried, and no other trigger retries. |
 
-**Background fetches.** With bapp closed, one background wake is held at a time (`modules/background-jobs`: an Android WorkManager request with a network constraint, which starts bapp's JS with no screen through expo-task-manager). It is set when bapp leaves the foreground, for the earliest of: the next scheduled fetch, a follow-up still due, or a fetch that stopped at the pace (a first sync goes on in the background). Each wake runs what is due through the fetch limits below, then sets the next. The day's discovery search runs in the first fetch of a local day whatever its trigger, so with bapp closed it is the first wake of the day; its sender checks count toward the fuse. A background fetch only queues signals (kept on the device in the `emailQueue` setting); the next scan writes entries, as for SMS. In the background bapp shows no UI: a lost mailbox posts "Gmail disconnected" only when the notification permission was already granted. No wake is held while no mailbox is connected. Reset app drops the wake. Force-stopping bapp drops it until bapp next opens; Payment detection says so.
+**Background fetches.** With bapp closed, one background wake is held at a time (`modules/background-jobs`: an Android WorkManager request with a network constraint, which starts bapp's JS with no screen through expo-task-manager). It is set when bapp leaves the foreground, for the earliest of: the next scheduled fetch, a follow-up still due, or a fetch that stopped at the pace (a first sync goes on in the background). Each wake runs what is due through the fetch limits below, then sets the next. The day's discovery search runs in the first fetch of a local day whatever its trigger, so with bapp closed it is the first wake of the day; its sender checks count toward the fuse. A background fetch only queues signals (kept on the device in the `emailQueue` setting); the next scan writes entries, as for SMS. In the background bapp shows no UI: a lost mailbox posts "Gmail disconnected" only when the notification permission was already granted. No wake is held while no mailbox is connected. Force-stopping bapp drops it until bapp next opens; Payment detection says so.
 
 **Fetch limits.** Gmail's limits are per minute (6,000 units per user, 1.2M per project). A search costs 5 units, reading one email 60. A normal day is about 3,400 units per mailbox.
 
@@ -460,7 +453,7 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 **New account found.** A debit from an account not seen before is held. After a scan holds one, bapp posts "New account found: HDFC Bank XX5678" with "Track its debits?" and the buttons Track and Ignore, once per account and only after the first pick. The first time a notification is needed, bapp asks for the notification permission (section 10); denied or unavailable (web), nothing is posted. Either way the question stays at the top of Settings, and on Payment detection, until answered. Both buttons open bapp, so an answer tapped while bapp was closed still lands. Answering anywhere removes the notification.
 
-- Track places the held debits as stale debits, oldest first: each still confirms, raises or joins the bapp payment it belongs to, pairs with a signal from another source, else goes to merchant memory, then brand, then To review. It never opens a wallet card or takes a card choice. Then the account is tracked.
+- Track places the held debits as stale debits, oldest first: each still confirms, raises or joins the bapp payment it belongs to, pairs with a signal from another source, else goes to its brand's wallet, else To review. It never opens a wallet card or takes a card choice. Then the account is tracked.
 - Ignore drops them (saved as `ignored`). Then the account is ignored, so its later debits are dropped too.
 - A signal from another source held with a debit (a UPI notification for the same payment) goes with it. One placed before the debit was held keeps its entry; Track raises that entry's verification.
 - The answer runs in the scan queue, so no scan holds a new debit for the account in between.
@@ -477,44 +470,44 @@ The card shows when all of these hold:
 2. bapp is not on screen. When it is, the normal scan handles the SMS.
 3. The SMS passes the parsing rules above (bank sender, UPI debit, amount).
 4. No bapp payment is pending that started between 30 minutes before and 1 minute after the SMS. That SMS goes to the normal matcher, so a payment is never counted twice.
-5. The signal time is within 10 minutes of now (D18), either way: a time up to 10 minutes ahead of the phone clock still counts. A stale debit never opens a card: it goes to merchant memory, then brand, then To review. A fetch that finds several stale debits opens no cards. A bank SMS and a UPI notification take the time they reach the phone, so a live one is always fresh.
+5. The signal is fresh (D18). A bank SMS or UPI notification: at most 10 minutes old. A bank email: at most 24 hours old, because a fetch can run hours after the payment. Both bounds are inclusive. Every source allows a time up to 10 minutes ahead of the phone clock. A stale debit never opens a card: it goes to its brand's wallet, else To review. A fetch that finds only stale debits opens no card. A bank SMS and a UPI notification take the time they reach the phone, so a live one is always fresh. `cardFreshMs` (`src/services/outside-card.ts`) and `CardRules.freshMsFor` (Kotlin) read both windows from the published rules.
 6. The account is tracked, or every account still counts because you have not picked yet. A debit that names no account counts when exactly one account at its bank is tracked. The card reads the bank of an SMS from its sender header and the account from its text, as the scan does, with the tracked accounts the app last published (after every scan and after the pick).
 
-A bank email opens the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6, in the foreground or background. Each fresh debit asks once, oldest first; the same alert in both mailboxes asks once. While bapp is on screen the card stays shut but remembers the payment, so its SMS opens no card later. The header reads "Bank email · 3 min ago".
+A bank email asks the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6, in the foreground or background. A fetch sends every fresh debit in one request, oldest first; the same alert in both mailboxes asks once. While bapp is on screen the card stays shut but records the payment, so its SMS opens no card later. The card keeps each payment it opened for a day and 10 minutes, so an SMS and its bank email read hours apart still ask once. The header reads "Bank email · 3 min ago", or "Bank email · 5 h ago" from an hour on.
 
 Rules 1 and 4 to 6 and the duplicate rule are one rule in TypeScript (`cardDecision`, `src/services/outside-card.ts`) and Kotlin (`CardDecision.kt`); `modules/sms-inbox/contract/card-rules.json` runs the same rows on both. The numbers and the tracked accounts reach the card in its published state, so Kotlin keeps no copy of them. A card state published before this rule existed opens no card until bapp runs again.
 
-The wallet comes from, in order: merchant memory (by payee UPI ID, or by normalised payee name when the signal has no UPI ID, as in the scan), then the payee's brand (below) to the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
+The wallet comes from the payee's brand (below): the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
 
 | Wallet found | Card | Result |
 |--------------|------|--------|
-| By merchant memory | Opens on "added": the wallet's panel counts down to what is left, with Undo, then closes after 2.5 seconds. | Added to that wallet. Undo goes back to the pick. |
 | By brand | The pick, with that wallet preselected and marked Suggested. | Added to that wallet even if you close the card. Add confirms it, a different wallet changes it, Not a spend ignores the SMS. |
-| No, "Ask about new merchants" on (default) | The pick, nothing preselected: the button reads "Pick a wallet" until you pick. | A wallet adds it there and remembers the UPI ID. Not a spend ignores the SMS. Closing the card without a choice leaves it for To review. |
-| No, setting off | No card | To review |
+| No | The pick, nothing preselected: the button reads "Pick a wallet" until you pick. | A wallet adds it there, for this payment only. Not a spend ignores the SMS. Closing the card without a choice leaves it for To review. |
+
+**The queue.** Debits that may open a card wait in one queue on the phone (`OutsideCardStore`), oldest first. The card shows the head; with more than one, the header reads "1 of 3" and TalkBack says "Payment 1 of 3". Add or Not a spend records the choice and moves to the next debit; after the last the card closes. A debit that arrives while the card is open joins the end of the queue and never replaces the one on screen; only the count changes. Closing the card (close button, tap outside, Back) empties the queue: brand debits keep their auto choice, the rest go to To review at the next scan. The duplicate rule still asks once per payment, so the same payment is never queued twice.
 
 The card (design "Wallet card", `OutsideCardActivity`):
 
-- Size: at most 440 dp wide, centred at the bottom. The card keeps one height for its whole life: the tiles, the All wallets list and the "added" panel share one space, and the buttons and the Undo row share another. When the window is too short, only that middle space scrolls. Design keys `card-*` and rules in design/README.md ("Outside payment card").
-- Header: the payee's initials, name, where the payment was seen and how long ago: "Bank SMS · just now", "GPay · just now", "Bank email · 3 min ago" ("just now" under a minute), and a close button. Closing keeps whatever is already recorded, as tapping outside does.
+- Size: at most 440 dp wide, centred at the bottom. The tiles and the All wallets list share one space, so opening the list does not change the card's size. When the window is too short, only that middle space scrolls. Design keys `card-*` and rules in design/README.md ("Outside payment card").
+- Header: the payee's initials, name, where the payment was seen and how long ago: "Bank SMS · just now", "GPay · just now", "Bank email · 3 min ago" ("just now" under a minute, whole hours from an hour on), "2 of 3" while more debits wait, and a close button. Closing keeps whatever is already recorded, as tapping outside does, and empties the queue.
+- Type: body 14 sp, labels 12 sp, tile amounts 15 sp, the amount 32 sp, the Add button 15 sp (the app's type scale, section 9).
 - The amount and a "Paid outside bapp" chip. The amount shrinks to fit one line, down to 70%. On a window under 480 dp tall the amount sits in the header row and the chip's words join the source line.
 - Above the tiles, one line: "Add to which wallet?" before a pick, then "Food: ₹640 left. ₹400 after this." (the second sentence in the danger colour when this payment would overspend it), or "Other has no limit. ₹340 spent so far."
 - The pick: at most 4 tiles in a 2x2 grid. The suggested wallet, the 2 most used other wallets (most debits this period, then sort order), and Other last. With 4 wallets or fewer, every wallet has a tile. Each tile shows emoji, name, amount left and a 6 dp bar of the share left. A wallet this payment would take below zero shows its amount in the danger colour. "Other" has no limit, so its tile shows the amount spent and is never over. The picked tile has a 2 dp ink ring and a check, which fade in over 120 ms without rebuilding the tiles. At font scale 1.5 on a window under 360 dp wide the tiles stack in one column.
 - "All wallets (N)" (only with more than 4 wallets) opens a scrolling list inside the card, in the grid's space, so the card does not change size. A search field shows with more than 8 wallets. Picking a row returns to the grid, and that wallet takes the third tile.
-- Buttons: "Not a spend" records a skip and closes. "Add to <wallet>" records the choice. A soft glint crosses the ink button every 4 seconds.
-- After Add: the grid and buttons crossfade (out 120 ms, in 240 ms with an 8 dp rise) to the wallet's accent panel and the Undo row, in the same space. The panel shows "Left in <wallet>" and counts from the old to the new amount over 600 ms (ease-out); the bar eases over 360 ms; one glint crosses the panel when the count ends. If the amount goes below zero it reads "−₹120", the label changes to "Over budget in <wallet>", an "Overspent" chip shows and the bar is empty. For "Other" the panel reads "Spent in Other" and counts up, with "No monthly limit". Under the panel: "₹240 added to <wallet>" with Undo, the days left in the period, and a thin line that runs out over the 2.5 second hold. Then the card drops and the scrim fades over 240 ms, as on every way out (Not a spend, close, tap outside, Back). Undo inside the hold removes the card's choice and goes back to the pick. Closing the card after Undo leaves the SMS to the next scan, which still adds it by memory or brand. With TalkBack exploring by touch the card does not close on its own.
-- Amounts left are the app's last published balances minus card choices no scan has applied yet, so a second card in a row is current. They can be stale if the month turned since bapp last ran; the days-left line then hides.
-- Light or dark follows the app's Theme setting ("System" follows the phone). Remove animations (Android setting) turns off the glint and jumps the count to the final amount. Haptics, when on in bapp: a pick ticks, Add taps lightly, the end of the count gives success, or a warning when overspent.
+- Buttons: "Not a spend" records a skip. "Add to <wallet>" records the choice. Either moves to the next debit: the card's lines fade out over 120 ms, and the next debit's fade in with an 8 dp rise over 240 ms after 60 ms. After the last debit the card drops and the scrim fades over 240 ms, as on every way out (close, tap outside, Back). A soft glint crosses the ink button every 4 seconds.
+- Amounts left are the app's last published balances minus card choices no scan has applied yet, so the next debit in the queue is current. They can be stale if the month turned since bapp last ran.
+- Light or dark follows the app's Theme setting ("System" follows the phone). Remove animations (Android setting) turns off the glint and swaps debits at once. Haptics are always on: a pick ticks, Add taps lightly.
 
 The card only records your choice on the phone. bapp writes the entry the next time it scans (open or foreground), with source `sms` and verification `sms`. Budget numbers update then.
 
 When a scan saves a debit SMS that matches no bapp payment:
 
-1. A card choice for it: add it to the chosen wallet (and remember the UPI ID when you picked the wallet), or ignore it (Skip).
-2. No choice, but a wallet is found by memory or brand: add it there. This also covers phones where the card could not show.
+1. A card choice for it: add it to the chosen wallet, or ignore it (Skip).
+2. No choice, but a wallet is found by brand: add it there. This also covers phones where the card could not show.
 3. Otherwise: To review, as before.
 
-Assigning a To review SMS to a wallet also remembers its payee UPI ID, so the next payment there is added on its own.
+Assigning a To review SMS to a wallet places that payment only. Nothing is learned for the payee.
 
 A card choice belongs to a scanned SMS when the amounts are equal and either both have the same UPI reference, or either has none and they arrived within 2 minutes of each other. A choice is used once. Choices that match nothing for 1 day are dropped.
 
@@ -539,11 +532,12 @@ Brands (`categories.ts`). A brand matches when one of its words equals a word of
 - If `am` is present, prefill and lock the amount.
 - Above ₹1,00,000 shows "Amount above UPI limit" and blocks.
 
-Suggestion order:
+Suggestion order (bapp keeps no merchant memory, so a payee paid before is suggested the same way):
 
-1. Merchant memory for this UPI ID (skipped if that wallet is archived).
-2. Category code to tag, then to the wallet with that tag.
-3. No suggestion. "Other" is selected.
+1. Category code to tag, then to the wallet with that tag.
+2. No suggestion. "Other" is selected.
+
+Paying never writes anything about the merchant: the hold is the only write.
 
 Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant code that hides the real category).
 
@@ -559,18 +553,27 @@ Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant cod
 
 ### F1. Onboarding (first launch only)
 
-Nine steps, then You're set. The progress bar reads "n of 9"; You're set reads "Done". Steps 5 to 9 run only in the Android custom build (the device settings module is present, or notification access is not `unavailable`). Every step from 5 to 9 has "Not now", which goes to the next step.
+Redesigned on 15 Dec 2026 (`.scratch/onboarding-revamp/audit.md`, design keys `onb-*` and `home-setup`). Until it is built, the app runs the earlier 9-step flow.
 
-1. Welcome: what the app does, and that it holds no money.
-2. Create wallets: Food ₹1,000 and Entertainment ₹500 pre-filled. Each row: name, icon, colour, monthly amount, tag, expire or carry. "Other" shown and locked. At least one wallet besides "Other".
-3. Your UPI apps: pick from GPay, PhonePe, Paytm, CRED, BHIM and order them. The first is the preferred app.
-4. How bapp spots payments: three sources (UPI app notifications "Main", Bank SMS "Backup", Wallet card) and the privacy card ("Everything stays on this phone"). On Android the pill says "Set up in 5 steps" and goes to step 5, and "Skip, I'll add payments myself" jumps to You're set. Elsewhere the pill says "Continue" and goes to You're set.
-5. Notification access: a sample notification, "Open Notification access" (opens Android's list), and what bapp reads and ignores. On return the button crossfades to "Allowed" and `notificationsEnabled` turns on. "Switch greyed out in Android?" opens a help screen: Open App info, tap ⋮, Allow restricted settings, come back and tap Try again.
-6. UPI app notifications: one row per app picked in step 3, with a status: Working (bapp has seen a payment from it), On, Not checked or Off. "Open settings" opens that app's Android notification page. On return a sheet asks "Are <app> notifications on now?": "Yes, they're on" saves `on` (success haptic), "Not yet" saves `off` (warning haptic), "Open settings again" opens the page again. Answers save to `upiNotifAnswers` at once.
-7. Bank SMS: a sample bank SMS, "Allow SMS" (asks for `READ_SMS` and turns Read bank SMS on), what bapp keeps, and the note that from 1 Jan 2027 some banks, like HDFC Bank, stop SMS for UPI payments of ₹500 or less.
-8. Connect Gmail (optional): a sample bank alert email, "Connect Gmail" (Google's account picker and read-only consent), what bapp reads and never reads, and the supported banks. Once connected, "Connected: <address>" crossfades in and the mailbox's first sync runs. "Add Gmail account" then connects a second account ("Connected: <a> and <b>"); with a disconnected mailbox it reads "<address> disconnected" and "Reconnect Gmail". Once a mailbox is connected, the optional "Faster email detection" card follows, as on Payment detection.
-9. Wallet card: a preview of the card over a UPI app, "Allow display over apps" (opens the system page), and the Autostart note for Xiaomi, Oppo and Vivo.
-10. You're set: one row per source (Bank email included) and per picked UPI app, each On, Working, Not checked, Off or Not now. A row that is off has Fix, which goes back to its step. Off Android every row says "Android app only" with no Fix. A Quick add hint (F8). "Go to Home" saves wallets and UPI apps, runs the first cycle, fires the success haptic and lands on Home.
+Three screens, then Home. One progress bar of three ("n of 3"). Screen 3 runs only in the Android custom build (the device settings module is present); elsewhere the flow ends after screen 2 and the bar reads "n of 2".
+
+1. Welcome: "Spend with a plan.", one line saying bapp holds no money, and "Get started".
+2. Your wallets: Food ₹1,000 and Entertainment ₹500 pre-filled. Tap a tile to edit it in a sheet: name, icon, colour, monthly amount, tags, expire or carry over. "Other" shown and locked. At least one wallet besides "Other". Below the tiles, one row for UPI apps:
+   - It lists the apps from GPay, PhonePe, Paytm, CRED and BHIM that are installed (package visibility), in that order: "GPay, PhonePe" and "UPI apps on this phone. GPay opens first." The first is the preferred app.
+   - With none found, or when bapp cannot check (web, Expo Go), it uses GPay, PhonePe and Paytm.
+   - "Change" opens the UPI apps sheet: every app with "On this phone" or "Not installed", a checkbox, a grip to reorder, and "Default" on the first picked. "Done" closes it. At least one app stays picked.
+3. Track payments: "So bapp can add what you pay in any UPI app. Turn on what you like." One card with a row per source. Each row has an icon, a title, one line saying what it does, one button, and a "Why?" link that opens the reason in place (one level; "Hide" closes it). Done rows show an "On" tag where the button was. "Everything stays on this phone." sits under the card. Continue always works, so any row can be skipped.
+   1. Bank SMS, "Reads your bank's debit alerts.", "Allow". Allow first opens the disclosure sheet (Play policy, D15): what bapp reads, keeps and never reads, then "Agree and allow" and "Not now". "Agree and allow" asks for `READ_SMS` and `RECEIVE_SMS` and turns Read bank SMS on. Denied: the row stays on Allow. Once Android stops showing the dialog, Allow opens App info and the line reads "Turn on SMS in App info, Permissions."
+   2. Bank email, "Catches small payments your bank skips SMS for.", "Connect": Google's account picker and read-only consent for one mailbox. The button reads "Connecting…" until the first sync ends. Then the line gives its result: "<address>. Found HDFC Bank alerts.", "<address>. No bank alerts found yet." or, in warning ink with a muted "Connected" tag, "<address>. Your bank's emails aren't supported yet." Cancelled consent leaves the row as it was; an error shows under the row and Connect stays. A second mailbox is added only in Settings > Payment detection.
+   3. Instant email alerts, shown once a mailbox is connected (it rises in with the 8 dp, 240 ms motion), "Adds email payments within seconds.", "Turn on": opens Android's Notification access. On return with access granted, "On" crossfades in. "Why?" says that without it bapp checks email every 30 minutes by day and every 2 hours at night, so a late email never opens the wallet card (section 5, rule 5), and links "Gmail not notifying?": a sheet with the Gmail app steps (Settings, your account, Notifications: All; Manage labels, Updates, Label notifications) and "Open Gmail".
+
+   A row whose Android switch is greyed out (sideloaded install, Android 13 and later restricted settings) shows a warning panel under it: "Android blocked this. In App info, open the three-dot menu and tap Allow restricted settings. Then come back and tap Allow." with "Open App info".
+
+Continue on the last screen saves wallets and UPI apps, runs the first cycle, fires the success haptic and lands on Home with the toast "Your wallets are ready."
+
+**Finish setup card.** Home shows a "Finish setup" card under the summary in the Android custom build, with a count chip ("2 left") and a close button. It has one row per item still off: Allow bank SMS, Connect Gmail (no mailbox), Instant email alerts (a mailbox and no Notification access), and Show the wallet card ("Asks which wallet over your UPI app."; Display over other apps not allowed). A row does what its onboarding row does; Show the wallet card opens "Display over other apps", with the Autostart note for Xiaomi, Oppo and Vivo. A row leaves when its item turns on. The card hides when no row is left, and for good after close (`setupHidden`). Every item stays in Settings > Payment detection.
+
+**Wallet card offer.** The first time you assign a payment made outside bapp to a wallet (To review, or a brand wallet you change) while Display over other apps is not allowed, a sheet asks "Show this as a card over your UPI app next time?" with "Show the card" (opens the system page) and "Not now". It asks once (`cardOffered`).
 
 Camera is not asked in onboarding. Scan asks on first open.
 
@@ -636,17 +639,10 @@ Expo Router file routes.
 
 | Route | Screen |
 |-------|--------|
-| `/onboarding/welcome` | Welcome |
-| `/onboarding/wallets` | Create wallets |
-| `/onboarding/upi-apps` | Pick and order UPI apps |
-| `/onboarding/how-it-works` | How bapp spots payments (step 4) |
-| `/onboarding/notifications` | Notification access (step 5) |
-| `/onboarding/notifications-help` | Switch greyed out help (step 5) |
-| `/onboarding/upi-notifications` | UPI app notifications (step 6) |
-| `/onboarding/sms` | Bank SMS (step 7) |
-| `/onboarding/wallet-card` | Wallet card (step 8) |
-| `/onboarding/done` | You're set |
-| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, pending banner, wallet cards, Scan button, recent entries |
+| `/onboarding/welcome` | Welcome (screen 1) |
+| `/onboarding/wallets` | Your wallets, with the UPI apps row and sheet (screen 2) |
+| `/onboarding/track` | Track payments (screen 3, Android custom build) |
+| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
 | `/settings/payment-detection` | Payment detection |
@@ -668,38 +664,31 @@ Every screen handles loading, empty and error (database error: message plus retr
 | Section | Item | Behaviour |
 |---------|------|-----------|
 | New account found | One card per account waiting for "Track its debits?" | Shown at the top only while an account waits. Track or Ignore, as on the notification (section 5, new account found). |
-| Appearance | Theme | System (default), Light, Dark |
-| Appearance | Haptics | On (default) or off |
+| Header | Theme | A 44 round icon button at the top right: auto (half circle) for System, sun for Light, moon for Dark. Tap opens a menu with System (default), Light and Dark. |
 | Wallets | Manage wallets | Reorder, add, edit, archive, restore |
-| Payments | UPI apps | Select, reorder, set preferred |
-| Payments | Payment detection | "Notifications, SMS and wallet card". Opens the Payment detection screen. |
-| Payments | Read bank SMS | On or off. Shows permission state. Android custom build only. |
-| Payments | Bank email | Connected mailboxes and tracked accounts. Opens the Payment detection screen's Bank email part. |
-| Payments | Payment cards | Shows whether the outside-payment card can show (section 5). Tap to allow SMS, then "Display over other apps". Android custom build only. |
-| Payments | Ask about new merchants | On (default) or off. Off: a payment to an unknown merchant goes to To review with no card. |
-| Payments | Auto-confirm window | Shows "30 minutes". Not editable in MVP. |
-| Cycle | Credit day | Shows "1st of every month". Not editable in MVP. |
+| Payments | UPI apps | Select, reorder. The first picked app is the default and shows a "Default" chip; every other picked app shows "Set default", which moves it to the top. Unchecking the default makes the next picked app the default. |
+| Payments | Payment detection | One status line: "Needs attention" in warning ink when the screen's attention card has items, SMS is blocked or a mailbox is disconnected; else "All on", or "3 of 4 on" (Bank SMS, a working mailbox, Instant email alerts, Wallet card). Opens the Payment detection screen. Android custom build only. |
 | Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes. |
-| Data | Reset app | Two-step confirm. Revokes and forgets every connected mailbox, forgets fetch state and queued email signals, clears notification samples, deletes the database (unreadable-email counts and tracked accounts included) and returns to onboarding. If revoking a mailbox fails, nothing is deleted. |
-| About | Version, "This app holds no money" | |
+| Footer | "Your transactions stay on this phone." | A check icon and the line in the success ink colour, label size, centred below the last section. |
 
 ### Payment detection screen
 
+Same pattern as onboarding screen 3 (F1): each source is a row with an icon, a title, one line, one control and a "Why?" link that opens the reason in place. Design keys `detect-*`.
+
+- Needs attention: a card at the top, only while something is wrong, with a count chip and one row per problem, each with one action:
+  - "3 bank emails couldn't be read" with Share sample, when the count is above zero. Share sample writes `bapp-bank-email-sample-<date>.txt` (per bank: name, count and the masked sample) and opens the share sheet; web downloads it. The count stays on the phone.
+  - "Canara Bank isn't supported yet", "Found 2 of its alerts in your Gmail." with Share sample, one row per bank.
+  - "Android may have paused bapp" with "Check battery settings" (opens the battery optimisation list): Notification access is on and the listener is not connected, or the newest of the last payment seen and the last listener connect is 3 days old or more. Exactly 3 days warns. With neither time known, no warning.
 - Sources:
-  - UPI app notifications: On with "Last payment seen 12 min ago" (or "No payment seen yet"), or Off with a tap that opens Notification access.
-  - Bank SMS: the Read bank SMS toggle.
-  - Bank email: one row per connected mailbox with "Last fetched 4 min ago", or "Gmail disconnected" with Reconnect, and Remove, which asks "Remove <address>?" once. "Connect Gmail" with the supported banks while none is listed, "Add Gmail account" with one, nothing with two. When fetching is paused: "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down". While a mailbox is connected: "While bapp is closed, bank email is checked every 30 min by day and every 2 hours at night, when Android allows. If you force-stop bapp, checks stop until you open it again."
-  - Tracked accounts: each account with Track or Ignore, and any unanswered "Track its debits?" question.
-  - Faster email detection, while a mailbox is connected: a toggle, "Needs Notification access" with "Turn on Notification access" while it is on without access, and the steps to let Gmail notify for Updates (Settings, your account, Notifications: All; Manage labels, Updates, Label notifications).
-  - Unreadable bank emails: "3 bank emails couldn't be read" with Share sample, when the count is above zero. Share sample writes `bapp-bank-email-sample-<date>.txt` (per bank: name, count and the masked sample) and opens the share sheet; web downloads it. The count stays until Reset app.
-  - Unsupported banks: "Found alerts from Canara Bank. Not supported yet" with "2 alerts" and Share sample, one row per bank, below the unreadable row.
-  - Wallet card: On, or Off with a tap that opens "Display over other apps".
+  - Bank SMS: "Allow" until `READ_SMS` is granted (the disclosure sheet first, F1), then the Read bank SMS toggle ("Reading your bank's debit alerts." or "Off. bapp isn't reading SMS."). Turning it off keeps the permission.
+  - Bank email: "Connect" while no mailbox is listed. Then one row per mailbox with "Checked 4 min ago" and Remove, or, in warning ink, "Disconnected. Reconnect to keep reading." with Reconnect and Remove. Remove asks in place: "Remove <address>? bapp stops reading it. Its entries stay." with Cancel and Remove. "Add Gmail account" shows while fewer than two are listed. When fetching is paused, the mailbox line reads "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down". "Why?" says email is checked every 30 min by day and every 2 hours at night, when Android allows, and that a force-stop stops checks until bapp is opened.
+  - Instant email alerts, while a mailbox is listed: "Turn on" (opens Notification access) or "On". No toggle. "Why?" links "Gmail not notifying?", the sheet with the Gmail app steps (F1).
+  - Wallet card: "Turn on" (opens "Display over other apps") or "On". "Why?" has the Autostart note for Xiaomi, Oppo and Vivo.
+  - A source greyed out by Android shows the restricted settings panel under its row (F1).
   - Off Android each source says "Android app only".
-- UPI apps: one row per saved app. Working with "Seen a payment 2 h ago", "Notifications on. No payment seen yet" with Open, "Not checked" or "Notifications off" with Open settings. Open settings asks "Are <app> notifications on now?" on return, as in onboarding step 6.
-- Warning, with "Check battery settings" (opens the battery optimisation list):
-  - Access is on and the listener is not connected: "bapp's notification reader isn't running. Android may have paused bapp to save battery."
-  - Access is on and the newest of the last payment seen and the last listener connect is 3 days old or more: "No payment notification in 3 days. Android may have paused bapp to save battery." Exactly 3 days warns. With neither time known, no warning.
-- Parser samples: "Save notification samples", on or off (default off, `notificationSamples`). On shows "n of 20 saved, digits hidden" and a Share samples row that sends them as a file. Turning it off clears them (section 5, reading notifications).
+- Bank accounts: Tracked accounts, "2 of 3 accounts", opens Pick the accounts to track. Any unanswered "Track its debits?" question shows there.
+- Testing, collapsed by default: "Save notification samples", on or off (default off, `notificationSamples`). On shows "n of 20 saved, digits hidden." and Share samples, which sends them as a file. Turning it off clears them (section 5, reading notifications). It stays until open question 7 is settled.
+- "Everything stays on this phone." at the bottom.
 
 Times read "just now" under a minute, then "12 min ago", "2 h ago", "1 day ago", "3 days ago".
 
@@ -742,7 +731,7 @@ All motion uses `react-native-reanimated`. Values live in `ui/theme/motion.ts`.
 
 ### Haptics
 
-Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Turned off by the Settings toggle.
+Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Always on.
 
 | Moment | Haptic |
 |--------|--------|
@@ -752,7 +741,7 @@ Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Turned off by t
 | Payment confirmed by SMS, wallet created, onboarding done, export done | `notification success` |
 | Not enough balance sheet, "Pay anyway" | `notification warning` |
 | Invalid QR, database error | `notification error` |
-| Reset app, archive wallet | `impact heavy` |
+| Archive wallet | `impact heavy` |
 
 One haptic per action. Never on scroll or on a timer, except the SMS confirm, which happens without a tap. Fire it with the visual change.
 
@@ -796,12 +785,12 @@ Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoj
 |------------|----------|-----------|-----------|
 | Camera | Android, iOS, web | First tap on Scan | Gallery and the UPI link field still work. Scan screen shows "Allow camera" with a link to system settings. |
 | Photos | System photo picker, no permission needed | | |
-| `READ_SMS` | Android custom build | Onboarding, or turning on "Read bank SMS" | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
-| `RECEIVE_SMS` | Android custom build | With `READ_SMS`, or tapping Payment cards | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
-| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Onboarding step 5, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
-| Google consent, read-only Gmail (`gmail.readonly`) | Android custom build | Connect Gmail in onboarding or Settings, once per mailbox | No bank email. SMS and notifications still work. Restricted scope: needs Google verification, repeated yearly. |
+| `READ_SMS` | Android custom build | Bank SMS in onboarding or on the Finish setup card, or turning on "Read bank SMS". The disclosure sheet comes first (F1). | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
+| `RECEIVE_SMS` | Android custom build | With `READ_SMS` | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
+| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Instant email alerts in onboarding (after Gmail connects) or on the Finish setup card, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
+| Google consent, read-only Gmail (`gmail.readonly`) | Android custom build | Connect Gmail in onboarding (one mailbox), on the Finish setup card, or in Settings, once per mailbox | No bank email. SMS and notifications still work. Restricted scope: needs Google verification, repeated yearly. |
 | Post notifications (`POST_NOTIFICATIONS`) | Android 13+ | The first time bapp needs to post a "New account found" or "Gmail disconnected" notification | The question waits in Settings instead. |
-| Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Tapping Payment cards opens the system page | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
+| Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Show the wallet card on the Finish setup card, the wallet card offer (F1), or Wallet card on Payment detection. Each opens the system page. | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
 | Quick Settings tile and app-icon shortcut | Android custom build | Never asked. Add the tile from the Quick Settings edit panel; the shortcut shows on long-press of the icon. | Nothing to deny. Without the tile, the shortcut and "Add expense" still work. |
 
@@ -896,7 +885,6 @@ src/
 - SMS arrives after the payment was auto-confirmed or marked as paid by hand: if it fits rules 1 to 4 for that entry, the entry's verification upgrades to `sms`. Otherwise it goes to To review.
 - Same SMS read twice: skipped by `payment_signals.id` and the unique `upi_ref`.
 - Clock moved backwards: `runCycle` never removes entries.
-- Wallet archived with merchant memory: suggestion skipped.
 - Manual expense dated last month: not allowed in MVP.
 - Database write fails: show an error banner with retry. Never drop an entry silently.
 - Outside-payment card, bapp payment pending with a different amount: no card (rule 4). The SMS goes to To review, and the pending payment auto-confirms after 30 minutes as usual.
@@ -908,9 +896,9 @@ src/
 - Two equal payments within 10 minutes with no references: each SMS pairs with one notification, oldest first.
 - A UPI app updates its notification ("Processing", then "Paid"): one signal, from the version that parses.
 - Notification listener disconnected (force stop): no notifications until bapp opens, which asks Android to reconnect it. SMS still work.
-- A notification with no UPI ID and a name you assigned before: memory by name places it.
+- A notification with no UPI ID and a name you assigned before: nothing is remembered, so it goes to the card or To review again.
 - Bank email arrives 2 hours after a payment started in bapp: the payment auto-confirmed at 30 minutes as Not verified. The email matches by signal time and raises verification to `email`.
-- Bank email found by the night schedule, signal time 90 minutes ago: stale debit, no card. Merchant memory or brand places it, else To review.
+- Bank email found by the night schedule, signal time 90 minutes ago: still fresh for a bank email, so it joins the card queue. 25 hours ago: stale, no card; its brand places it, else To review.
 - Same bank alert in both connected mailboxes: one signal.
 - Gmail notification arrives 1 minute after a scheduled fetch: the fetch runs when the 2-minute gap ends.
 - bapp opened and closed five times in 3 minutes: at most one fetch, and none if the last fetch was under 10 minutes ago.
@@ -920,7 +908,6 @@ src/
 - Daily fuse reached: no fetch until midnight. SMS and notifications still work.
 - A bank changes its email format: those alerts count as unreadable and the Payment detection screen shows the count.
 - The same unreadable alert read again (the overlap window, or a restart that lost fetch state): counted once, by its mailbox and message id.
-- Reset app while a fetch is running: the fetch ends first, then the reset clears what it found.
 
 ## 13. Build order
 
@@ -932,7 +919,8 @@ src/
 | P3 | Settings, export, reset, archive and restore. | All settings rows work. |
 | P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
 | P5 | Bank email: connected mailboxes, supported-bank parsers, tracked accounts, fetch triggers and limits, wallet card freshness (`.scratch/bank-email/spec.md`). Google verification. | On a phone: a ₹100 GPay payment with no SMS reaches the right wallet from its bank email. |
-| Later | Supabase sync, widgets, analytics, quarterly and half-yearly periods, iOS, Outlook. | |
+| P6 | Subscriptions (`.scratch/subscriptions/spec.md`). P6a: manual subscriptions, reminders, alarm, calendar backup, the Subscriptions tab with chart and calendar. P6b: mandate notices and charge linking from bank SMS and UPI notifications. P6c: the same from bank email, after P5. | On a phone: a trial added with an end date 3 days out rings the evening before, and its charge lands in the chosen wallet. |
+| Later | Supabase sync, widgets, analytics beyond D23, subscriptions from merchant email (new ADR), quarterly and half-yearly periods, iOS, Outlook. | |
 
 ## 14. Open questions
 
@@ -941,4 +929,6 @@ src/
 3. P4 needs Expo's cloud build (EAS). That needs a free Expo account that you create, and an Android phone.
 4. Answered by spike 06 on 2026-12-14 (Android API 37): yes to both. `AuthorizationRequest` with `setAccount` returns a `gmail.readonly` token for the chosen account. A WorkManager worker in a cold process gets a token with no UI from `getAuthorizationClient(applicationContext)`, including a new one from Google after `clearToken`. Not measured: token lifetime (Google says one hour) and job delays on Xiaomi, Oppo, Vivo and OnePlus.
 5. Send masked debit alert emails from each bank you use, for parser tests.
+6. Send 3 or 4 masked samples each of a UPI AutoPay "mandate created" message, a pre-debit notice and a "mandate revoked" message (SMS, UPI app notification or bank email), for the P6b parsers.
 6. Gmail `from:bank.in`: does it match any sender under `.bank.in`? Google's docs are silent. Check on a real inbox (ticket 19 phone checklist); if not, set `senderDomainSearch` to false in `src/repositories/mail/gmail.ts`.
+7. UPI app notifications (D13): with "Save notification samples" on, pay once each with GPay, PhonePe and Paytm, and once with UPI Lite. If no sample is a debit, the notification reader is removed and only the listener stays for Instant email alerts (`.scratch/onboarding-revamp/audit.md`, code to remove).

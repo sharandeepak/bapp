@@ -435,22 +435,6 @@ describe('MailSyncService: overlapping leave, return and wake', () => {
     expect({ searches: s.searches(), next: s.jobs.next }).toEqual({ searches: [], next: at(60 * MIN) });
   });
 
-  it('Reset app during a wake: no wake and no background work left after it', async () => {
-    const s = await setup({ entries: [pendingPayment] });
-    await s.services.mailSync.opened();
-    await s.services.mailSync.left();
-    s.clock.set(at(2 * MIN));
-    s.jobs.next = null;
-    const release = holdSearches(s);
-    const wake = s.services.mailSync.background();
-    await settle();
-    const opening = s.services.mailSync.opened();
-    const resetting = s.services.data.reset();
-    await settle();
-    release();
-    await Promise.all([wake, opening, resetting]);
-    expect({ next: s.jobs.next, state: await s.services.settings.get('backgroundFetch') }).toEqual({ next: null, state: { followUps: [], waits: {}, nextScheduleAt: null } });
-  });
 
   it('bapp returns while a wake fetches and that fetch hits the pace: the foreground goes on with it', async () => {
     const s = await setup();

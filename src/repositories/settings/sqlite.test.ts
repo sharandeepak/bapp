@@ -17,7 +17,7 @@ describe('SqliteSettingsRepository', () => {
   it.each<{ case: string; writes: Write[]; key: keyof Settings; value: unknown; row: object | null }>([
     { case: 'missing key reads as null', writes: [], key: 'theme', value: null, row: null },
     { case: 'string round-trips', writes: [['theme', 'dark', T1]], key: 'theme', value: 'dark', row: { value: '"dark"', updatedAt: T1 } },
-    { case: 'false round-trips', writes: [['haptics', false, T1]], key: 'haptics', value: false, row: { value: 'false', updatedAt: T1 } },
+    { case: 'false round-trips', writes: [['smsEnabled', false, T1]], key: 'smsEnabled', value: false, row: { value: 'false', updatedAt: T1 } },
     { case: 'list round-trips', writes: [['upiApps', ['gpay', 'phonepe'], T1]], key: 'upiApps', value: ['gpay', 'phonepe'], row: { value: '["gpay","phonepe"]', updatedAt: T1 } },
     { case: 'stored null reads as null', writes: [['onboardedAt', null, T1]], key: 'onboardedAt', value: null, row: { value: 'null', updatedAt: T1 } },
     { case: 'second write overwrites and bumps updated_at', writes: [['theme', 'dark', T1], ['theme', 'light', T2]], key: 'theme', value: 'light', row: { value: '"light"', updatedAt: T2 } },

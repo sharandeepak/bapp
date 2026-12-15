@@ -113,8 +113,6 @@ export type StartPaymentInput = {
   walletId: string;
   amount: Paise;
   note: string | null;
-  /** design/README.md: "Remember ... for this merchant", checked by default. */
-  remember: boolean;
   /** SPEC.md A6: the person chose "Pay anyway" on the not-enough sheet. */
   payAnyway?: boolean;
 };
@@ -122,8 +120,8 @@ export type StartPaymentInput = {
 export type StartPaymentResult =
   /** F2: nothing was written. The screen shows "Not enough in Food. You're ₹160 short." */
   | { status: 'not-enough'; walletName: string; available: Paise; shortfall: Paise }
-  /** The pending debit exists. `memorySaved` is false when remember was off or its write failed. */
-  | { status: 'held'; entryId: string; memorySaved: boolean };
+  /** The pending debit exists. */
+  | { status: 'held'; entryId: string };
 
 /** `prefilled`: the app opened on its payment screen with the amount filled in, not on its home screen. */
 export type HandOffResult = { opened: true; app: UpiAppId; prefilled: boolean } | { opened: false; app: UpiAppId | null; message: string };
@@ -144,7 +142,7 @@ function toScan(result: QrParseResult): ScanResult {
 }
 
 /**
- * QR parse, wallet suggestion, merchant memory, start payment (pending hold), UPI hand-off, share QR.
+ * QR parse, wallet suggestion, start payment (pending hold), UPI hand-off, share QR.
  * SPEC.md sections 4 and 6, F2.
  */
 export class PaymentService {
@@ -198,10 +196,9 @@ export class PaymentService {
 
   /** Everything the Pay screen needs before the person types an amount. */
   async prepare(qr: ParsedQr): Promise<PaymentSetup> {
-    const [all, totals, memory, apps, preferred, canShare] = await Promise.all([
+    const [all, totals, apps, preferred, canShare] = await Promise.all([
       this.repos.wallets.list({ includeArchived: true }),
       this.repos.entries.totals(),
-      this.repos.merchants.get(qr.payeeUpiId),
       this.deps.settings.get('upiApps'),
       this.deps.settings.get('preferredUpiApp'),
       this.repos.sharer.isAvailable(),
@@ -212,7 +209,7 @@ export class PaymentService {
       .map((w) => ({ id: w.id, name: w.name, icon: w.icon, colorKey: w.colorKey, isSystem: w.isSystem, available: walletBalance(totals, w.id, periodKey).available }));
     return {
       wallets,
-      suggestion: suggestWallet({ wallets: all, memory, mcc: qr.mcc }),
+      suggestion: suggestWallet({ wallets: all, mcc: qr.mcc }),
       apps,
       app: preferred ?? apps[0] ?? null,
       canShare,
@@ -220,9 +217,8 @@ export class PaymentService {
   }
 
   /**
-   * SPEC.md section 4 step 4.1 and F2. Checks the balance, then writes the pending debit, then
-   * (when `remember` is on) the merchant memory. The hold is written first: a memory failure
-   * returns `memorySaved: false` and never undoes the hold.
+   * SPEC.md section 4 step 4.1 and F2. Checks the balance, then writes the pending debit. Nothing
+   * is remembered for the merchant: the next payment there is suggested by its category code again.
    */
   async startPayment(input: StartPaymentInput): Promise<StartPaymentResult> {
     const { qr, amount } = input;
@@ -254,16 +250,7 @@ export class PaymentService {
       overspend,
     });
     this.deps.events.emit({ type: 'entries-changed', walletIds: [wallet.id] });
-
-    let memorySaved = false;
-    if (input.remember) {
-      memorySaved = await this.repos.merchants
-        .upsert({ upiId: qr.payeeUpiId.toLowerCase(), walletId: wallet.id, lastName: qr.payeeName ?? qr.payeeUpiId }, now)
-        .then(() => true)
-        // The hold is already saved. A lost suggestion is reported through `memorySaved`, never by failing the payment.
-        .catch(() => false);
-    }
-    return { status: 'held', entryId: entry.id, memorySaved };
+    return { status: 'held', entryId: entry.id };
   }
 
   /**

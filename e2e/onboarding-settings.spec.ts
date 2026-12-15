@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 
 // SPEC.md F1 and section 8. A fresh browser context is a fresh database.
 test.describe('Onboarding and Settings', () => {
-  test('walks onboarding to Home, then uses every Settings row and resets back to onboarding', async ({ page }) => {
+  test('walks onboarding to Home, then uses every Settings row', async ({ page }) => {
     test.setTimeout(120_000);
     // Earlier stack screens stay mounted, so each step's pill is found inside its own screen.
     const next = (screen: string) => page.getByTestId(screen).getByTestId('onboarding-next').click();
@@ -69,13 +69,9 @@ test.describe('Onboarding and Settings', () => {
     // Settings.
     await page.getByTestId('nav-settings').click();
     await expect(page.getByTestId('settings-screen')).toBeVisible();
-    await expect(page.getByText('This app holds no money.')).toBeVisible();
-    await expect(page.getByText('1st of every month')).toBeVisible();
-    await expect(page.getByText('30 min')).toBeVisible();
-    // Read bank SMS and Payment cards both say so on web.
-    await expect(page.getByText('Android app only')).toHaveCount(2);
-    await expect(page.getByTestId('card-row')).toContainText('Android app only');
-    await expect(page.getByText('Ask about new merchants')).toBeVisible();
+    await expect(page.getByTestId('settings-footer')).toContainText('Your transactions stay on this phone.');
+    // Read bank SMS says so on web.
+    await expect(page.getByText('Android app only')).toHaveCount(1);
     await expect(page.getByTestId('manage-wallets-row')).toContainText('4');
     await expect(page.getByTestId('archived-row')).toContainText('None');
 
@@ -88,15 +84,10 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('detection-warning')).toHaveCount(0);
     await page.getByTestId('payment-detection-screen').getByTestId('back-button').click();
 
-    // Appearance: theme, wallet cards, haptics.
-    await page.getByTestId('theme-control').getByText('Dark').click();
-    await expect(page.getByTestId('theme-control').getByRole('tab', { name: 'Dark' })).toHaveAttribute('aria-selected', 'true');
-    await page.getByTestId('tile-style-control').getByText('Vivid').click();
-    await expect(page.getByTestId('tile-style-control').getByRole('tab', { name: 'Vivid' })).toHaveAttribute('aria-selected', 'true');
-    // Web Switch inputs carry no name of their own (PR6 note); the label sits on the host.
-    const haptics = page.locator('[aria-label="Haptics"]').getByRole('switch');
-    await haptics.locator('..').click();
-    await expect(haptics).not.toBeChecked();
+    // Theme: the header button opens System, Light and Dark.
+    await page.getByTestId('theme-button').click();
+    await page.getByTestId('theme-dark').click();
+    await expect(page.getByTestId('theme-button')).toHaveAccessibleName('Theme, Dark');
 
     // Manage wallets: archive Travel.
     await page.getByTestId('manage-wallets-row').click();
@@ -118,7 +109,7 @@ test.describe('Onboarding and Settings', () => {
     // UPI apps: the onboarding pick was saved; make CRED the default.
     await page.getByTestId('upi-apps-row').click();
     await expect(page.getByTestId('upi-apps-settings-screen').getByTestId('upi-app-cred')).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('radio', { name: 'CRED' }).click();
+    await page.getByRole('button', { name: 'Set CRED as default' }).click();
     await expect(page.getByTestId('upi-apps-settings-screen').getByTestId('upi-app-cred')).toHaveAccessibleName('CRED, default');
     await page.getByTestId('upi-apps-settings-screen').getByTestId('back-button').click();
 
@@ -132,15 +123,10 @@ test.describe('Onboarding and Settings', () => {
     expect(file.tables.wallets.map((w: { name: string }) => w.name)).toEqual(['Food', 'Entertainment', 'Travel', 'Other']);
     expect(file.tables.settings.find((s: { key: string }) => s.key === 'preferredUpiApp').value).toBe('cred');
     await expect(page.getByText(/^Saved bapp-export-/)).toBeVisible();
-
-    // Reset: two confirms, then back to onboarding.
-    await page.getByTestId('reset-row').click();
-    await expect(page.getByText('Reset app?')).toBeVisible();
-    await page.getByTestId('reset-confirm').click();
-    await expect(page.getByText('Delete everything?')).toBeVisible();
-    await page.getByTestId('reset-confirm').click();
-    await expect(page.getByTestId('onboarding-welcome-screen')).toBeVisible();
-    await expect(page.getByTestId('wallet-tile-Travel')).toHaveCount(0);
+    // Reset app is gone (design pass 1); export needs no merchant tables.
+    expect(file.format).toBe(2);
+    expect(Object.keys(file.tables)).not.toContain('merchant_memory');
+    await expect(page.getByTestId('reset-row')).toHaveCount(0);
   });
 
   test('long-press and drag reorders UPI apps', async ({ page }) => {

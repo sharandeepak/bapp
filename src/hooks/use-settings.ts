@@ -1,22 +1,16 @@
-import Constants from 'expo-constants';
 import { useState } from 'react';
 
-import { nextResetStep, type ExportResult, type ResetStep } from '@/services/data-service';
-import { cardRowView, smsRowView, walletCountLabels } from '@/services/settings-view';
-import type { CardAccess } from '@/types/payments';
+import type { ExportResult } from '@/services/data-service';
+import { smsRowView, walletCountLabels } from '@/services/settings-view';
 import type { SettingKey, Settings } from '@/types/settings';
 
-import { type ActionState, useAction } from './use-action';
+import { useAction } from './use-action';
 import { onLedgerChange, useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 import { useSetting } from './use-setting';
 import { useSmsPermission } from './use-sms-permission';
 
-export { AUTO_CONFIRM_LABEL, CREDIT_DAY_LABEL, HOLDS_NO_MONEY_LABEL } from '@/services/settings-view';
-export type { CardRowView, SmsRowView } from '@/services/settings-view';
-
-/** About > Version, from app.json. */
-export const APP_VERSION: string = Constants.expoConfig?.version ?? '1.0.0';
+export type { SmsRowView } from '@/services/settings-view';
 
 /**
  * Writes one setting through SettingsService (Appearance rows). Fires the selection haptic for
@@ -78,33 +72,6 @@ export function useSmsSetting() {
   return { state, setOn, retry, writeState: writer.state };
 }
 
-export type CardRowState = { status: 'loading' } | { status: 'error'; error: Error } | { status: 'ready'; view: ReturnType<typeof cardRowView> };
-
-/**
- * Payments > Payment cards (SPEC.md section 5 and 10). `request` asks for SMS receive permission,
- * then opens the "Display over other apps" page. Re-checks when the app returns from system settings.
- */
-export function useCardSetting() {
-  const { haptics } = useServices();
-  const { state: enabled } = useSetting('smsEnabled');
-  const { state: access, retry, write } = useServiceQuery<CardAccess>('card-access', (s) => s.paymentDetection.cardAccess(), { foreground: true });
-
-  let state: CardRowState = { status: 'loading' };
-  if (access.status === 'error') state = { status: 'error', error: access.error };
-  else if (enabled.status === 'error') state = { status: 'error', error: enabled.error };
-  else if (access.status === 'ready' && enabled.status === 'ready') state = { status: 'ready', view: cardRowView(access.data, enabled.data) };
-
-  const request = async () => {
-    if (state.status !== 'ready' || !state.view.actionable) return;
-    void haptics.selection();
-    // A failed request shows as the row's error state, with "Tap to try again".
-    await write((s) => s.paymentDetection.requestCardAccess()).catch(() => undefined);
-  };
-
-  // `retry` checks the permissions again after an error.
-  return { state, request, retry };
-}
-
 /** Data > Export (SPEC.md section 8). Success haptic when the file is ready, error haptic on failure. */
 export function useExport() {
   const { data, haptics } = useServices();
@@ -121,43 +88,4 @@ export function useExport() {
     }
   });
   return { run: action.run, isRunning: action.isRunning, state: action.state, result, clear: () => setResult(null) };
-}
-
-export type ResetState = { step: ResetStep; action: ActionState };
-
-/**
- * Data > Reset app with a two-step confirm. `start` opens the first question, `confirm` moves to
- * the last one and then resets. The reset fires the heavy impact; the app then lands on onboarding.
- */
-export function useResetApp() {
-  const { data, haptics } = useServices();
-  const [step, setStep] = useState<ResetStep>('idle');
-  const action = useAction(async () => {
-    await data.reset();
-    return true;
-  });
-
-  const start = () => {
-    action.reset();
-    setStep((s) => nextResetStep(s, 'start'));
-  };
-  const cancel = () => {
-    action.reset();
-    setStep((s) => nextResetStep(s, 'cancel'));
-  };
-  const confirm = async () => {
-    if (step === 'confirm') {
-      void haptics.selection();
-      setStep(nextResetStep(step, 'continue'));
-      return;
-    }
-    // `isRunning` holds before the screen re-renders, so a double tap resets once and fires no error haptic.
-    if (step !== 'final' || action.isRunning()) return;
-    void haptics.impact('heavy');
-    // On success the root layout swaps to onboarding. On failure the last question stays with the error.
-    if (await action.run()) setStep('idle');
-    else void haptics.notify('error');
-  };
-
-  return { state: { step, action: action.state } satisfies ResetState, start, cancel, confirm };
 }

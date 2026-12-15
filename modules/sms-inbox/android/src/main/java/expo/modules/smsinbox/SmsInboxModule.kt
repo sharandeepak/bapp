@@ -78,14 +78,24 @@ class SmsInboxModule : Module() {
       OutsideCardStore.removeChoices(context, ids)
     }
 
-    // Opens the card for one signal from a source the native side does not read itself (bank email).
+    // Asks the card for one signal from a source the native side does not read itself (bank email).
     // Takes a `NativeCardRequest` (src/repositories/wallet-card/native.ts) as JSON. Every card rule
-    // still applies (PaymentCard.handle). True when the card opened; false when a rule kept it shut,
-    // including while bapp itself is in front. A malformed request throws.
+    // still applies (PaymentCard.handle). True when it joined the card queue; false when a rule kept
+    // it out, including while bapp itself is in front. A malformed request throws. Kept for callers
+    // from before design pass 1; the app now sends `showCardsAsync`.
     AsyncFunction("showCardAsync") { json: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val request = CardRequestJson.parse(json) ?: throw CardRequestException()
       PaymentCard.handle(context, request.debit, request.signal, sourceEnabled = true, sourceLabel = request.sourceLabel, account = request.account)
+    }
+
+    // Design pass 1: every debit one fetch found, as a JSON array of `NativeCardRequest`, oldest
+    // first. Each that passes the card rules joins the card queue in that order, then the card shows
+    // once. Returns how many joined. A malformed request throws before any joins.
+    AsyncFunction("showCardsAsync") { json: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      val requests = CardRequestJson.parseAll(json) ?: throw CardRequestException()
+      PaymentCard.handleAll(context, requests.map { CardAsk(it.debit, it.signal, it.sourceLabel, it.account) })
     }
 
     // Messages received at or after `sinceMs` (epoch milliseconds), oldest first, at most `limit`.
@@ -152,6 +162,16 @@ object CardRequestJson {
           account = SignalAccount(text(o, "bankId"), text(o, "accountLast4")),
         )
       }
+    } catch (e: Exception) {
+      null
+    }
+
+  /** A JSON array of requests, or null when it is broken or any request is. */
+  fun parseAll(json: String): List<CardRequest>? =
+    try {
+      val array = org.json.JSONArray(json)
+      val parsed = (0 until array.length()).map { i -> array.optJSONObject(i)?.let { parse(it.toString()) } }
+      if (parsed.any { it == null }) null else parsed.filterNotNull()
     } catch (e: Exception) {
       null
     }

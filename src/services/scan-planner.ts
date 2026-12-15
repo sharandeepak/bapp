@@ -3,11 +3,10 @@
 import type { AttachPatch, PaymentSignalPatch } from '@/repositories/payment-signals';
 import type { AccountKey, AccountVerdict, TrackedAccount } from '@/types/accounts';
 import type { Entry, EntryStatus, Wallet } from '@/types/ledger';
-import type { PaymentSignal, CardChoice, MerchantMemory } from '@/types/payments';
-import type { MerchantNameMemory, ReadSignal } from '@/types/signals';
+import type { PaymentSignal, CardChoice } from '@/types/payments';
+import type { ReadSignal } from '@/types/signals';
 
 import { knownWallet } from './categories';
-import { payeeNameKey } from './notification-parse';
 import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
@@ -33,8 +32,6 @@ export type ScanInput = {
   waiting: PaymentSignal[];
   /** Active wallets. */
   wallets: Wallet[];
-  memory: MerchantMemory[];
-  names: MerchantNameMemory[];
   /** Every bank account seen in a signal, and whether its debits count. */
   accounts: TrackedAccount[];
   /** You picked the accounts to track. Until then every account counts. */
@@ -49,8 +46,8 @@ export type ScanWrite =
   | { kind: 'match'; signal: PaymentSignal; patch: AttachPatch; expected: EntryStatus }
   /** Duplicate rule: save `signal` paired with its partner (patched with `partnerPatch`), and raise their entry while it is still `expected`. */
   | { kind: 'pair'; signal: PaymentSignal; partnerPatch: PaymentSignalPatch; entry: { id: string; patch: AttachPatch; expected: EntryStatus } | null }
-  /** Add a saved signal to `wallet`, an active wallet from the input, as a confirmed debit. With `learn`, remember the payee for that wallet. */
-  | { kind: 'assign'; signal: PaymentSignal; wallet: Wallet; learn: boolean }
+  /** Add a saved signal to `wallet`, an active wallet from the input, as a confirmed debit. */
+  | { kind: 'assign'; signal: PaymentSignal; wallet: Wallet }
   /** A saved To review signal you chose Not a spend for. */
   | { kind: 'ignore'; signalId: string }
   /** A pending payment with no signal after 30 minutes, confirmed while it is still pending. */
@@ -62,8 +59,8 @@ export type ScanWrite =
 
 export type WriteOutcome =
   | { kind: 'saved' }
-  /** `assign` wrote `entry`. `learned`: the payee was remembered. */
-  | { kind: 'assigned'; entry: Entry; learned: boolean }
+  /** `assign` wrote `entry`. */
+  | { kind: 'assigned'; entry: Entry }
   /** The signal was saved before, by id or UPI reference. Nothing was written. */
   | { kind: 'seen' }
   /** The entry's status changed since the scan read it. Nothing was written. `current` is the entry now. */
@@ -82,7 +79,7 @@ export type ScanSummary = {
   autoConfirmed: Entry[];
   /** Signals skipped because the id or UPI reference was seen before. */
   duplicates: number;
-  /** Outside payments added to a wallet by a card choice, memory or brand. */
+  /** Outside payments added to a wallet by a card choice or brand. */
   added: Entry[];
   /** Outside payments you chose Not a spend for. Saved as `ignored`. */
   skipped: PaymentSignal[];
@@ -160,7 +157,7 @@ export function freshSignals(signals: ReadSignal[], seen: AlertFields[]): ReadSi
  * Then per counting signal: a repeat (same id, or same source and reference) is skipped; the same payment as a
  * saved signal from another source pairs with it (duplicate rule); else it confirms a pending
  * payment, raises a confirmed bapp payment, or joins an expense added by hand; else it is an
- * outside payment: a card choice, then merchant memory or brand, then To review. Then card choices
+ * outside payment: a card choice, then brand, then To review. Then card choices
  * apply to signals waiting in To review, and pending payments with no signal after 30 minutes are
  * auto-confirmed.
  */
@@ -174,7 +171,7 @@ export function* planScan(input: ScanInput): Steps<ScanSummary> {
  * the held rows (and their held partners) as signal readers would return them; `saved` holds those
  * held rows with their links, and no signal pairs with one until it is placed. Each is placed as a
  * stale debit, oldest first: it confirms, raises or joins the bapp payment it belongs to, pairs with
- * a signal from another source, else goes to merchant memory, then brand, then To review. It never
+ * a signal from another source, else goes to its brand's wallet, then To review. It never
  * takes a card choice. The first write for each replaces its held row.
  */
 export function* planRelease(input: ScanInput): Steps<ScanSummary> {
@@ -187,7 +184,7 @@ type Steps<T> = Generator<ScanWrite, T, WriteOutcome>;
 
 /**
  * The pending payments this read confirms, by running the plan with every write succeeding. An
- * outside signal near any other pending payment is not added by memory or brand (rule 4): its
+ * outside signal near any other pending payment is not added by brand (rule 4): its
  * payment may be that one. Which payments signals confirm never depends on placement, so one run
  * with no payment claimed gives the answer.
  */
@@ -200,7 +197,7 @@ function drain(plan: Steps<ScanSummary>): ScanSummary {
   let step = plan.next();
   while (!step.done) {
     const write = step.value;
-    step = plan.next(write.kind === 'assign' ? { kind: 'assigned', entry: dryEntry(write.signal, write.wallet.id), learned: write.learn } : { kind: 'saved' });
+    step = plan.next(write.kind === 'assign' ? { kind: 'assigned', entry: dryEntry(write.signal, write.wallet.id) } : { kind: 'saved' });
   }
   return step.value;
 }
@@ -233,8 +230,6 @@ class ScanPlan {
   /** Card choices still free. */
   private free: CardChoice[];
   private readonly used = new Set<string>();
-  private readonly memory: Map<string, MerchantMemory>;
-  private readonly names: Map<string, MerchantNameMemory>;
   /** Every account the scan knows, with accounts this scan noted as undecided. */
   private readonly accounts: TrackedAccount[];
   /**
@@ -245,7 +240,7 @@ class ScanPlan {
 
   constructor(
     private readonly input: ScanInput,
-    /** Pending payments no read signal confirms: rule 4 for memory and brand. */
+    /** Pending payments no read signal confirms: rule 4 for brand. */
     private unclaimed: Entry[],
   ) {
     this.pending = input.pending.filter((e) => e.kind === 'debit' && e.status === 'pending').sort(byOccurred);
@@ -254,8 +249,6 @@ class ScanPlan {
     this.handled = new Map(input.saved.map((s) => [s.id, s]));
     this.entries = new Map([...input.pending, ...input.confirmed, ...input.entries].map((e) => [e.id, e]));
     this.free = [...input.choices];
-    this.memory = new Map(input.memory.map((m) => [m.upiId.toLowerCase(), m]));
-    this.names = new Map(input.names.map((m) => [m.nameKey, m]));
     this.accounts = [...input.accounts];
   }
 
@@ -310,7 +303,7 @@ class ScanPlan {
   /**
    * SPEC.md section 5, tracked accounts, before any other rule. An account not seen before is noted
    * as undecided. A signal with no account and no single tracked account at its bank is `review`:
-   * never placed by memory or brand.
+   * never placed by brand.
    */
   private *verdict(signal: ReadSignal): Steps<AccountVerdict> {
     const { bankId, accountLast4 } = signal;
@@ -344,7 +337,7 @@ class ScanPlan {
     return saved;
   }
 
-  /** One fresh signal that counts. `review`: no memory or brand. Returns the row as saved, or null when it was a duplicate. */
+  /** One fresh signal that counts. `review`: no brand. Returns the row as saved, or null when it was a duplicate. */
   private *place(signal: ReadSignal, review: boolean): Steps<PaymentSignal | null> {
     const row: PaymentSignal = { ...signal, status: 'unassigned', entryId: null, pairedId: null };
     const key = toKey(row);
@@ -398,7 +391,7 @@ class ScanPlan {
    * Duplicate rule: `row` is the same payment as `partner`, a signal from another source. It is
    * saved `matched` and linked to the partner, fills the partner's missing reference and payee, and
    * raises the verification of the partner's entry while that entry is still confirmed. A partner
-   * still in To review is placed now: by its card choice or this signal's, else by memory or brand
+   * still in To review is placed now: by its card choice or this signal's, else by brand
    * with the merged details.
    */
   private *pair(row: PaymentSignal, partner: PaymentSignal): Steps<PaymentSignal | null> {
@@ -463,7 +456,7 @@ class ScanPlan {
 
   /**
    * SPEC.md section 5, payments made outside bapp: a signal that matches no bapp payment. A card
-   * choice, then memory or brand, then To review. Memory and brand are skipped while a bapp payment
+   * choice, then brand, then To review. Brand is skipped while a bapp payment
    * near the signal is still pending (rule 4): that signal goes to To review, as in SPEC.md section 12.
    */
   private *placeOutside(row: PaymentSignal, review: boolean): Steps<PaymentSignal | null> {
@@ -491,17 +484,16 @@ class ScanPlan {
   }
 
   /**
-   * A saved signal: the card choice's wallet, else memory or brand (skipped near a pending payment,
+   * A saved signal: the card choice's wallet, else its brand's wallet (skipped near a pending payment,
    * or with `review`: the account is unclear), else it stays in To review (null).
    */
   private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review = false): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
-    const learn = wallet !== null && choice?.by === 'user';
     if (!wallet && !review && !nearPendingPayment(pending, row.receivedAt)) {
-      const known = knownWallet({ wallets: this.input.wallets, memory: this.memoryFor(row), payeeName: row.payeeName, payeeUpiId: row.payeeUpiId });
+      const known = knownWallet({ wallets: this.input.wallets, payeeName: row.payeeName, payeeUpiId: row.payeeUpiId });
       wallet = known ? this.activeWallet(known.walletId) : null;
     }
-    return wallet ? yield* this.assign(row, wallet, learn) : null;
+    return wallet ? yield* this.assign(row, wallet) : null;
   }
 
   /** SPEC.md section 12: a choice made after its signal was saved for To review. */
@@ -518,25 +510,17 @@ class ScanPlan {
         continue;
       }
       const wallet = this.activeWallet(choice.walletId);
-      const entry = wallet ? yield* this.assign(sms, wallet, choice.by === 'user') : null;
+      const entry = wallet ? yield* this.assign(sms, wallet) : null;
       if (entry) this.summary.added.push(entry);
     }
   }
 
   /** Null when the write failed: the signal then stays in To review. */
-  private *assign(signal: PaymentSignal, wallet: Wallet, learn: boolean): Steps<Entry | null> {
-    const walletId = wallet.id;
-    const outcome = yield { kind: 'assign', signal, wallet, learn };
+  private *assign(signal: PaymentSignal, wallet: Wallet): Steps<Entry | null> {
+    const outcome = yield { kind: 'assign', signal, wallet };
     if (outcome.kind !== 'assigned') return null;
     const { entry } = outcome;
     this.entries.set(entry.id, entry);
-    // Story 33: by payee UPI ID, else by normalised payee name.
-    if (outcome.learned && entry.merchantUpiId) {
-      this.memory.set(entry.merchantUpiId.toLowerCase(), { upiId: entry.merchantUpiId.toLowerCase(), walletId, lastName: entry.merchantName ?? entry.merchantUpiId });
-    } else if (outcome.learned) {
-      const nameKey = payeeNameKey(entry.merchantName);
-      if (nameKey && entry.merchantName) this.names.set(nameKey, { nameKey, walletId, lastName: entry.merchantName });
-    }
     return entry;
   }
 
@@ -603,14 +587,6 @@ class ScanPlan {
 
   private activeWallet(id: string): Wallet | null {
     return this.input.wallets.find((w) => w.id === id && w.archivedAt === null) ?? null;
-  }
-
-  /** Memory by payee UPI ID, or by normalised payee name when the signal has no UPI ID. */
-  private memoryFor(row: Pick<PaymentSignal, 'payeeUpiId' | 'payeeName'>): MerchantMemory | null {
-    if (row.payeeUpiId) return this.memory.get(row.payeeUpiId.toLowerCase()) ?? null;
-    const nameKey = payeeNameKey(row.payeeName);
-    const byName = nameKey ? this.names.get(nameKey) : undefined;
-    return byName ? { upiId: byName.nameKey, walletId: byName.walletId, lastName: byName.lastName } : null;
   }
 
   /** An entry whose status changed under the scan: no signal in this scan matches it as it was. */

@@ -26,7 +26,9 @@ data class CardedSignal(val signal: CardSignal, val pairedWith: Set<String>)
 /**
  * Kotlin copy of src/services/signal-dedup.ts (.scratch/payment-signals/spec.md, duplicate rule):
  * one payment opens the card once. `windowMs` is `CardRules.samePaymentMs` from the published
- * state; modules/sms-inbox/contract/card-rules.json runs the same rows on both sides.
+ * state, and `keepMs` (`CardRules.keepCardedMs`) how long a carded signal is kept, so a bank email
+ * read hours after its SMS still pairs with it. modules/sms-inbox/contract/card-rules.json runs the
+ * same rows on both sides.
  */
 object SignalDedup {
   /** Rules 1 to 3, for two signals from different sources. */
@@ -47,16 +49,16 @@ object SignalDedup {
       .sortedWith(compareBy<CardedSignal> { it.signal.atMs }.thenBy { it.signal.id })
       .firstOrNull { it.signal.id != signal.id && signal.source !in it.pairedWith && samePayment(signal, it.signal, windowMs) }
 
-  private fun fresh(recent: List<CardedSignal>, nowMs: Long, windowMs: Long) = recent.filter { nowMs - it.signal.atMs <= windowMs }
+  private fun fresh(recent: List<CardedSignal>, nowMs: Long, keepMs: Long) = recent.filter { nowMs - it.signal.atMs <= keepMs }
 
-  fun shouldOpenCard(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, windowMs: Long): Boolean {
-    val kept = fresh(recent, nowMs, windowMs)
+  fun shouldOpenCard(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, windowMs: Long, keepMs: Long = windowMs): Boolean {
+    val kept = fresh(recent, nowMs, keepMs)
     if (kept.any { it.signal.id == signal.id }) return false
     return pairFor(signal, kept, windowMs) == null
   }
 
-  fun recordCardDecision(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, opened: Boolean, windowMs: Long): List<CardedSignal> {
-    val kept = fresh(recent, nowMs, windowMs)
+  fun recordCardDecision(signal: CardSignal, recent: List<CardedSignal>, nowMs: Long, opened: Boolean, windowMs: Long, keepMs: Long = windowMs): List<CardedSignal> {
+    val kept = fresh(recent, nowMs, keepMs)
     if (kept.any { it.signal.id == signal.id }) return kept
     val partner = pairFor(signal, kept, windowMs)
     if (partner != null) return kept.map { if (it.signal.id == partner.signal.id) it.copy(pairedWith = it.pairedWith + signal.source) else it }
@@ -65,9 +67,9 @@ object SignalDedup {
 }
 
 /**
- * The signals the card opened for in the last 10 minutes, shared by OutsidePaymentReceiver (SMS)
- * and PaymentNotificationListener. Kept apart from OutsideCardStore. Synchronized: an SMS and a
- * notification can arrive at the same moment.
+ * The signals the card opened for within `CardRules.keepCardedMs`, shared by OutsidePaymentReceiver
+ * (SMS), PaymentNotificationListener and bank email requests. Kept apart from OutsideCardStore.
+ * Synchronized: an SMS and a notification can arrive at the same moment.
  */
 object RecentCards {
   private const val FILE = "bapp_recent_cards"
@@ -76,15 +78,15 @@ object RecentCards {
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
   /**
-   * Decides and records in one step. `eligible` is every other card rule (CardDecision.block,
-   * access, "Ask about new merchants"). `nowMs` is the phone clock. `windowMs` is the published duplicate window.
-   * Returns true when the card should open.
+   * Decides and records in one step. `eligible` is every other card rule (CardDecision.block and
+   * access). `nowMs` is the phone clock. `windowMs` is the published duplicate window and `keepMs`
+   * how long a carded signal is kept. Returns true when the card should open.
    */
   @Synchronized
-  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean, windowMs: Long): Boolean {
+  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean, windowMs: Long, keepMs: Long): Boolean {
     val recent = read(context)
-    val open = eligible && SignalDedup.shouldOpenCard(signal, recent, nowMs, windowMs)
-    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open, windowMs))
+    val open = eligible && SignalDedup.shouldOpenCard(signal, recent, nowMs, windowMs, keepMs)
+    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open, windowMs, keepMs))
     return open
   }
 

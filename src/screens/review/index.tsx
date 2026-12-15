@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { useHaptics } from '@/hooks/use-haptics';
-import { useRefresh } from '@/hooks/use-refresh';
+import { refreshMessage, useRefresh } from '@/hooks/use-refresh';
 import { useReview } from '@/hooks/use-review';
 import { useWalletList } from '@/hooks/use-wallets';
 import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
@@ -89,6 +89,9 @@ export function Review() {
     } else if (result.paused) {
       void haptics.notify('warning');
       show(result.paused, 'warning');
+    } else {
+      const text = refreshMessage(result);
+      if (text) show(text, 'success');
     }
   };
 
@@ -106,7 +109,7 @@ export function Review() {
           Review
         </AppText>
         <View style={[styles.headerAction, { right: gutter }]}>
-          <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={() => void onRefresh()} disabled={refresh.state.status === 'running'} testID="review-refresh" />
+          <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={() => void onRefresh()} disabled={refresh.state.status === 'running'} spinning={refresh.state.status === 'running'} testID="review-refresh" />
         </View>
       </View>
 

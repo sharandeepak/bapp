@@ -1,5 +1,4 @@
 import type { CategoryTag, Wallet } from '@/types/ledger';
-import type { MerchantMemory } from '@/types/payments';
 
 import { BRAND_WORDS, brandRules, knownWallet, type KnownWallet, suggestWallet, tagForMcc, tagForPayee, type WalletSuggestion } from './categories';
 
@@ -69,26 +68,21 @@ const FUN = wallet('fun', { categoryTag: 'entertainment', sortOrder: 1 });
 const SNACKS = wallet('snacks', { categoryTag: 'food', sortOrder: 2 });
 const OLD_FOOD = wallet('old-food', { categoryTag: 'food', sortOrder: -1, archivedAt: '2026-11-01T00:00:00.000Z' });
 const WALLETS = [FOOD, FUN, SNACKS, OTHER];
-const memory = (walletId: string): MerchantMemory => ({ upiId: 'tea@okaxis', walletId, lastName: 'Tea' });
 
-// SPEC.md section 6: suggestion order (memory, category code, Other) and section 12 (archived wallet with memory)
+// SPEC.md section 6: suggestion order (category code, then Other). bapp keeps no merchant memory.
 describe('suggestWallet', () => {
-  it.each<{ case: string; wallets: Wallet[]; memory: MerchantMemory | null; mcc: string | null; expected: WalletSuggestion | null }>([
-    { case: 'memory wins over the category code', wallets: WALLETS, memory: memory('fun'), mcc: '5812', expected: { walletId: 'fun', reason: 'memory' } },
-    { case: 'memory can point at Other', wallets: WALLETS, memory: memory('other'), mcc: '5812', expected: { walletId: 'other', reason: 'memory' } },
-    { case: 'archived memory wallet is skipped for the code', wallets: [...WALLETS, OLD_FOOD], memory: memory('old-food'), mcc: '7832', expected: { walletId: 'fun', reason: 'category' } },
-    { case: 'deleted memory wallet is skipped', wallets: WALLETS, memory: memory('gone'), mcc: null, expected: { walletId: 'other', reason: 'other' } },
-    { case: 'code picks the wallet with that tag', wallets: WALLETS, memory: null, mcc: '7832', expected: { walletId: 'fun', reason: 'category' } },
-    { case: 'two wallets share a tag: lowest sort order wins', wallets: [SNACKS, OTHER, FOOD], memory: null, mcc: '5812', expected: { walletId: 'food', reason: 'category' } },
-    { case: 'archived tagged wallet is never suggested', wallets: [OLD_FOOD, FUN, OTHER], memory: null, mcc: '5812', expected: { walletId: 'other', reason: 'other' } },
-    { case: 'known code with no wallet for its tag falls to Other', wallets: WALLETS, memory: null, mcc: '4121', expected: { walletId: 'other', reason: 'other' } },
-    { case: '0000 falls to Other', wallets: WALLETS, memory: null, mcc: '0000', expected: { walletId: 'other', reason: 'other' } },
-    { case: '7407 falls to Other', wallets: WALLETS, memory: null, mcc: '7407', expected: { walletId: 'other', reason: 'other' } },
-    { case: 'missing code falls to Other', wallets: WALLETS, memory: null, mcc: null, expected: { walletId: 'other', reason: 'other' } },
-    { case: 'no Other wallet and no match is null', wallets: [FOOD], memory: null, mcc: null, expected: null },
-    { case: 'no wallets at all is null', wallets: [], memory: memory('food'), mcc: '5812', expected: null },
-  ])('$case', ({ wallets, memory: mem, mcc, expected }) => {
-    expect(suggestWallet({ wallets, memory: mem, mcc })).toEqual(expected);
+  it.each<{ case: string; wallets: Wallet[]; mcc: string | null; expected: WalletSuggestion | null }>([
+    { case: 'code picks the wallet with that tag', wallets: WALLETS, mcc: '7832', expected: { walletId: 'fun', reason: 'category' } },
+    { case: 'two wallets share a tag: lowest sort order wins', wallets: [SNACKS, OTHER, FOOD], mcc: '5812', expected: { walletId: 'food', reason: 'category' } },
+    { case: 'archived tagged wallet is never suggested', wallets: [OLD_FOOD, FUN, OTHER], mcc: '5812', expected: { walletId: 'other', reason: 'other' } },
+    { case: 'known code with no wallet for its tag falls to Other', wallets: WALLETS, mcc: '4121', expected: { walletId: 'other', reason: 'other' } },
+    { case: '0000 falls to Other', wallets: WALLETS, mcc: '0000', expected: { walletId: 'other', reason: 'other' } },
+    { case: '7407 falls to Other', wallets: WALLETS, mcc: '7407', expected: { walletId: 'other', reason: 'other' } },
+    { case: 'missing code falls to Other', wallets: WALLETS, mcc: null, expected: { walletId: 'other', reason: 'other' } },
+    { case: 'no Other wallet and no match is null', wallets: [FOOD], mcc: null, expected: null },
+    { case: 'no wallets at all is null', wallets: [], mcc: '5812', expected: null },
+  ])('$case', ({ wallets, mcc, expected }) => {
+    expect(suggestWallet({ wallets, mcc })).toEqual(expected);
   });
 });
 
@@ -133,23 +127,19 @@ describe('tagForPayee', () => {
 });
 
 const GROCERY = wallet('grocery', { categoryTag: 'groceries', sortOrder: 3 });
-const remembered = (upiId: string, walletId: string): MerchantMemory => ({ upiId, walletId, lastName: upiId });
 
-// SPEC.md section 5: the outside-payment wallet is memory, then brand. Never Other by default.
+// SPEC.md section 5: the outside-payment wallet is the brand's, never an earlier choice. Never Other by default.
 describe('knownWallet', () => {
-  it.each<{ case: string; wallets: Wallet[]; memory: MerchantMemory | null; name: string | null; upiId: string | null; expected: KnownWallet | null }>([
-    { case: 'memory wins over the brand', wallets: WALLETS, memory: remembered('swiggy@icici', 'fun'), name: null, upiId: 'swiggy@icici', expected: { walletId: 'fun', reason: 'memory' } },
-    { case: 'memory can point at Other (you picked it)', wallets: WALLETS, memory: remembered('rahul@okicici', 'other'), name: null, upiId: 'rahul@okicici', expected: { walletId: 'other', reason: 'memory' } },
-    { case: 'archived memory wallet falls to the brand', wallets: [...WALLETS, OLD_FOOD], memory: remembered('netflix@hdfc', 'old-food'), name: null, upiId: 'netflix@hdfc', expected: { walletId: 'fun', reason: 'brand' } },
-    { case: 'brand picks the wallet with that tag', wallets: WALLETS, memory: null, name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
-    { case: 'two wallets share the tag: lowest sort order', wallets: [SNACKS, FOOD, OTHER], memory: null, name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
-    { case: 'archived tagged wallet is skipped', wallets: [OLD_FOOD, OTHER], memory: null, name: 'ZOMATO', upiId: null, expected: null },
-    { case: 'brand with no wallet for its tag is unknown, not Other', wallets: WALLETS, memory: null, name: 'UBER', upiId: null, expected: null },
-    { case: 'unknown merchant is null, not Other', wallets: WALLETS, memory: null, name: null, upiId: 'q123456@ybl', expected: null },
-    { case: 'groceries brand to a groceries wallet', wallets: [...WALLETS, GROCERY], memory: null, name: 'BLINKIT', upiId: null, expected: { walletId: 'grocery', reason: 'brand' } },
-    { case: 'no wallets', wallets: [], memory: remembered('a@b', 'food'), name: 'ZOMATO', upiId: 'a@b', expected: null },
-  ])('$case', ({ wallets, memory: mem, name, upiId, expected }) => {
-    expect(knownWallet({ wallets, memory: mem, payeeName: name, payeeUpiId: upiId })).toEqual(expected);
+  it.each<{ case: string; wallets: Wallet[]; name: string | null; upiId: string | null; expected: KnownWallet | null }>([
+    { case: 'brand picks the wallet with that tag', wallets: WALLETS, name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
+    { case: 'two wallets share the tag: lowest sort order', wallets: [SNACKS, FOOD, OTHER], name: 'ZOMATO', upiId: null, expected: { walletId: 'food', reason: 'brand' } },
+    { case: 'archived tagged wallet is skipped', wallets: [OLD_FOOD, OTHER], name: 'ZOMATO', upiId: null, expected: null },
+    { case: 'brand with no wallet for its tag is unknown, not Other', wallets: WALLETS, name: 'UBER', upiId: null, expected: null },
+    { case: 'unknown merchant is null, not Other', wallets: WALLETS, name: null, upiId: 'q123456@ybl', expected: null },
+    { case: 'groceries brand to a groceries wallet', wallets: [...WALLETS, GROCERY], name: 'BLINKIT', upiId: null, expected: { walletId: 'grocery', reason: 'brand' } },
+    { case: 'no wallets', wallets: [], name: 'ZOMATO', upiId: 'a@b', expected: null },
+  ])('$case', ({ wallets, name, upiId, expected }) => {
+    expect(knownWallet({ wallets, payeeName: name, payeeUpiId: upiId })).toEqual(expected);
   });
 });
 

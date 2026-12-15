@@ -21,7 +21,7 @@ import { WalletTile } from '@/components/wallet-tile';
 import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
-import { useRefresh } from '@/hooks/use-refresh';
+import { refreshMessage, useRefresh } from '@/hooks/use-refresh';
 import { usePickPrompt } from '@/hooks/use-tracked-accounts';
 import { RiseIn } from '@/screens/activity/entry-list';
 import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
@@ -71,6 +71,9 @@ export function Home() {
     } else if (result.paused) {
       haptics.notify('warning');
       setToast({ id: Date.now(), text: result.paused, kind: 'warning' });
+    } else {
+      const text = refreshMessage(result);
+      if (text) setToast({ id: Date.now(), text, kind: 'success' });
     }
   };
 
@@ -91,7 +94,7 @@ export function Home() {
   );
 }
 
-/** Greeting, what's left, Refresh and the Settings gear. Stays above the scrolling content. */
+/** Greeting, Refresh and the Settings gear. Stays above the scrolling content. */
 function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing: boolean; onRefresh: () => void }) {
   const { colors } = useTheme();
   return (
@@ -100,11 +103,8 @@ function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing:
         <AppText variant="greeting" accessibilityRole="header" style={{ color: colors.text }}>
           {view.greeting}
         </AppText>
-        <AppText variant="body" style={[styles.subtitle, { color: colors.textMuted }]} testID="home-left">
-          {view.subtitle}
-        </AppText>
       </View>
-      <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={onRefresh} disabled={refreshing} testID="home-refresh" />
+      <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={onRefresh} disabled={refreshing} spinning={refreshing} testID="home-refresh" />
       <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
     </View>
   );
@@ -276,7 +276,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  subtitle: { marginTop: 2 },
   tileRow: { flexDirection: 'row' },
   newTile: { flex: 1, minHeight: 148, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10 },
   newCircle: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },

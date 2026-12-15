@@ -16,7 +16,6 @@ export type ScanCamera = 'back' | 'front';
 export type Settings = {
   theme: ThemePreference;
   tileStyle: TileStyle;
-  haptics: boolean;
   upiApps: UpiAppId[];
   preferredUpiApp: UpiAppId | null;
   onboardedAt: string | null;
@@ -24,8 +23,6 @@ export type Settings = {
   smsEnabled: boolean;
   lastSmsScanAt: string | null;
   scanCamera: ScanCamera;
-  /** SPEC.md section 5: show the outside-payment card for merchants bapp cannot place. */
-  askNewMerchants: boolean;
   /** .scratch/payment-signals/spec.md: read payment notifications from the selected UPI apps. */
   notificationsEnabled: boolean;
   /**

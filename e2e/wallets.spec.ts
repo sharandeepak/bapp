@@ -8,7 +8,7 @@ import { seedApp } from './seed';
 test.describe('Wallets', () => {
   test('adds an expense, filters it in wallet detail and sees it on Home', async ({ page }) => {
     await seedApp(page);
-    await expect(page.getByTestId('home-left')).toHaveText('₹5,300 left this month');
+    await expect(page.getByTestId('summary-card')).toContainText('₹5,300');
 
     // Wallet detail: the first credit is there.
     await page.getByTestId('wallet-tile-Food').click();
@@ -46,7 +46,7 @@ test.describe('Wallets', () => {
 
     // Home: the balance and Recent card include it.
     await detail.getByRole('button', { name: 'Back' }).click();
-    await expect(page.getByTestId('home-left')).toHaveText('₹5,180 left this month');
+    await expect(page.getByTestId('summary-card')).toContainText('₹5,180');
     await expect(page.getByTestId('recent-card').getByText('Coffee')).toBeVisible();
   });
 });

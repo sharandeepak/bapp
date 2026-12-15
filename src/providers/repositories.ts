@@ -12,7 +12,6 @@ import { createFilesRepository } from '@/repositories/files/create';
 import { createHapticsRepository } from '@/repositories/haptics/create';
 import { createMailRepository } from '@/repositories/mail/create';
 import { createMaintenanceRepository } from '@/repositories/maintenance/create';
-import { createMerchantsRepository } from '@/repositories/merchants/create';
 import { createPaymentNotificationsRepository } from '@/repositories/payment-notifications/create';
 import { createPhoneNotificationsRepository } from '@/repositories/phone-notifications/create';
 import { createQrImageRepository } from '@/repositories/qr-image/create';
@@ -32,7 +31,6 @@ export function createRepositories(db: AppDb): Repositories {
     settings: createSettingsRepository(db),
     wallets: createWalletsRepository(db),
     entries,
-    merchants: createMerchantsRepository(db),
     paymentSignals: createPaymentSignalsRepository(db, entries),
     maintenance: createMaintenanceRepository(db),
     smsInbox: createSmsInboxRepository(),

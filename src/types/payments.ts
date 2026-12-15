@@ -18,12 +18,6 @@ export type ParsedQr = {
 
 export type QrParseError = 'not_upi' | 'missing_payee' | 'invalid_amount' | 'over_limit';
 
-export type MerchantMemory = {
-  upiId: string; // stored lower-case
-  walletId: string;
-  lastName: string;
-};
-
 /** held: a debit from an account you have not answered "Track its debits?" for (SPEC.md section 5, tracked accounts). */
 export type PaymentSignalStatus = 'matched' | 'unassigned' | 'assigned' | 'ignored' | 'held';
 
@@ -119,11 +113,8 @@ export type CardState = {
   enabled: boolean;
   /** "Read payment notifications" is on. A UPI app notification opens a card only when this is on. */
   notificationsEnabled: boolean;
-  askNewMerchants: boolean;
   /** The app's theme setting. "system" follows the phone. */
   theme: ThemePreference;
-  /** The app's Haptics setting. */
-  haptics: boolean;
   /** When this period ends and wallets reset (start of next month, local time), for "22 days left". */
   resetsAt: string;
   /**
@@ -131,14 +122,6 @@ export type CardState = {
    * its choices that no scan has applied yet.
    */
   wallets: CardWallet[];
-  /** Lower-case payee UPI ID to wallet id, active wallets only. */
-  memory: Record<string, string>;
-  /**
-   * Normalised payee name (`payeeNameKey` in notification-parse.ts) to wallet id, active wallets
-   * only. Checked only for a signal with no payee UPI ID: a UPI ID always uses `memory`, even when
-   * it is unknown (SPEC.md section 5, merchant memory by name).
-   */
-  nameMemory: Record<string, string>;
   /** Every brand word in match order, resolved to an active wallet, or null when its tag has none. */
   brands: { word: string; walletId: string | null }[];
   /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
@@ -169,13 +152,18 @@ export type CardRules = {
   brandPrefixMin: number;
   /** UPI app id to the name the card shows ("GPay"). */
   appNames: Record<UpiAppId, string>;
-  /** Rule 5: a signal opens the card only when its signal time is within this of now (inclusive). */
+  /**
+   * Rule 5: a bank SMS or UPI notification opens the card only when its signal time is within this
+   * of now (inclusive).
+   */
   freshMs: number;
+  /** Rule 5 for a bank email, which reaches bapp later: its signal time is within this of now (inclusive). */
+  emailFreshMs: number;
 };
 
 /**
  * A request to open the wallet card for one payment signal. The native card still applies every
- * card rule (settings, access, duplicate rule, pending bapp payment, "Ask about new merchants").
+ * card rule (settings, access, duplicate rule, pending bapp payment, tracked accounts).
  */
 export type CardRequest = {
   signalId: string;

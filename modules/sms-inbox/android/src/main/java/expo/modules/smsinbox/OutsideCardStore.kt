@@ -8,13 +8,9 @@ import org.json.JSONObject
 data class CardState(
   val enabled: Boolean, // "Read bank SMS": a bank SMS opens a card
   val notificationsEnabled: Boolean, // "Read payment notifications": a UPI app notification opens a card
-  val askNewMerchants: Boolean,
   val theme: String, // "system", "light" or "dark": the app's theme setting
-  val haptics: Boolean, // the app's Haptics setting
   val resetsAtMs: Long?, // when the period ends and wallets reset
   val wallets: List<CardWallet>,
-  val memory: Map<String, String>,
-  val nameMemory: Map<String, String>, // OutsideCard.payeeNameKey of the payee name to wallet id
   val brands: List<Pair<String, String?>>, // word to wallet id; null when its tag has no wallet, so the word still wins
   val holds: List<Pair<Long, Long>>, // amount in paise, start time in epoch ms
   val rules: CardRules,
@@ -38,8 +34,15 @@ data class CardRules(
   val holdAfterMs: Long, // or up to this long after it
   val brandPrefixMin: Int, // brand words this long or longer also match the start of a longer word
   val appNames: Map<String, String>, // UPI app id to the name the card shows ("GPay")
-  val freshMs: Long, // rule 5: the signal time is within this of now, either way (inclusive)
-)
+  val freshMs: Long, // rule 5: a bank SMS or UPI notification at most this old opens a card; every source allows this much ahead of the clock
+  val emailFreshMs: Long = freshMs, // rule 5 for a bank email (a day), inclusive
+) {
+  /** Rule 5's window for `source` (`cardFreshMs` in src/services/outside-card.ts). */
+  fun freshMsFor(source: String): Long = if (source == "email") emailFreshMs else freshMs
+
+  /** How long the duplicate list keeps a carded signal (`cardedKeepMs`): the longest rule 5 window plus the duplicate window. */
+  val keepCardedMs: Long get() = Math.max(freshMs, emailFreshMs) + samePaymentMs
+}
 
 /**
  * One wallet as published by the app (`CardWallet` in src/types/payments.ts). Amounts in paise.
@@ -78,6 +81,7 @@ object OutsideCardStore {
   private const val FILE = "bapp_outside_card"
   private const val STATE = "state"
   private const val CHOICES = "choices"
+  private const val QUEUE = "queue"
   /** If the app is never opened, the oldest choices go first. */
   private const val MAX_CHOICES = 200
 
@@ -94,32 +98,34 @@ object OutsideCardStore {
     return CardStateJson.parse(raw)
   }
 
-  /** Remembers `upiId` for `walletId` in the card's copy, so the next card knows the merchant before the app runs. */
+  /** The card queue as stored, or an empty one. */
   @Synchronized
-  fun learn(context: Context, upiId: String, walletId: String) {
-    val raw = prefs(context).getString(STATE, null) ?: return
-    try {
-      val state = JSONObject(raw)
-      val memory = state.optJSONObject("memory") ?: JSONObject().also { state.put("memory", it) }
-      memory.put(upiId.lowercase(), walletId)
-      prefs(context).edit().putString(STATE, state.toString()).commit()
-    } catch (e: Exception) {
-      // A broken copy is replaced on the app's next publish.
-    }
+  fun readQueue(context: Context): QueueState = CardQueue.fromJson(prefs(context).getString(QUEUE, null))
+
+  /**
+   * Adds `card` at the end of the queue, unless a card for its signal is queued already. `fresh`:
+   * no card is on screen, so anything left in the queue is from a card that died without closing
+   * and is dropped first. Returns the queue after.
+   */
+  @Synchronized
+  fun enqueue(context: Context, card: QueuedCard, fresh: Boolean): QueueState {
+    val before = if (fresh) QueueState.EMPTY else readQueue(context)
+    return writeQueue(context, CardQueue.append(before, card))
   }
 
-  /** Remembers the normalised payee name `nameKey` for `walletId` in the card's copy, for a payee with no UPI ID. */
+  /** Drops the card `choiceId` after Add or Not a spend. Returns the queue after; its head is the next card. */
   @Synchronized
-  fun learnName(context: Context, nameKey: String, walletId: String) {
-    val raw = prefs(context).getString(STATE, null) ?: return
-    try {
-      val state = JSONObject(raw)
-      val names = state.optJSONObject("nameMemory") ?: JSONObject().also { state.put("nameMemory", it) }
-      names.put(nameKey, walletId)
-      prefs(context).edit().putString(STATE, state.toString()).commit()
-    } catch (e: Exception) {
-      // A broken copy is replaced on the app's next publish.
-    }
+  fun advanceQueue(context: Context, choiceId: String): QueueState = writeQueue(context, CardQueue.drop(readQueue(context), choiceId))
+
+  /** Closing the card empties the queue. A brand card keeps its auto choice; the rest go to To review at the next scan. */
+  @Synchronized
+  fun clearQueue(context: Context) {
+    writeQueue(context, CardQueue.clear())
+  }
+
+  private fun writeQueue(context: Context, queue: QueueState): QueueState {
+    prefs(context).edit().putString(QUEUE, CardQueue.toJson(queue)).commit()
+    return queue
   }
 
   /** Adds `choice`, replacing one with the same id (Change after an auto add). */
@@ -198,8 +204,6 @@ object CardStateJson {
     // A copy written before the rules were published opens no card until the app publishes again.
     val rules = parseRules(o.optJSONObject("rules") ?: return null) ?: return null
     val wallets = o.optJSONArray("wallets") ?: JSONArray()
-    val memory = o.optJSONObject("memory") ?: JSONObject()
-    val nameMemory = o.optJSONObject("nameMemory") ?: JSONObject()
     val brands = o.optJSONArray("brands") ?: JSONArray()
     val holds = o.optJSONArray("holds") ?: JSONArray()
     val accounts = o.optJSONObject("accounts") ?: JSONObject()
@@ -209,9 +213,7 @@ object CardStateJson {
       enabled = o.optBoolean("enabled", false),
       // A copy from an app that predates notification reading has no key: no notification cards.
       notificationsEnabled = o.optBoolean("notificationsEnabled", false),
-      askNewMerchants = o.optBoolean("askNewMerchants", true),
       theme = o.optString("theme", "system"),
-      haptics = o.optBoolean("haptics", true),
       resetsAtMs = isoToMs(o.optString("resetsAt")),
       // A copy written by an older app has no amounts: limit 0 reads as "no limit", so nothing shows as overspent.
       // One malformed row is skipped rather than failing the whole state, which would stop every card.
@@ -230,8 +232,6 @@ object CardStateJson {
           isOther = w.optBoolean("isOther", false),
         )
       },
-      memory = memory.keys().asSequence().mapNotNull { key -> textOrNull(memory, key)?.let { key to it } }.toMap(),
-      nameMemory = nameMemory.keys().asSequence().mapNotNull { key -> textOrNull(nameMemory, key)?.let { key to it } }.toMap(),
       brands = (0 until brands.length()).mapNotNull { i ->
         val b = brands.optJSONObject(i) ?: return@mapNotNull null
         val word = textOrNull(b, "word") ?: return@mapNotNull null
@@ -263,6 +263,8 @@ object CardStateJson {
     val brandPrefixMin = o.optInt("brandPrefixMin", 0)
     // A copy written before ticket 16 has no freshness window: no card until the app publishes again.
     val freshMs = o.optLong("freshMs", 0L)
+    // A copy written before design pass 1 has no email window: a bank email keeps the 10-minute one.
+    val emailFreshMs = o.optLong("emailFreshMs", freshMs).takeIf { it > 0L } ?: freshMs
     if (samePaymentMs <= 0L || holdBeforeMs <= 0L || holdAfterMs <= 0L || brandPrefixMin <= 0 || freshMs <= 0L) return null
     val names = o.optJSONObject("appNames") ?: JSONObject()
     return CardRules(
@@ -272,6 +274,7 @@ object CardStateJson {
       brandPrefixMin = brandPrefixMin,
       appNames = names.keys().asSequence().mapNotNull { key -> textOrNull(names, key)?.let { key to it } }.toMap(),
       freshMs = freshMs,
+      emailFreshMs = emailFreshMs,
     )
   }
 
@@ -288,4 +291,105 @@ object CardStateJson {
     } catch (e: Exception) {
       null
     }
+}
+
+/**
+ * One payment waiting on the card (design pass 1, wallet card queue). `choiceId` is the id its
+ * choice is recorded under, so Add on a brand card replaces the auto choice. `knownWalletId` is the
+ * brand's wallet, preselected and already recorded as an auto choice.
+ */
+data class QueuedCard(
+  val choiceId: String,
+  val signalId: String,
+  val amount: Long,
+  val upiRef: String?,
+  val payeeUpiId: String?,
+  val payeeName: String?,
+  val receivedAtMs: Long,
+  val sourceLabel: String?,
+  val knownWalletId: String?,
+) {
+  /** What the card shows for the payee: the name, else the UPI ID. */
+  val payeeLabel: String? get() = payeeName ?: payeeUpiId
+}
+
+/**
+ * The queue: `cards` oldest first, the head on screen. `done` counts the cards decided since the
+ * card opened, so the header reads "N of M" with N = done + 1 and M = done + cards.size.
+ */
+data class QueueState(val done: Int, val cards: List<QueuedCard>) {
+  val head: QueuedCard? get() = cards.firstOrNull()
+  val position: Int get() = done + 1
+  val total: Int get() = done + cards.size
+
+  companion object {
+    val EMPTY = QueueState(0, emptyList())
+  }
+}
+
+/** The queue rules, with no Android calls, so CardQueueTest.kt runs them on the JVM. */
+object CardQueue {
+  /** `card` joins the end, unless a card for the same signal is queued already (the duplicate rule asks once). */
+  fun append(queue: QueueState, card: QueuedCard): QueueState =
+    if (queue.cards.any { it.signalId == card.signalId }) queue else queue.copy(cards = queue.cards + card)
+
+  /** The card `choiceId` is decided and leaves the queue, counting towards N. Unknown ids change nothing. */
+  fun drop(queue: QueueState, choiceId: String): QueueState =
+    if (queue.cards.none { it.choiceId == choiceId }) queue else QueueState(queue.done + 1, queue.cards.filter { it.choiceId != choiceId })
+
+  fun clear(): QueueState = QueueState.EMPTY
+
+  fun toJson(queue: QueueState): String {
+    val cards = JSONArray()
+    for (c in queue.cards) {
+      cards.put(
+        JSONObject().apply {
+          put("choiceId", c.choiceId)
+          put("signalId", c.signalId)
+          put("amount", c.amount)
+          put("upiRef", c.upiRef ?: JSONObject.NULL)
+          put("payeeUpiId", c.payeeUpiId ?: JSONObject.NULL)
+          put("payeeName", c.payeeName ?: JSONObject.NULL)
+          put("receivedAtMs", c.receivedAtMs)
+          put("sourceLabel", c.sourceLabel ?: JSONObject.NULL)
+          put("knownWalletId", c.knownWalletId ?: JSONObject.NULL)
+        },
+      )
+    }
+    return JSONObject().apply {
+      put("done", queue.done)
+      put("cards", cards)
+    }.toString()
+  }
+
+  /** The stored queue, or an empty one when there is none or it is broken. A malformed card is skipped. */
+  fun fromJson(raw: String?): QueueState {
+    if (raw == null) return QueueState.EMPTY
+    return try {
+      val o = JSONObject(raw)
+      val array = o.optJSONArray("cards") ?: JSONArray()
+      val cards = (0 until array.length()).mapNotNull { i ->
+        val c = array.optJSONObject(i) ?: return@mapNotNull null
+        val choiceId = text(c, "choiceId") ?: return@mapNotNull null
+        val signalId = text(c, "signalId") ?: return@mapNotNull null
+        val amount = c.optLong("amount", 0L).takeIf { it > 0L } ?: return@mapNotNull null
+        QueuedCard(
+          choiceId = choiceId,
+          signalId = signalId,
+          amount = amount,
+          upiRef = text(c, "upiRef"),
+          payeeUpiId = text(c, "payeeUpiId"),
+          payeeName = text(c, "payeeName"),
+          receivedAtMs = c.optLong("receivedAtMs", 0L),
+          sourceLabel = text(c, "sourceLabel"),
+          knownWalletId = text(c, "knownWalletId"),
+        )
+      }
+      if (cards.isEmpty()) QueueState.EMPTY else QueueState(o.optInt("done", 0).coerceAtLeast(0), cards)
+    } catch (e: Exception) {
+      QueueState.EMPTY
+    }
+  }
+
+  private fun text(o: JSONObject, key: String): String? = if (o.isNull(key)) null else o.optString(key).takeIf { it.isNotEmpty() }
 }

@@ -53,12 +53,20 @@
 <script type="text/x-dc" data-dc-script>
 class Component extends DCLogic {
   static FLOWS = [
-    ['onboarding','01','Onboarding','4 steps, slim progress bar on top',[
+    ['onboarding','01','Onboarding','3 screens, one bar of three. Every ask on one screen; any row can be skipped',[
       ['onb-1','Welcome','Steps push from the right (emphasis 360 ms). “Get started”: light impact.'],
-      ['onb-2','Your wallets','Tap a tile: sheet springs up (soft). Tiles press to 97%.'],
+      ['onb-2','Your wallets','Tap a tile: sheet springs up (soft). The row under the tiles shows the UPI apps found on the phone; the first opens on Pay.'],
       ['onb-2-sheet','Edit wallet sheet','Swatch ring and segment pill move on the snappy spring. Selection tick on each.'],
-      ['onb-3','UPI apps','Long-press a row to reorder: medium impact. Checkbox: selection tick.'],
-      ['onb-4','Permissions','Allow swaps to “Allowed” with a crossfade. Finish: success haptic.'],
+      ['onb-2-apps','UPI apps sheet','“Change” opens it. Checkbox: selection tick. Hold a row and drag to reorder: medium impact. Not installed apps say so.'],
+      ['onb-3','Track payments','Three sources as rows with one button each. Continue always works. Nothing asked yet.'],
+      ['onb-3-why','Why? open','“Why?” expands the reason in place (240 ms, rows ease open), chevron turns. One level only. Selection tick.'],
+      ['onb-3-sms','SMS on','Allow: light impact, then the system dialog. “On” crossfades in where the button was (240 ms).'],
+      ['onb-3-gmail','Gmail connected','After Google’s consent the row shows the first sync result. “Instant email alerts” rises 8 px after 60 ms. Success haptic.'],
+      ['onb-3-done','All on','Every row reads On. Continue lands on Home with no setup card.'],
+      ['onb-3-unsupported','Bank not supported','The mailbox stays connected; the line says the bank’s emails aren’t supported yet, in warning ink. No instant alerts row.'],
+      ['onb-3-blocked','Blocked by Android','Sideloaded install on Android 13+: a warning panel rises under the row with “Open App info”. Allow tries again on return.'],
+      ['onb-3-help','Gmail not notifying','From the instant alerts reason. Three numbered steps and “Open Gmail”. Sheet springs up (soft).'],
+      ['home-setup','Home · Finish setup','Only what was skipped, one row each, plus the wallet card. Rises 8 px on first Home. A row leaves when done; × hides the card, the items stay in Settings.'],
     ]],
     ['home','02','Home','One glance: what is left in each wallet',[
       ['home','Home','Rows rise 8 px, staggered 30 ms. “Scan & pay”: light impact.'],
@@ -94,7 +102,15 @@ class Component extends DCLogic {
       ['review','Review','Badge on the tab shows unmatched debits. Ignore removes the card.'],
       ['review-assign','Assign to wallet','Sheet with wallet tiles. Pick: selection tick, toast confirms.'],
       ['review-empty','Review · empty','Shown once every debit is matched.'],
-      ['settings','Settings','Theme segment crossfades the whole app (240 ms). Toggles: selection tick. Reset: heavy impact.'],
+      ['settings','Settings','Theme segment crossfades the whole app (240 ms). Toggles: selection tick. Reset: heavy impact. Payment detection shows one status line (“3 of 4 on”, “All on” or “Needs attention” in warning ink).'],
+      ['detect','Payment detection','Push from right (360 ms). The same source rows as onboarding: one line, one button or an “On” tag, reason behind “Why?”. SMS turns into a toggle once allowed.'],
+      ['detect-off','Detection · nothing on','After skipping onboarding: Allow, Connect and Turn on. Instant email alerts is hidden until a mailbox connects.'],
+      ['detect-all','Detection · all on, two Gmail','Two mailboxes, so “Add Gmail account” is gone. Every source reads “On”.'],
+      ['detect-disc','Detection · Gmail disconnected','The mailbox line turns warning ink. Reconnect (ink pill) and Remove sit under it. Settings reads “Needs attention”.'],
+      ['detect-remove','Detection · remove Gmail','Remove: light impact, the confirm rises in place (240 ms). Remove again: heavy impact, row collapses, toast drops.'],
+      ['detect-attn','Detection · needs attention','One card at the top, only while something is wrong: unreadable emails, unsupported banks, Android pausing bapp. Each has one action.'],
+      ['detect-blocked','Detection · blocked by Android','Same warning panel as onboarding, under the SMS row.'],
+      ['detect-testing','Detection · testing open','Collapsed by default. Holds “Save notification samples” until the UPI notification check is done.'],
     ]],
     ['card','07','Outside payment card','Over any app after a UPI payment made outside bapp. One height for its whole life.',[
       ['card-pick','Pick · suggested','Card rises 360 ms (emphasis), scrim fades 240 ms. Picking a tile: ring and check fade in place over 120 ms, selection tick. Nothing rebuilds and the height never changes.'],
@@ -104,6 +120,26 @@ class Component extends DCLogic {
       ['card-over','Added · overspent','“Over budget in Entertainment”, Overspent chip, empty bar. Warning haptic when the count ends.'],
       ['card-landscape','Landscape phone','Card caps at 440 wide and centres. When the window is shorter than the card, only the stage scrolls; header and buttons stay put.',844,390],
       ['card-fold','Unfolded','Same 440 cap on a 720 wide window. Tiles stay 2 × 2.',720,840],
+    ]],
+    ['subs','08','Subscriptions','Free trials and renewals. A reminder before every charge until you answer Keep it or I cancelled it',[
+      ['subs','Runway','Tab crossfades (240 ms). Up next card: the soonest charge that still needs an answer, as a countdown with Keep it and I cancelled it. Lens switch: Runway, Month, Spend. Runway: one stop per subscription at its next charge, spaced by the days between them, with month markers and "37 days later" breaks. Stopped plans sit under the rail with a dashed outline.'],
+      ['subs-bar','Spend · month picked','Spend lens: Up next shrinks to one row. 15 columns stacked by service, solid for paid and striped for expected. Tap a column: it brightens (120 ms), selection tick, the total and the service list crossfade.'],
+      ['subs-cal','Month dial','Month lens: the month as a ring, one bead per charge (solid due, hollow paid, amber ring for a trial end) and the month total in the middle. Chevrons crossfade the month (240 ms).'],
+      ['subs-cal-day','Month dial · day picked','Tap a bead: it grows on a snappy spring with an ink ring, selection tick, the middle crossfades to that charge (120 ms). Tap the middle to open it, tap the bead again to go back.'],
+      ['subs-empty','Empty','A dashed runway with a Today dot and ghost stops. One line names both ways in: add one, or bapp finds UPI AutoPay from the bank.'],
+      ['subs-missed','Missed reminder','A strip inside the Up next card when a reminder could not fire while the phone was off. Answering the card clears it.'],
+      ['subs-add','Add · service grid','Sheet springs up (soft). Three-column grid of service tiles in their accent, then a dashed Something else tile. Pick: light impact, content crossfades to the form.'],
+      ['subs-form','Add · form','Large price with cycle chips under it, Free trial toggle with its end date, pays with chips, AutoPay app, wallet, reminders. Save: success haptic, sheet drops, toast names the first reminder.'],
+      ['subs-found','New AutoPay found','Opened from the "New AutoPay found" notification. A ₹2 mandate presets a trial; a skipped end date is guessed at 7 days and marked Guessed.'],
+      ['subs-calendar','Add to calendar?','Asked once, after the first save. Shows the event exactly as it will sync. Radio: selection tick. Add: calendar permission, then success haptic.'],
+      ['subs-detail','Detail · trial','Push from right (360 ms). Countdown hero with a reminder track: done, next (the alarm one has a bell) and the charge. Tiles for pays with, wallet, Remind me and calendar. Keep it and I cancelled it dock at the bottom.'],
+      ['subs-detail-paid','Detail · price up','Price up tag in the hero. The first charge at the new price carries a "+₹50" chip in Charges.'],
+      ['subs-detail-cancelled','Detail · cancelled, AutoPay open','Hero reads Stopped. Warning card with Open Paytm and I revoked it; I revoked it collapses the card (240 ms). Restart replaces Delete, no dock.'],
+      ['subs-cancel','I cancelled it','Two numbered steps with a two-part progress bar: cancel with the merchant, revoke the AutoPay (Open launches the UPI app). A tick turns the step green with a snappy check. Done: heavy impact, the countdown crossfades to Stopped.'],
+      ['subs-notif','Reminder notification','The Android notification, drawn over the tab: Keep it, I cancelled it, Tomorrow. With no answer it returns every morning at 9:00 am.'],
+      ['subs-alarm','Final reminder alarm','Evening before the charge, for a trial or ₹500 and up. Full screen with an amber glow and a pulsing ring (1.2 s), rings until you answer. Without Alarms & reminders it falls back to a notification.'],
+      ['home-remind-warn','Home · reminders may not fire','Card under the greeting while notifications, alarms or battery settings block reminders. Tap opens the fix.'],
+      ['settings-subs','Settings · alarms off','Subscriptions section: default reminders, ring as alarm, Add to calendar toggle, Reminder health in warning ink.'],
     ]],
   ];
   renderVals(){

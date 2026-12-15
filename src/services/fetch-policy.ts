@@ -114,7 +114,8 @@ export function callGate(state: MailFetchState, mailboxId: string, now: string, 
 
 /**
  * `since`, for a trigger that waits out the merge gap (a Gmail notification): when it asked. A
- * mailbox whose last successful fetch started at or after it was already fetched for it.
+ * mailbox whose last successful fetch started at or after it was already fetched for it. For a
+ * retry: when its run started, so a mailbox fetched earlier in that run is not searched again.
  */
 export type FetchQuestion = { trigger: FetchTrigger; now: string; state: MailFetchState; mailboxId: string; unitsPerMinute: number; since?: string };
 
@@ -139,13 +140,14 @@ export function decideFetch({ trigger, now, state, mailboxId, unitsPerMinute, si
   const last = mailbox.lastSuccessAt;
   const age = last === null ? null : nowMs - Date.parse(last);
   if (last !== null && age !== null && age >= 0) {
-    if (rule.mergeGap !== 'ignore' && age < FETCH_LIMITS.mergeGapMs) {
-      const until = shift(last, FETCH_LIMITS.mergeGapMs);
-      // Ticket 17: the gap's own fetch started after the notification asked, so it was that one
-      // fetch. Without this, two mailboxes with different gap ends fetched again in turn.
-      if (rule.mergeGap === 'wait' && since !== undefined && last >= since) return { kind: 'skip', reason: 'merge-gap', until };
-      return { kind: rule.mergeGap, reason: 'merge-gap', until };
-    }
+    const until = shift(last, FETCH_LIMITS.mergeGapMs);
+    // Ticket 17: the last fetch started after the notification asked, so it was that one fetch,
+    // inside its gap or after it (a wake Android ran late). Without this, two mailboxes with
+    // different gap ends fetched again in turn, and a late wake started a second retry.
+    // A retry's `since` is when its run started: a Gmail fetch earlier in that run searched the
+    // mailbox at the same moment and keeps its own retry.
+    if ((rule.mergeGap === 'wait' || trigger === 'retry') && since !== undefined && last >= since) return { kind: 'skip', reason: 'merge-gap', until };
+    if (rule.mergeGap !== 'ignore' && age < FETCH_LIMITS.mergeGapMs) return { kind: rule.mergeGap, reason: 'merge-gap', until };
     if (rule.minAgeMs > 0 && age <= rule.minAgeMs) return { kind: 'skip', reason: 'recent', until: shift(last, rule.minAgeMs) };
   }
   return callGate(state, mailboxId, now, unitsPerMinute) ?? { kind: 'fetch' };

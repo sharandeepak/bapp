@@ -34,10 +34,11 @@ function FasterEmailRows({ faster, view }: { faster: FasterEmail; view: FasterEm
   const fadeIn = useCrossfadeIn();
   const muted = colors.textMuted;
   const busy = faster.toggleState.status === 'running';
+  // The open failure goes with its pill: once access is on (granted by hand), it no longer applies.
   const failure =
     faster.toggleState.status === 'error'
       ? "Couldn't save. Try again."
-      : faster.openState.status === 'error'
+      : faster.openState.status === 'error' && view.needsAccess
         ? "Couldn't open Android settings. Open Notification access yourself from the Settings app."
         : null;
 
@@ -90,7 +91,7 @@ function FasterEmailError({ faster, message }: { faster: FasterEmail; message: s
       icon={MailIcon}
       label="Couldn't check faster email detection"
       status={{ text: message, color: colors.dangerInk }}
-      control={<TextLink label="Try again" onPress={faster.retry} testID="faster-email-retry" />}
+      control={<TextLink label="Try again" onPress={faster.retry} accessibilityLabel="Check faster email detection again" testID="faster-email-retry" />}
       divider={false}
       testID="faster-email-load-error"
     />

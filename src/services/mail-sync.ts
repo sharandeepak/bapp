@@ -264,7 +264,7 @@ export class MailSyncService {
         else dropFollowUps = due.followUpsLeft;
       }
       for (const trigger of triggers) {
-        const result = await this.fetch(trigger, now, 'background', trigger === 'gmail' ? (due.gmailAt ?? undefined) : undefined);
+        const result = await this.fetch(trigger, now, 'background', sinceFor(trigger, due.gmailAt, now));
         if (result.waitUntil !== null) found[trigger] = earliest(found[trigger] ?? null, result.waitUntil)!;
         const retry = emptyRetry(trigger, result, now);
         if (retry !== null) found.retry = earliest(found.retry ?? null, retry)!;
@@ -446,7 +446,7 @@ export class MailSyncService {
     let queued = 0;
     try {
       for (const trigger of triggers) {
-        const since = trigger === 'gmail' ? (this.gmailAt ?? undefined) : undefined;
+        const since = sinceFor(trigger, this.gmailAt, now);
         const result = await this.scanAfter(() => this.fetch(trigger, now, 'foreground', since));
         queued += result.queued;
         await this.wait(trigger, result.waitUntil);
@@ -524,6 +524,9 @@ export class MailSyncService {
       if (!triggers.includes('schedule')) triggers.push('schedule');
       scheduled = nextScheduleAt(now);
     }
+    // A Gmail notification fetches first, as in the foreground, also when its gap wait came due with
+    // a retry or another wait: it is the one fetch of its gap and an empty result gets its retry.
+    if (triggers.includes('gmail')) triggers.sort((a, b) => Number(b === 'gmail') - Number(a === 'gmail'));
     await this.deps.settings.set('backgroundFetch', { followUps: followUpsLeft, waits, nextScheduleAt: scheduled, ...(gmailAt ? { gmailAt } : {}) });
     return { triggers: triggers.filter((t) => t !== 'follow-up'), followUp: followUpsLeft.length < state.followUps.length, followUpsLeft, gmailAt };
   }
@@ -938,6 +941,16 @@ class MailboxFetch {
 function emptyRetry(trigger: FetchTrigger, result: MailFetchResult, now: string): string | null {
   const fetchedBefore = Object.values(result.skipped).includes('merge-gap');
   return emptyRetryAt(trigger, { searched: result.units > 0, read: result.read, fetchedBefore }, now);
+}
+
+/**
+ * The fetch policy's `since` for a trigger in a run that started at `now`: for a Gmail notification,
+ * when the newest one asked; for a retry, the run's start, because the Gmail fetch runs first and
+ * a mailbox it searched needs no second search at the same moment.
+ */
+function sinceFor(trigger: FetchTrigger, gmailAt: string | null, now: string): string | undefined {
+  if (trigger === 'gmail') return gmailAt ?? undefined;
+  return trigger === 'retry' ? now : undefined;
 }
 
 /** A foreground consent screen closed by you is not a failure: null. */

@@ -6,6 +6,7 @@
 import { MemoryBackgroundJobsRepository } from '@/repositories/background-jobs/memory';
 import { MemoryMailRepository } from '@/repositories/mail/memory';
 import { MemoryPaymentNotificationsRepository } from '@/repositories/payment-notifications/memory';
+import { MemoryWalletCardRepository } from '@/repositories/wallet-card/memory';
 import { memoryRepositories } from '@/testing/services';
 import type { MailFetchState } from '@/types/fetch';
 import type { Entry, Wallet } from '@/types/ledger';
@@ -59,14 +60,17 @@ async function setup(over: Options = {}) {
   const paymentNotifications = new MemoryPaymentNotificationsRepository(over.access ?? 'granted');
   // The listener asks Android for a wake now; WorkManager holds one wake and replaces the one held.
   paymentNotifications.onGmailAsk = (asked) => void backgroundJobs.wakeAt(asked);
-  const repos = { ...memoryRepositories(), mail, backgroundJobs, paymentNotifications };
+  const walletCard = new MemoryWalletCardRepository('ready');
+  const repos = { ...memoryRepositories(), mail, backgroundJobs, paymentNotifications, walletCard };
   await repos.settings.set('onboardedAt', CONNECTED, at(0));
   await repos.settings.set('mailFetch', over.fetchState ?? fetchedAt(-30 * MIN), at(0));
   for (const w of WALLETS) await repos.wallets.insert(w, at(0));
   for (const e of over.entries ?? []) await repos.entries.insert(e, at(0));
-  const calls: { kind: 'search' | 'read'; mailboxId: string; at: string }[] = [];
+  const calls: { kind: 'authorize' | 'search' | 'read'; mailboxId: string; at: string }[] = [];
+  const authorize = mail.authorize.bind(mail);
   const search = mail.search.bind(mail);
   const read = mail.read.bind(mail);
+  mail.authorize = (id) => (calls.push({ kind: 'authorize', mailboxId: id, at: clock.now() }), authorize(id));
   mail.search = (id, query) => (calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
   mail.read = (id, messageId) => (calls.push({ kind: 'read', mailboxId: id, at: clock.now() }), read(id, messageId));
   /** A new JS process: the services start empty, the settings and repositories stay. */
@@ -74,10 +78,12 @@ async function setup(over: Options = {}) {
   const services = build();
   // Turned on in Settings, which tells the listener at once.
   if (over.on ?? true) await services.fasterEmail.setOn(true);
-  // One entry per mailbox fetch.
-  const byMailbox = () => [...new Set(calls.filter((c) => c.kind === 'search').map((c) => `${c.mailboxId} ${c.at}`))];
+  // One entry per mailbox fetch: each fetch authorizes once, then searches. Two fetches at one
+  // instant are two entries.
+  const searched = (c: (typeof calls)[number], i: number) => c.kind === 'authorize' && calls.slice(i + 1).find((n) => n.mailboxId === c.mailboxId)?.kind === 'search';
+  const byMailbox = () => calls.filter(searched).map((c) => `${c.mailboxId} ${c.at}`);
   const searches = () => byMailbox().map((k) => k.split(' ')[1]);
-  return { clock, mail, repos, jobs: backgroundJobs, listener: paymentNotifications, services, build, searches, byMailbox };
+  return { clock, mail, repos, jobs: backgroundJobs, listener: paymentNotifications, walletCard, services, build, searches, byMailbox };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -198,6 +204,55 @@ describe('Faster email detection: a Gmail notification with bapp closed', () => 
     expect(s.byMailbox()).toEqual(expected);
   });
 
+  // Bug: the wake for the second mailbox's gap end ran late, past the first mailbox's gap. The first
+  // was fetched again, and the empty result started a second retry.
+  it('two mailboxes, the second gap-end wake runs late: the first is not fetched again, one retry', async () => {
+    const fetchState: MailFetchState = { mailboxes: { ...fetchedAt(4 * MIN).mailboxes, ...fetchedAt(4 * MIN + 30 * SEC, 0, ['mb2']).mailboxes }, day: { key: '2026-12-14', units: 0 } };
+    const s = await setup({ mailboxes: [mailbox('mb1'), mailbox('mb2')], fetchState });
+    await s.services.mailSync.left();
+    await postClosed(s, 5 * MIN);
+    await untilClosed(s, at(6 * MIN));
+    expect(s.jobs.next).toBe(at(6 * MIN + 30 * SEC));
+    // Doze holds the wake for its gap end until 8:05 after T0.
+    s.jobs.next = null;
+    s.clock.set(at(8 * MIN + 5 * SEC));
+    await s.build().mailSync.background();
+    await untilClosed(s, at(25 * MIN));
+    expect(s.byMailbox()).toEqual([`mb1 ${at(6 * MIN)}`, `mb2 ${at(8 * MIN + 5 * SEC)}`, `mb1 ${at(8 * MIN + 5 * SEC)}`]);
+  });
+
+  // Bug: a retry and a later notification's gap wait due at one late wake ran the retry first; the
+  // Gmail fetch then counted as already fetched, and its empty result never retried.
+  it('a retry and a gap wait due at one late wake: the Gmail fetch goes first and keeps its retry', async () => {
+    const s = await setup();
+    await s.services.mailSync.left();
+    await postClosed(s, 5 * MIN);
+    await postClosed(s, 5 * MIN + SEC);
+    await untilClosed(s, at(5 * MIN + SEC));
+    expect(s.jobs.next).toBe(at(6 * MIN));
+    // Doze holds the wakes for the retry (6:00) and the gap end (7:00) until 7:30 after T0.
+    s.jobs.next = null;
+    s.clock.set(at(7 * MIN + 30 * SEC));
+    await s.build().mailSync.background();
+    await untilClosed(s, at(25 * MIN));
+    expect(s.searches()).toEqual([at(5 * MIN), at(7 * MIN + 30 * SEC), at(8 * MIN + 30 * SEC)]);
+  });
+
+  // Bug: the same two came due together when bapp opened; the retry searched again at that moment.
+  it('a retry and a gap wait both due when bapp opens: one fetch, then its retry', async () => {
+    const s = await setup();
+    await s.services.mailSync.left();
+    await postClosed(s, 5 * MIN);
+    await postClosed(s, 5 * MIN + SEC);
+    await untilClosed(s, at(5 * MIN + SEC));
+    // Doze holds the wakes; you open bapp at 7:30 after T0.
+    s.jobs.next = null;
+    s.clock.set(at(7 * MIN + 30 * SEC));
+    await s.services.mailSync.opened();
+    await stayOpen(s, at(25 * MIN));
+    expect(s.searches()).toEqual([at(5 * MIN), at(7 * MIN + 30 * SEC), at(8 * MIN + 30 * SEC)]);
+  });
+
   it('a follow-up due at the same wake: the Gmail fetch goes first and keeps its retry', async () => {
     const s = await setup({ entries: [pendingPayment] });
     await s.services.mailSync.opened();
@@ -293,6 +348,57 @@ describe('Faster email detection: a Gmail notification with bapp open', () => {
     await s.services.mailSync.left();
     await untilClosed(s, at(20 * MIN));
     expect(s.searches()).toEqual([at(0), at(2 * MIN)]);
+  });
+});
+
+// Mail sync step 9 (ticket 16) for the Gmail trigger: the fetch a notification starts asks the
+// wallet card once for a fresh outside payment, from a background wake or with bapp open (the
+// native card stays shut in front but records the payment). Also after a gap wait or from the retry,
+// and once when both mailboxes read the same alert at different gap ends.
+describe('Faster email detection: the wallet card for what a Gmail-notification fetch finds', () => {
+  const card = (mailboxId: string, messageId: string) => `e-${mailboxId}-${messageId}`;
+  const both = (ms: number): MailFetchState => ({ mailboxes: { ...fetchedAt(ms).mailboxes, ...fetchedAt(ms + 30 * SEC, 0, ['mb2']).mailboxes }, day: { key: '2026-12-14', units: 0 } });
+  it.each<{ case: string; open: boolean; fetchState?: MailFetchState; mailboxes?: Mailbox[]; emails: { mailbox: string; id: string; ms: number; after?: number }[]; post: number; entries?: Entry[]; expected: string[] }>([
+    { case: 'closed: a fresh outside payment asks once', open: false, emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN }], post: 5 * MIN, expected: [card('mb1', 'm1')] },
+    { case: 'open: a fresh outside payment asks once', open: true, emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN }], post: 5 * MIN, expected: [card('mb1', 'm1')] },
+    { case: 'closed, inside the merge gap: asks once when the gap ends', open: false, fetchState: fetchedAt(4 * MIN), emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN }], post: 5 * MIN, expected: [card('mb1', 'm1')] },
+    { case: 'open, inside the merge gap: asks once when the gap ends', open: true, emails: [{ mailbox: 'mb1', id: 'm1', ms: MIN }], post: MIN, expected: [card('mb1', 'm1')] },
+    {
+      case: 'closed, the search catches up only for the retry: the retry asks once',
+      open: false, emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN, after: 5 * MIN + 30 * SEC }], post: 5 * MIN, expected: [card('mb1', 'm1')],
+    },
+    {
+      case: 'open, the search catches up only for the retry: the retry asks once',
+      open: true, emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN, after: 5 * MIN + 30 * SEC }], post: 5 * MIN, expected: [card('mb1', 'm1')],
+    },
+    {
+      case: 'closed, the same alert in two mailboxes with different gap ends: asks once',
+      open: false, mailboxes: [mailbox('mb1'), mailbox('mb2')], fetchState: both(4 * MIN),
+      emails: [{ mailbox: 'mb1', id: 'm1', ms: 5 * MIN }, { mailbox: 'mb2', id: 'x1', ms: 5 * MIN }], post: 5 * MIN, expected: [card('mb1', 'm1')],
+    },
+    {
+      case: 'open, the same alert in two mailboxes with different gap ends: asks once',
+      open: true, mailboxes: [mailbox('mb1'), mailbox('mb2')], fetchState: both(-MIN),
+      emails: [{ mailbox: 'mb1', id: 'm1', ms: 0 }, { mailbox: 'mb2', id: 'x1', ms: 0 }], post: 0, expected: [card('mb1', 'm1')],
+    },
+    { case: 'closed, a bapp payment pending near it: no card (rule 4)', open: false, entries: [pendingPayment], emails: [{ mailbox: 'mb1', id: 'm1', ms: 0 }], post: 0, expected: [] },
+    { case: 'closed, an alert 11 minutes old: stale, no card', open: false, emails: [{ mailbox: 'mb1', id: 'm1', ms: -6 * MIN }], post: 5 * MIN, expected: [] },
+  ])('$case', async ({ open, fetchState, mailboxes, emails, post, entries, expected }) => {
+    const s = await setup({ fetchState, mailboxes, entries });
+    if (open) await s.services.mailSync.opened();
+    else await s.services.mailSync.left();
+    for (const e of emails) if (e.after === undefined) s.mail.deliver(e.mailbox, hdfcEmail(e.id, e.ms));
+    if (open) await postOpen(s, post);
+    else await postClosed(s, post);
+    for (const e of emails) {
+      if (e.after === undefined) continue;
+      if (open) await stayOpen(s, at(e.after));
+      else await untilClosed(s, at(e.after));
+      s.mail.deliver(e.mailbox, hdfcEmail(e.id, e.ms));
+    }
+    if (open) await stayOpen(s, at(20 * MIN));
+    else await untilClosed(s, at(20 * MIN));
+    expect(s.walletCard.shown.map((r) => r.signalId)).toEqual(expected);
   });
 });
 

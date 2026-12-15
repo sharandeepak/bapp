@@ -62,6 +62,8 @@ describe('decideFetch', () => {
     { case: 'gmail inside the gap of a fetch that started after it asked: skip, already fetched', trigger: 'gmail', since: at(-90 * SEC), state: state({ lastSuccessAt: at(-MIN) }), expected: skip('merge-gap', at(MIN)) },
     { case: 'gmail inside the gap of a fetch that started as it asked: skip', trigger: 'gmail', since: at(-MIN), state: state({ lastSuccessAt: at(-MIN) }), expected: skip('merge-gap', at(MIN)) },
     { case: 'gmail inside the gap of a fetch one second before it asked: wait', trigger: 'gmail', since: at(-MIN + SEC), state: state({ lastSuccessAt: at(-MIN) }), expected: wait('merge-gap', at(MIN)) },
+    // A wake Android ran late, after the gap: the mailbox was still fetched for this notification.
+    { case: 'gmail run after the gap of a fetch that started after it asked: skip, already fetched', trigger: 'gmail', since: at(-4 * MIN), state: state({ lastSuccessAt: at(-3 * MIN) }), expected: skip('merge-gap', at(-MIN)) },
     { case: 'gmail asked after the gap ended: fetch', trigger: 'gmail', since: at(0), state: state({ lastSuccessAt: at(-3 * MIN) }), expected: FETCH },
     { case: 'clock moved back: gmail asked an hour ahead, inside the gap: wait', trigger: 'gmail', since: at(60 * MIN), state: state({ lastSuccessAt: at(-MIN) }), expected: wait('merge-gap', at(MIN)) },
     { case: 'clock moved back: gmail asked and last fetched ahead: fetch', trigger: 'gmail', since: at(60 * MIN), state: state({ lastSuccessAt: at(61 * MIN) }), expected: FETCH },
@@ -71,6 +73,11 @@ describe('decideFetch', () => {
     { case: 'retry 60 s after the Gmail fetch: inside its gap, still fetches', trigger: 'retry', state: state({ lastSuccessAt: at(-MIN) }), expected: FETCH },
     { case: 'retry at exactly 75%: skip until midnight', trigger: 'retry', state: state({}, 7500), expected: skip('fuse-soft', MIDNIGHT) },
     { case: 'retry during back-off: skip', trigger: 'retry', state: state({ backoff: { step: 1, until: at(SEC) } }), expected: skip('backoff', at(SEC)) },
+    // `since` for a retry: when its run started. A mailbox a Gmail fetch searched earlier in the same
+    // run needs no second search at that moment; that fetch keeps its own retry.
+    { case: 'retry, the mailbox fetched earlier in its run: skip, already fetched', trigger: 'retry', since: at(0), state: state({ lastSuccessAt: at(0) }), expected: skip('merge-gap', at(2 * MIN)) },
+    { case: 'retry, the mailbox fetched one second before its run: fetch', trigger: 'retry', since: at(0), state: state({ lastSuccessAt: at(-SEC) }), expected: FETCH },
+    { case: 'clock moved back: retry with the last fetch ahead: fetch', trigger: 'retry', since: at(0), state: state({ lastSuccessAt: at(60 * MIN) }), expected: FETCH },
 
     // Daily fuse: 10,000 units per device per local day. 75% stops scheduled and follow-up fetches.
     { case: 'follow-up at 7,499 units: fetch', trigger: 'follow-up', state: state({}, 7499), expected: FETCH },

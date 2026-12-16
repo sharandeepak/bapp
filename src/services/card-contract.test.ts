@@ -11,7 +11,7 @@ import type { SignalKey } from '@/types/signals';
 
 import { brandWallet } from './categories';
 import { parseUpiNotification } from './notification-parse';
-import { buildCardState, cardDecision, cardHeader, CARD_RULES, nearPendingPayment, smsBanks, type CardDecisionSignal, type CardVerdict } from './outside-card';
+import { buildCardState, cardDecision, cardHeader, cardRemembers, CARD_RULES, nearHold, smsBanks, type CardDecisionSignal, type CardVerdict, type HoldSignal } from './outside-card';
 import { samePayment, type CardedSignal } from './signal-dedup';
 import { parseBankSms, parseSmsAccount } from './sms-parse';
 
@@ -25,9 +25,10 @@ type Contract = {
   smsParse: { case: string; sender: string; body: string; expected: ParsedDebitSms | null }[];
   notificationParse: { case: string; app: UpiAppId; title: string; body: string; expected: ParsedDebitSms | null }[];
   samePayment: { case: string; a: SignalKey; b: SignalKey; expected: boolean }[];
-  nearHold: { case: string; holds: CardState['holds']; signalAt: string; expected: boolean }[];
+  nearHold: { case: string; holds: CardState['holds']; signal: HoldSignal; expected: boolean }[];
   brandWallet: { case: string; brands: CardState['brands']; payeeName: string | null; payeeUpiId: string | null; expected: string | null }[];
   cardDecision: { case: string; signal: CardDecisionSignal; now: string; state?: Partial<CardState>; recent: CardedSignal[]; expected: CardVerdict }[];
+  cardRemembers: { case: string; verdict: CardVerdict; expected: boolean }[];
   smsAccount: { case: string; sender: string; body: string; expected: { bankId: string | null; accountLast4: string | null } }[];
   cardHeader: { case: string; sourceLabel: string | null; signalAt: string; now: string; expected: string }[];
 };
@@ -44,7 +45,7 @@ function shape(value: unknown, path = ''): string[] {
 }
 
 /** A pending bapp debit, as the scan sees a hold. */
-const pendingDebit = (hold: CardState['holds'][number], i: number): Entry => ({
+const pendingDebit = (hold: Pick<CardState['holds'][number], 'amount' | 'startedAt'>, i: number): Entry => ({
   id: `p${i}`, walletId: 'food', kind: 'debit', status: 'pending', amount: hold.amount, periodKey: '2026-12', occurredAt: hold.startedAt,
   resolvedAt: null, source: 'qr', verification: null, merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false,
 });
@@ -63,10 +64,17 @@ describe('card-rules.json published state', () => {
     const published = buildCardState({
       smsEnabled: true, notificationsEnabled: true, theme: 'dark',
       wallets: [{ id: 'food', name: 'Food', icon: 'utensils', colorKey: 'apricot', categoryTag: 'food', monthlyAmount: 500000, unusedMoney: 'expire', period: 'monthly', isSystem: false, sortOrder: 0, archivedAt: null }],
-      pending: [pendingDebit({ amount: 20000, startedAt: '2026-12-20T04:00:00.000Z' }, 0)], totals: [], now: '2026-12-20T04:00:00.000Z',
+      pending: [pendingDebit({ amount: 20000, startedAt: '2026-12-20T04:00:00.000Z' }, 0)], recent: [], totals: [], now: '2026-12-20T04:00:00.000Z',
       accounts: [{ bankId: 'hdfc', last4: '4321', state: 'tracked', firstSeenAt: '2026-12-01T00:00:00.000Z' }], picked: true,
     });
     expect(shape(contract.state)).toEqual(shape(published));
+  });
+});
+
+// SPEC.md section 5, duplicate rule on the card: which verdicts RecentCards keeps.
+describe('card-rules.json cardRemembers', () => {
+  it.each(contract.cardRemembers)('$case', ({ verdict, expected }) => {
+    expect(cardRemembers(verdict)).toBe(expected);
   });
 });
 
@@ -92,10 +100,10 @@ describe('card-rules.json samePayment', () => {
   });
 });
 
-// SPEC.md section 5, rule 4: a signal near a pending bapp payment opens no card.
-describe('card-rules.json nearHold: nearPendingPayment', () => {
-  it.each(contract.nearHold)('$case', ({ holds, signalAt, expected }) => {
-    expect(nearPendingPayment(holds.map(pendingDebit), signalAt)).toBe(expected);
+// SPEC.md section 5, rule 4: a signal that may be a payment made in bapp opens no card.
+describe('card-rules.json nearHold', () => {
+  it.each(contract.nearHold)('$case', ({ holds, signal, expected }) => {
+    expect(nearHold(holds, signal, CARD_RULES)).toBe(expected);
   });
 });
 

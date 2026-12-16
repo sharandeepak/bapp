@@ -15,7 +15,7 @@ const CHOICE: CardChoice = {
 const STATE: CardState = {
   enabled: true, notificationsEnabled: false, theme: 'system', resetsAt: '2027-01-01T00:00:00.000Z',
   wallets: [], brands: [], holds: [], accounts: { picked: false, list: [] }, smsBanks: {},
-  rules: { samePaymentMs: 600000, holdBeforeMs: 1800000, holdAfterMs: 60000, brandPrefixMin: 5, appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600000, emailFreshMs: 86400000 },
+  rules: { samePaymentMs: 600000, holdBeforeMs: 1800000, holdAfterMs: 60000, brandPrefixMin: 5, appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600000, emailFreshMs: 86400000, emailHoldBeforeMs: 7200000 },
 };
 const REQUEST: CardRequest = {
   signalId: 's1', source: 'sms', amount: 20000, upiRef: '612345678901', payeeUpiId: 'tea@okaxis', payeeName: 'Sharma Tea', signalAt: '2026-12-20T04:00:00.000Z', sourceLabel: null, bankId: 'hdfc', accountLast4: '4321',

@@ -352,31 +352,32 @@ describe('SmsService.scanAndMatch with a status change during the scan', () => {
 
 // Speed rule: the app polls every 5 s while a payment is pending, and each poll re-reads the last
 // 2 minutes. Only signals not saved before load the signals and debits around them, and no query
-// runs per signal or wallet the planner already has.
+// runs per signal or wallet the planner already has. The card state the scan publishes reads one
+// page of debits (rule 4: Pay flow payments of the last day), counted in `debits`.
 describe('SmsService.scanAndMatch loads', () => {
   const notif = (over: Partial<PaymentSignal>) => savedSms('n-1', { source: 'notification', app: 'gpay', sender: 'GPay', amount: 50000, payeeUpiId: null, upiRef: null, ...over });
   const added = hold('p9', { status: 'confirmed', verification: 'notification', source: 'notification', amount: 50000, merchantUpiId: null, resolvedAt: T0 });
   it.each<{ case: string; setup: Setup; nearby: number; linked: number; debits: number; entryReads: number; walletReads: number }>([
     {
-      case: 'a read of repeats only loads no saved signals or debits',
+      case: 'a read of repeats only loads no saved signals, and only the card state reads debits',
       setup: { entries: [hold('p1')], inbox: [inbox('s1')], saved: [savedSms('s1')] },
-      nearby: 0, linked: 0, debits: 0, entryReads: 0, walletReads: 0,
+      nearby: 0, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
     },
     {
       case: 'a fresh signal loads the signals and debits around it once',
       setup: { inbox: [inbox('s1')] },
-      nearby: 1, linked: 0, debits: 1, entryReads: 0, walletReads: 0,
+      nearby: 1, linked: 0, debits: 2, entryReads: 0, walletReads: 0,
     },
     {
       // Ticket 11: a paired signal may still take a third source, so its entry is read too.
       case: 'a saved signal already paired is read for its entry once, with its linked signals in one call',
       setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9', pairedId: 's0' })] },
-      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
+      nearby: 1, linked: 1, debits: 2, entryReads: 1, walletReads: 0,
     },
     {
       case: 'an unpaired saved signal nearby is read for its entry once',
       setup: { entries: [added], inbox: [inbox('s1')], saved: [notif({ status: 'assigned', entryId: 'p9' })] },
-      nearby: 1, linked: 1, debits: 1, entryReads: 1, walletReads: 0,
+      nearby: 1, linked: 1, debits: 2, entryReads: 1, walletReads: 0,
     },
   ])('$case', async ({ setup: s, nearby, linked, debits, entryReads, walletReads }) => {
     const { services, repos } = await setup(s);

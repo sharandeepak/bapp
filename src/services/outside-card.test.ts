@@ -3,7 +3,7 @@ import type { CardChoice, CardState, CardWallet } from '@/types/payments';
 import type { SignalSource } from '@/types/signals';
 
 import { BRAND_WORDS } from './categories';
-import { buildCardState, cardedKeepMs, cardFreshMs, choiceForSms, choiceMatches, isFreshSignal, isStaleChoice, nearPendingPayment } from './outside-card';
+import { bappHolds, buildCardState, cardedKeepMs, cardFreshMs, cardRemembers, choiceForSms, choiceMatches, holdKeepMs, isFreshSignal, isOwnChoice, isStaleChoice, nearHold, type HoldSignal } from './outside-card';
 
 const T = '2026-12-20T04:31:00.000Z';
 const at = (ms: number) => new Date(Date.parse(T) + ms).toISOString();
@@ -86,14 +86,14 @@ const cw = (w: Wallet, over: Partial<CardWallet> = {}): CardWallet => ({
 });
 type Input = Parameters<typeof buildCardState>[0];
 const input = (over: Partial<Input> = {}): Input => ({
-  smsEnabled: true, notificationsEnabled: true, theme: 'system', wallets: [], pending: [], totals: [], accounts: [], picked: false, now: T, ...over,
+  smsEnabled: true, notificationsEnabled: true, theme: 'system', wallets: [], pending: [], recent: [], totals: [], accounts: [], picked: false, now: T, ...over,
 });
 /** 1 January 2027, 00:00 in India (tests run with TZ=Asia/Kolkata). */
 const JAN_1 = '2026-12-31T18:30:00.000Z';
 /** The rule numbers from SPEC.md section 5 and .scratch/payment-signals/spec.md, published for the card. */
 const RULES: CardState['rules'] = {
   samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5,
-  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000, emailFreshMs: 86_400_000,
+  appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000, emailFreshMs: 86_400_000, emailHoldBeforeMs: 7_200_000,
 };
 /** Bank SMS headers from SPEC.md section 5 (banks.ts), as the card reads them. */
 const SMS_BANKS: CardState['smsBanks'] = {
@@ -217,9 +217,30 @@ describe('buildCardState', () => {
       expected: base({ enabled: false, notificationsEnabled: true }),
     },
     {
-      case: 'holds are pending debits only',
+      case: 'holds: pending debits only from the pending list',
       input: input({ pending: [pending('a', { amount: 20000, occurredAt: at(-60_000) }), pending('b', { kind: 'adjust' }), pending('c', { status: 'confirmed' })] }),
-      expected: base({ holds: [{ amount: 20000, startedAt: at(-60_000) }] }),
+      expected: base({ holds: [{ amount: 20000, startedAt: at(-60_000), pending: true, upiRef: null, payeeUpiId: null }] }),
+    },
+    {
+      case: 'holds: Pay flow payments confirmed within a day and 2 hours, with reference and UPI ID; not hand-added or outside ones',
+      input: input({
+        pending: [pending('a', { occurredAt: at(-60_000) })],
+        recent: [
+          pending('paid', { status: 'confirmed', verification: 'notification', merchantUpiId: 'tea@okaxis', upiRef: '634800000001', occurredAt: at(-3_600_000) }),
+          pending('edge', { status: 'confirmed', verification: 'auto', occurredAt: at(-93_600_000) }),
+          pending('old', { status: 'confirmed', verification: 'auto', occurredAt: at(-93_600_001) }),
+          pending('hand', { status: 'confirmed', source: 'manual' }),
+          pending('sms', { status: 'confirmed', source: 'sms' }),
+          pending('gone', { status: 'cancelled' }),
+        ],
+      }),
+      expected: base({
+        holds: [
+          { amount: 5000, startedAt: at(-60_000), pending: true, upiRef: null, payeeUpiId: null },
+          { amount: 5000, startedAt: at(-93_600_000), pending: false, upiRef: null, payeeUpiId: null },
+          { amount: 5000, startedAt: at(-3_600_000), pending: false, upiRef: '634800000001', payeeUpiId: 'tea@okaxis' },
+        ],
+      }),
     },
     {
       case: 'rule 6: tracked accounts in every state and the pick, without when each was first seen',
@@ -244,8 +265,10 @@ describe('buildCardState', () => {
 });
 
 // SPEC.md section 5 rule 4 and section 12: a pending bapp payment that started between 30 minutes
-// before and 1 minute after the SMS, of any amount.
-describe('nearPendingPayment', () => {
+// before and 1 minute after the SMS, of any amount. card-rules.json (nearHold) has the rows for
+// confirmed Pay flow payments and the email window.
+describe('nearHold, with bappHolds of the pending list', () => {
+  const sms: HoldSignal = { source: 'sms', amount: 20000, upiRef: null, payeeUpiId: null, at: T };
   it.each<{ case: string; pending: Entry[]; expected: boolean }>([
     { case: 'no pending payments', pending: [], expected: false },
     { case: 'started at the same time', pending: [pending('a')], expected: true },
@@ -258,7 +281,43 @@ describe('nearPendingPayment', () => {
     { case: 'cancelled payment is not a hold', pending: [pending('a', { status: 'cancelled' })], expected: false },
     { case: 'pending adjust is not a hold', pending: [pending('a', { kind: 'adjust' })], expected: false },
   ])('$case', ({ pending: p, expected }) => {
-    expect(nearPendingPayment(p, T)).toBe(expected);
+    expect(nearHold(bappHolds(p, [], null), sms, RULES)).toBe(expected);
+  });
+});
+
+// SPEC.md section 5 rule 4: how long the card's state lists a confirmed Pay flow payment.
+describe('holdKeepMs', () => {
+  it('a day (the email window) and 2 hours (the email hold window)', () => {
+    expect(holdKeepMs(RULES)).toBe(93_600_000);
+  });
+});
+
+// SPEC.md section 5, the duplicate rule on the card: which verdicts the card keeps.
+describe('cardRemembers', () => {
+  it.each<{ verdict: Parameters<typeof cardRemembers>[0]; expected: boolean }>([
+    { verdict: 'open', expected: true },
+    { verdict: 'pending', expected: true },
+    { verdict: 'carded', expected: false },
+    { verdict: 'stale', expected: false },
+    { verdict: 'source-off', expected: false },
+    { verdict: 'account', expected: false },
+  ])('$verdict: $expected', ({ verdict, expected }) => {
+    expect(cardRemembers(verdict)).toBe(expected);
+  });
+});
+
+// SPEC.md section 5: a choice the card made for this very signal, used up when the signal joins a placed payment.
+describe('isOwnChoice', () => {
+  const sms = { amount: 20000, upiRef: '634800000001' as string | null, receivedAt: T };
+  it.each<{ case: string; over: Partial<CardChoice>; signal?: Partial<typeof sms>; expected: boolean }>([
+    { case: 'same amount and reference', over: { amount: 20000, upiRef: '634800000001', receivedAt: at(-120_000) }, expected: true },
+    { case: 'other reference', over: { amount: 20000, upiRef: '634800000002', receivedAt: T }, expected: false },
+    { case: 'the choice has a reference, the signal none', over: { amount: 20000, upiRef: '634800000001', receivedAt: T }, signal: { upiRef: null }, expected: false },
+    { case: 'no reference on either, same signal time', over: { amount: 20000, upiRef: null, receivedAt: T }, signal: { upiRef: null }, expected: true },
+    { case: 'no reference on either, 1 ms apart', over: { amount: 20000, upiRef: null, receivedAt: at(1) }, signal: { upiRef: null }, expected: false },
+    { case: 'other amount', over: { amount: 20001, upiRef: '634800000001', receivedAt: T }, expected: false },
+  ])('$case', ({ over, signal, expected }) => {
+    expect(isOwnChoice(choice('c', over), { ...sms, ...signal })).toBe(expected);
   });
 });
 

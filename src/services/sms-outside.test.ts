@@ -286,7 +286,7 @@ describe('SmsService.publishCardState', () => {
       }],
     });
     await services.sms.publishCardState();
-    expect(walletCard.published?.holds).toEqual([{ amount: 20000, startedAt: '2026-12-20T04:30:00.000Z' }]);
+    expect(walletCard.published?.holds).toEqual([{ amount: 20000, startedAt: '2026-12-20T04:30:00.000Z', pending: true, upiRef: null, payeeUpiId: null }]);
     expect(walletCard.published?.brands.slice(0, 1)).toEqual([{ word: 'instamart', walletId: null }]);
     expect(walletCard.published?.brands).toContainEqual({ word: 'swiggy', walletId: 'food' });
   });
@@ -303,6 +303,7 @@ describe('SmsService.publishCardState', () => {
       appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
       freshMs: 10 * 60_000,
       emailFreshMs: 24 * 60 * 60_000,
+      emailHoldBeforeMs: 2 * 60 * 60_000,
     });
   });
 

@@ -124,8 +124,11 @@ export type CardState = {
   wallets: CardWallet[];
   /** Every brand word in match order, resolved to an active wallet, or null when its tag has none. */
   brands: { word: string; walletId: string | null }[];
-  /** Pending bapp payments: an SMS near one of these shows no card (rule 4). */
-  holds: { amount: Paise; startedAt: string }[];
+  /**
+   * Payments made in bapp that a signal may belong to (rule 4): every pending debit, and Pay flow
+   * debits confirmed within `holdKeepMs`. A signal that fits one opens no card.
+   */
+  holds: CardHold[];
   /**
    * Rule 6, tracked accounts: a debit opens a card only when its account counts. `picked` false
    * (before the first pick) counts every account.
@@ -138,6 +141,12 @@ export type CardState = {
 };
 
 /**
+ * A payment made in bapp, as rule 4 sees it. `pending` false: the Pay flow payment is confirmed.
+ * `upiRef` and `payeeUpiId` (the QR's UPI ID) rule out a signal that names another.
+ */
+export type CardHold = { amount: Paise; startedAt: string; pending: boolean; upiRef: string | null; payeeUpiId: string | null };
+
+/**
  * Rule constants the native card reads from the published state instead of its own source. Each
  * comes from the TypeScript rule that owns it (`CARD_RULES` in src/services/outside-card.ts).
  */
@@ -148,6 +157,11 @@ export type CardRules = {
   holdBeforeMs: number;
   /** Rule 4: or up to this long after it. */
   holdAfterMs: number;
+  /**
+   * Rule 4 for a bank email of the same amount: a bapp payment started up to this long before it.
+   * Some banks (HDFC) print only the date, so the email's time is when it was sent, which can be late.
+   */
+  emailHoldBeforeMs: number;
   /** Brand words this long or longer also match the start of a longer word. */
   brandPrefixMin: number;
   /** UPI app id to the name the card shows ("GPay"). */

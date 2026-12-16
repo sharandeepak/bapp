@@ -44,8 +44,8 @@ function hdfcEmail({ id, ms, ref = REF, account = '4321', vpa = 'sharmatea@ybl',
   };
 }
 
-const pendingPayment = (startedMs: number): Entry => ({
-  id: 'pay', walletId: 'food', kind: 'debit', status: 'pending', amount: 20000, periodKey: '2026-12', occurredAt: at(startedMs), resolvedAt: null,
+const pendingPayment = (startedMs: number, amount = 20000): Entry => ({
+  id: 'pay', walletId: 'food', kind: 'debit', status: 'pending', amount, periodKey: '2026-12', occurredAt: at(startedMs), resolvedAt: null,
   source: 'qr', verification: null, merchantUpiId: 'sharmatea@ybl', merchantName: 'Sharma Tea Stall', merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false,
 });
 
@@ -102,7 +102,9 @@ describe('MailSyncService.fetch: which bank emails ask the wallet card to open',
       expected: [id('m2')],
     },
     { case: 'a bapp payment started 1 minute before: no card, the scan confirms it (rule 4)', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-MIN)], fetchMs: 2 * MIN, expected: [] },
-    { case: 'a bapp payment started 40 minutes before: asks', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-40 * MIN)], fetchMs: 2 * MIN, expected: [id('m1')] },
+    { case: 'a bapp payment of another amount started 40 minutes before: asks', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-40 * MIN, 30000)], fetchMs: 2 * MIN, expected: [id('m1')] },
+    { case: 'a bapp payment of the same amount started 40 minutes before: no card (rule 4, a bank email can be sent late)', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-40 * MIN)], fetchMs: 2 * MIN, expected: [] },
+    { case: 'a bapp payment of the same amount started 2 hours and 1 s before: asks', emails: [{ id: 'm1', ms: 0 }], entries: [pendingPayment(-2 * HOUR - 1000)], fetchMs: 2 * MIN, expected: [id('m1')] },
     { case: 'a tracked account: asks', emails: [{ id: 'm1', ms: 0 }], accounts: [{ last4: '4321', state: 'tracked' }], fetchMs: 2 * MIN, expected: [id('m1')] },
     { case: 'an ignored account: no card (rule 6)', emails: [{ id: 'm1', ms: 0 }], accounts: [{ last4: '4321', state: 'ignored' }], fetchMs: 2 * MIN, expected: [] },
     { case: 'an account not seen before the pick: held, no card', emails: [{ id: 'm1', ms: 0, account: '5555' }], accounts: [{ last4: '4321', state: 'tracked' }], fetchMs: 2 * MIN, expected: [] },
@@ -191,7 +193,7 @@ describe('MailSyncService.fetch: one ordered request per fetch', () => {
     {
       case: 'one blocked by a pending bapp payment between two fresh: the request skips it',
       emails: [{ id: 'm1', ms: -2 * HOUR, ref: '634800000001' }, { id: 'm2', ms: 0, ref: '634800000002' }, { id: 'm3', ms: HOUR, ref: '634800000003' }],
-      entries: [pendingPayment(-MIN)],
+      entries: [pendingPayment(-MIN, 30000)],
       fetchMs: 2 * HOUR,
       expected: [[id('m1'), id('m3')]],
     },

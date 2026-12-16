@@ -3,6 +3,7 @@ import type { SignalSource } from '@/types/signals';
 
 import {
   attachesToManual,
+  joinsSaved,
   pairFor,
   recordCardDecision,
   samePayment,
@@ -10,7 +11,9 @@ import {
   signalVerification,
   strongerVerification,
   type CardedSignal,
+  type AccountSignal,
   type CardSignal,
+  type SavedSignal,
 } from './signal-dedup';
 
 const T0 = Date.parse('2026-12-20T04:30:00.000Z');
@@ -196,5 +199,56 @@ describe('strongerVerification', () => {
     { source: 'email', expected: 'email' },
   ])('a $source signal verifies as $expected', ({ source, expected }) => {
     expect(signalVerification(source)).toBe(expected);
+  });
+});
+
+// .scratch/payment-signals/spec.md, duplicate rule: a fetched bank email the scan will join to a
+// saved payment asks no card (SPEC.md section 5, bank email).
+describe('joinsSaved', () => {
+  const NO_ACCOUNT = { bankId: null, accountLast4: null };
+  const HDFC_4321 = { bankId: 'hdfc', accountLast4: '4321' };
+  const saved = (id: string, source: SignalSource, ms: number, over: Partial<SavedSignal> = {}): SavedSignal => ({ ...sig(id, source, ms), ...NO_ACCOUNT, pairedId: null, ...over });
+  const fetched = (id: string, ms: number, over: Partial<AccountSignal> = {}): AccountSignal => ({ ...sig(id, 'email', ms), ...NO_ACCOUNT, ...over });
+  const email = fetched('e1', 5 * MIN, { upiRef: REF_A });
+  it.each<{ case: string; signal: AccountSignal; saved: SavedSignal[]; expected: boolean }>([
+    { case: 'nothing saved', signal: email, saved: [], expected: false },
+    { case: 'saved already, same id', signal: email, saved: [saved('e1', 'email', 5 * MIN, { upiRef: REF_A })], expected: true },
+    { case: 'a saved email with the same reference (the other mailbox)', signal: email, saved: [saved('e9', 'email', 5 * MIN, { upiRef: REF_A })], expected: true },
+    { case: 'the SMS with the same reference, 15 minutes before', signal: email, saved: [saved('s1', 'sms', -10 * MIN, { upiRef: REF_A })], expected: true },
+    { case: 'an SMS with another reference', signal: email, saved: [saved('s1', 'sms', 4 * MIN, { upiRef: REF_B })], expected: false },
+    { case: 'a notification with no reference, 10 minutes before', signal: email, saved: [saved('n1', 'notification', -5 * MIN)], expected: true },
+    { case: 'a notification with no reference, 10 minutes and 1 ms before', signal: email, saved: [saved('n1', 'notification', -5 * MIN - 1)], expected: false },
+    { case: 'a saved SMS of another amount', signal: email, saved: [saved('s1', 'sms', 4 * MIN, { upiRef: REF_A, amount: 99900 })], expected: false },
+    {
+      case: 'an SMS whose payment has an email already: a second payment',
+      signal: fetched('e2', 5 * MIN),
+      saved: [saved('s1', 'sms', 4 * MIN), saved('e0', 'email', 4 * MIN, { upiRef: REF_B, pairedId: 's1' })],
+      expected: false,
+    },
+    {
+      case: 'a notification paired with an SMS (linked the other way), no email yet',
+      signal: fetched('e2', 5 * MIN),
+      saved: [saved('n1', 'notification', 3 * MIN, { pairedId: 's1' }), saved('s1', 'sms', 4 * MIN)],
+      expected: true,
+    },
+    // Tracked accounts: two signals naming different accounts are two payments (the scan's partnerFor).
+    { case: 'an SMS naming another account, no references, 1 minute apart', signal: fetched('e2', 5 * MIN, HDFC_4321), saved: [saved('s1', 'sms', 4 * MIN, { bankId: 'hdfc', accountLast4: '1111' })], expected: false },
+    { case: 'an SMS naming the same account', signal: fetched('e2', 5 * MIN, HDFC_4321), saved: [saved('s1', 'sms', 4 * MIN, HDFC_4321)], expected: true },
+    { case: 'an SMS naming no account', signal: fetched('e2', 5 * MIN, HDFC_4321), saved: [saved('s1', 'sms', 4 * MIN)], expected: true },
+    {
+      case: 'a notification whose payment has an SMS naming another reference',
+      signal: email,
+      saved: [saved('n1', 'notification', 4 * MIN), saved('s1', 'sms', 4 * MIN, { upiRef: REF_B, pairedId: 'n1' })],
+      expected: false,
+    },
+    {
+      case: 'a notification whose payment has an SMS naming another account',
+      signal: fetched('e2', 5 * MIN, HDFC_4321),
+      saved: [saved('n1', 'notification', 4 * MIN), saved('s1', 'sms', 4 * MIN, { bankId: 'hdfc', accountLast4: '1111', pairedId: 'n1' })],
+      expected: false,
+    },
+    { case: 'a notification linked to a signal not loaded: its payment takes none', signal: fetched('e2', 5 * MIN), saved: [saved('n1', 'notification', 4 * MIN, { pairedId: 'gone' })], expected: false },
+  ])('$case', ({ signal, saved: list, expected }) => {
+    expect(joinsSaved(signal, list)).toBe(expected);
   });
 });

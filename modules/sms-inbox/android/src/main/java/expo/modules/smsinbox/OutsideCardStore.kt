@@ -12,10 +12,22 @@ data class CardState(
   val resetsAtMs: Long?, // when the period ends and wallets reset
   val wallets: List<CardWallet>,
   val brands: List<Pair<String, String?>>, // word to wallet id; null when its tag has no wallet, so the word still wins
-  val holds: List<Pair<Long, Long>>, // amount in paise, start time in epoch ms
+  val holds: List<CardHold>, // rule 4: bapp payments, pending or confirmed by the Pay flow
   val rules: CardRules,
   val accounts: CardAccounts = CardAccounts(picked = false, list = emptyList()), // rule 6, tracked accounts
   val smsBanks: Map<String, String> = emptyMap(), // bank SMS header ("HDFCBK") to bank id
+)
+
+/**
+ * A payment made in bapp, as rule 4 sees it (`CardHold` in src/types/payments.ts). `pending` false:
+ * a Pay flow payment already confirmed. `upiRef` and `payeeUpiId` rule out a signal that names another.
+ */
+data class CardHold(
+  val amount: Long,
+  val startedAtMs: Long,
+  val pending: Boolean = true,
+  val upiRef: String? = null,
+  val payeeUpiId: String? = null,
 )
 
 /** Rule 6: the tracked accounts and whether the first pick is done. Before it, every account counts. */
@@ -36,6 +48,7 @@ data class CardRules(
   val appNames: Map<String, String>, // UPI app id to the name the card shows ("GPay")
   val freshMs: Long, // rule 5: a bank SMS or UPI notification at most this old opens a card; every source allows this much ahead of the clock
   val emailFreshMs: Long = freshMs, // rule 5 for a bank email (a day), inclusive
+  val emailHoldBeforeMs: Long = holdBeforeMs, // rule 4 for a bank email of the same amount: a bapp payment started up to this long before it
 ) {
   /** Rule 5's window for `source` (`cardFreshMs` in src/services/outside-card.ts). */
   fun freshMsFor(source: String): Long = if (source == "email") emailFreshMs else freshMs
@@ -237,9 +250,12 @@ object CardStateJson {
         val word = textOrNull(b, "word") ?: return@mapNotNull null
         word to textOrNull(b, "walletId")
       },
+      // A copy written before confirmed payments were published has no `pending` key: every hold is pending.
       holds = (0 until holds.length()).mapNotNull { i ->
         val h = holds.optJSONObject(i) ?: return@mapNotNull null
-        isoToMs(h.optString("startedAt"))?.let { h.optLong("amount", 0L) to it }
+        isoToMs(h.optString("startedAt"))?.let {
+          CardHold(h.optLong("amount", 0L), it, h.optBoolean("pending", true), textOrNull(h, "upiRef"), textOrNull(h, "payeeUpiId"))
+        }
       },
       rules = rules,
       accounts = CardAccounts(
@@ -265,6 +281,8 @@ object CardStateJson {
     val freshMs = o.optLong("freshMs", 0L)
     // A copy written before design pass 1 has no email window: a bank email keeps the 10-minute one.
     val emailFreshMs = o.optLong("emailFreshMs", freshMs).takeIf { it > 0L } ?: freshMs
+    // A copy written before the email hold window: a bank email keeps the 30-minute one.
+    val emailHoldBeforeMs = o.optLong("emailHoldBeforeMs", holdBeforeMs).takeIf { it > 0L } ?: holdBeforeMs
     if (samePaymentMs <= 0L || holdBeforeMs <= 0L || holdAfterMs <= 0L || brandPrefixMin <= 0 || freshMs <= 0L) return null
     val names = o.optJSONObject("appNames") ?: JSONObject()
     return CardRules(
@@ -275,6 +293,7 @@ object CardStateJson {
       appNames = names.keys().asSequence().mapNotNull { key -> textOrNull(names, key)?.let { key to it } }.toMap(),
       freshMs = freshMs,
       emailFreshMs = emailFreshMs,
+      emailHoldBeforeMs = emailHoldBeforeMs,
     )
   }
 

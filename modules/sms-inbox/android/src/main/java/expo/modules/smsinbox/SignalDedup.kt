@@ -79,14 +79,15 @@ object RecentCards {
 
   /**
    * Decides and records in one step. `eligible` is every other card rule (CardDecision.block and
-   * access). `nowMs` is the phone clock. `windowMs` is the published duplicate window and `keepMs`
-   * how long a carded signal is kept. Returns true when the card should open.
+   * access). `remember`: keep the signal even when no card opens (`CardDecision.remembers`).
+   * `nowMs` is the phone clock. `windowMs` is the published duplicate window and `keepMs` how long
+   * a carded signal is kept. Returns true when the card should open.
    */
   @Synchronized
-  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean, windowMs: Long, keepMs: Long): Boolean {
+  fun decide(context: Context, signal: CardSignal, nowMs: Long, eligible: Boolean, windowMs: Long, keepMs: Long, remember: Boolean = false): Boolean {
     val recent = read(context)
     val open = eligible && SignalDedup.shouldOpenCard(signal, recent, nowMs, windowMs, keepMs)
-    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open, windowMs, keepMs))
+    write(context, SignalDedup.recordCardDecision(signal, recent, nowMs, open || remember, windowMs, keepMs))
     return open
   }
 

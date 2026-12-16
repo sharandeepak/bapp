@@ -11,9 +11,26 @@ object OutsideCard {
   private val SPLIT = Regex("[^a-z0-9]+")
   private val SPLIT_KEEP_CASE = Regex("[^A-Za-z0-9]+")
 
-  /** Rule 4: a bapp payment started between `holdBeforeMs` before and `holdAfterMs` after the signal. */
-  fun nearHold(state: CardState, signalAtMs: Long): Boolean =
-    state.holds.any { (_, startedAt) -> signalAtMs - startedAt <= state.rules.holdBeforeMs && startedAt - signalAtMs <= state.rules.holdAfterMs }
+  /**
+   * Rule 4, `nearHold` in src/services/outside-card.ts: `signal` may be a payment made in bapp. A
+   * pending payment of any amount started between `holdBeforeMs` before and `holdAfterMs` after
+   * it; or a payment, pending or confirmed, of the same amount whose reference and UPI ID do not
+   * differ, with the same reference or started in that window (`emailHoldBeforeMs` before a bank email).
+   */
+  fun nearHold(state: CardState, signal: CardSignal): Boolean {
+    val rules = state.rules
+    fun within(startedAt: Long, beforeMs: Long) = signal.atMs - startedAt <= beforeMs && startedAt - signal.atMs <= rules.holdAfterMs
+    val sameBefore = if (signal.source == "email") Math.max(rules.emailHoldBeforeMs, rules.holdBeforeMs) else rules.holdBeforeMs
+    return state.holds.any { h ->
+      when {
+        h.pending && within(h.startedAtMs, rules.holdBeforeMs) -> true
+        h.amount != signal.amount || !sameText(h.upiRef, signal.upiRef) || !sameText(h.payeeUpiId, signal.payeeUpiId) -> false
+        else -> (h.upiRef != null && signal.upiRef != null) || within(h.startedAtMs, sameBefore)
+      }
+    }
+  }
+
+  private fun sameText(a: String?, b: String?) = a == null || b == null || a.equals(b, ignoreCase = true)
 
   /**
    * The first brand word that matches. Null when none does, or when the first matching word's tag

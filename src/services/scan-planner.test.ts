@@ -796,6 +796,28 @@ describe('planScan: payments made outside bapp', () => {
       writes: ['save n-1 unassigned', 'assign n-1 -> food', 'match s1 -> pay confirmed sms'], added: ['e-n-1'],
     },
     {
+      // SPEC.md section 12: the HDFC email of a Pay payment, sent 40 minutes later, is past the match window.
+      case: 'rule 4: a confirmed Pay flow payment of the same amount keeps its late bank email out of brand',
+      scan: { now: at(45 * MIN), confirmed: [confirmed('pay', { verification: 'notification' })], signals: [signal('e-1', 40 * MIN, { payeeName: 'Swiggy' })] },
+      writes: ['save e-1 unassigned'], unassigned: ['e-1'],
+    },
+    {
+      case: 'rule 4: a confirmed Pay flow payment of another amount does not hold back brand',
+      scan: { now: at(45 * MIN), confirmed: [confirmed('pay', { amount: 50000, verification: 'notification' })], signals: [signal('e-1', 40 * MIN, { payeeName: 'Swiggy' })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food'], added: ['e-e-1'],
+    },
+    {
+      case: 'rule 4: a confirmed expense added by hand does not hold back brand',
+      scan: { now: at(45 * MIN), confirmed: [manual('hand', { amount: 20000 })], signals: [signal('e-1', 40 * MIN, { payeeName: 'Swiggy' })] },
+      writes: ['save e-1 unassigned', 'assign e-1 -> food'], added: ['e-e-1'],
+    },
+    {
+      // The SMS and the late HDFC email read in one scan: the payment the SMS confirms is a Pay flow payment from then on.
+      case: 'rule 4: a pending payment this read confirms still keeps its late bank email of the same amount out of brand',
+      scan: { now: at(45 * MIN), pending: [debit('pay')], signals: [signal('s1', MIN, { payeeUpiId: 'tea@okaxis' }), signal('e-1', 40 * MIN, { payeeName: 'Swiggy' })] },
+      writes: ['match s1 -> pay confirmed sms', 'save e-1 unassigned'], unassigned: ['e-1'],
+    },
+    {
       case: 'a card choice is used up by a pending payment the signal confirms',
       scan: { pending: [debit('pay')], choices: [choice('c1', MIN, 'travel')], signals: [signal('s1', MIN)] },
       writes: ['match s1 -> pay confirmed sms', 'drop c1'],
@@ -1042,6 +1064,11 @@ describe('scanWindows', () => {
       case: 'saved signals within 10 minutes, confirmed debits from 30 minutes before the first to 1 minute after the last',
       signals: [signal('s2', 5 * MIN), signal('s1', 0)],
       expected: { saved: { from: at(-10 * MIN), to: at(15 * MIN) }, confirmed: { from: at(-30 * MIN), to: at(6 * MIN) } },
+    },
+    {
+      case: 'with a bank email, confirmed debits from 2 hours before the first (rule 4: a bank email can be sent late)',
+      signals: [signal('s1', 5 * MIN), signal('e1', 0, { source: 'email' })],
+      expected: { saved: { from: at(-10 * MIN), to: at(15 * MIN) }, confirmed: { from: at(-120 * MIN), to: at(6 * MIN) } },
     },
   ])('$case', ({ signals, expected }) => {
     expect(scanWindows(signals)).toEqual(expected);

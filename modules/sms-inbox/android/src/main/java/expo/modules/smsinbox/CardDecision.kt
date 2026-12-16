@@ -18,16 +18,23 @@ object CardDecision {
    * The first rule `signal` fails, or null: "source-off" (its setting; a bank email's gate is its
    * connected mailbox, so it has none here), "stale" (signal time older than its source's window,
    * `CardRules.freshMsFor`, or more than `freshMs` ahead of the clock), "pending" (a bapp payment
-   * pending near it), "account" (its account does not count).
+   * it may belong to, `OutsideCard.nearHold`), "account" (its account does not count).
    */
   fun block(signal: CardSignal, account: SignalAccount, state: CardState, nowMs: Long): String? {
     if ((signal.source == "sms" && !state.enabled) || (signal.source == "notification" && !state.notificationsEnabled)) return "source-off"
     val ageMs = nowMs - signal.atMs
     if (ageMs > state.rules.freshMsFor(signal.source) || -ageMs > state.rules.freshMs) return "stale"
-    if (OutsideCard.nearHold(state, signal.atMs)) return "pending"
+    if (OutsideCard.nearHold(state, signal)) return "pending"
     if (!accountCounts(account, state.accounts)) return "account"
     return null
   }
+
+  /**
+   * Whether the duplicate list keeps a signal with this verdict (`cardRemembers` in
+   * src/services/outside-card.ts): one that opened a card, and one held back for a bapp payment, so
+   * the payment's next signal pairs with it once the payment is confirmed and its hold changes.
+   */
+  fun remembers(verdict: String): Boolean = verdict == "open" || verdict == "pending"
 
   /** "open", "carded" (the payment opened a card already), or the rule `block` names. */
   fun decide(signal: CardSignal, account: SignalAccount, state: CardState, recent: List<CardedSignal>, nowMs: Long): String =

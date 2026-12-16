@@ -2,6 +2,7 @@
 // SignalDedup.kt keeps a Kotlin copy for the card. It reads the window from the card's published
 // state (CARD_RULES), and both run the rows of modules/sms-inbox/contract/card-rules.json.
 import type { Entry, Verification } from '@/types/ledger';
+import type { SignalOrigin } from '@/types/payments';
 import type { SignalKey, SignalSource } from '@/types/signals';
 
 /** Rule 2: with a reference missing, two signals of one payment arrive within 10 minutes (inclusive). */
@@ -68,6 +69,47 @@ export function recordCardDecision(signal: CardSignal, recentlyCarded: CardedSig
   const partner = cardedPartner(signal, recent);
   if (partner) return recent.map((c) => (c.id === partner.id ? { ...c, pairedWith: [...c.pairedWith, signal.source] } : c));
   return opened ? [...recent, { ...signal, pairedWith: [] }] : recent;
+}
+
+/** A signal as `joinsSaved` sees it: its key and the account it names (tracked accounts). */
+export type AccountSignal = CardSignal & Pick<SignalOrigin, 'bankId' | 'accountLast4'>;
+/** A saved signal as `joinsSaved` sees it: its key, its account and the signal it is linked to. */
+export type SavedSignal = AccountSignal & { pairedId: string | null };
+
+/**
+ * The scan will not count `signal` as a new payment, so it asks no card. Either a signal with its
+ * id, or from its source with its reference, is saved already (a repeat). Or it is the same payment
+ * (`samePayment`) as a saved signal whose payment takes it, as the scan's `partnerFor` decides: no
+ * signal linked to that payment has `signal`'s source, or names another reference, payee UPI ID or
+ * account (two signals naming different accounts are two payments). A payment with a link to a
+ * signal not in `saved` takes none. `saved` holds the saved signals near it and every signal linked
+ * to them.
+ */
+export function joinsSaved(signal: AccountSignal, saved: SavedSignal[]): boolean {
+  if (saved.some((s) => s.id === signal.id || (s.source === signal.source && s.upiRef !== null && s.upiRef === signal.upiRef))) return true;
+  const byId = new Map(saved.map((s) => [s.id, s]));
+  const backLinks = new Map<string, string[]>();
+  for (const s of saved) if (s.pairedId !== null) backLinks.set(s.pairedId, [...(backLinks.get(s.pairedId) ?? []), s.id]);
+  /** One payment's saved signals, or null when a link names a signal not in `saved`. */
+  const payment = (start: string): SavedSignal[] | null => {
+    const found = new Map<string, SavedSignal>();
+    const queue = [start];
+    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+      if (found.has(next)) continue;
+      const s = byId.get(next);
+      if (!s) return null;
+      found.set(next, s);
+      if (s.pairedId !== null) queue.push(s.pairedId);
+      queue.push(...(backLinks.get(next) ?? []));
+    }
+    return [...found.values()];
+  };
+  const named = (s: AccountSignal) => s.bankId !== null && s.accountLast4 !== null;
+  const conflicts = (s: SavedSignal) =>
+    (named(signal) && named(s) && (s.bankId !== signal.bankId || s.accountLast4 !== signal.accountLast4)) ||
+    (signal.upiRef !== null && s.upiRef !== null && signal.upiRef !== s.upiRef) ||
+    (signal.payeeUpiId !== null && s.payeeUpiId !== null && signal.payeeUpiId.toLowerCase() !== s.payeeUpiId.toLowerCase());
+  return saved.some((s) => samePayment(signal, s) && (payment(s.id)?.every((m) => m.source !== signal.source && !conflicts(m)) ?? false));
 }
 
 /**

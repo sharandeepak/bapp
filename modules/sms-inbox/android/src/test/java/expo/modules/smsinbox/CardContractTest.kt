@@ -44,8 +44,8 @@ class CardContractTest {
     assertEquals(true, state.wallets[1].isOther)
     assertEquals(-2000L, state.wallets[1].left)
     assertEquals(listOf("instamart" to null, "swiggy" to "food"), state.brands)
-    assertEquals(listOf(20000L to isoToMs("2026-12-20T04:00:00.000Z")), state.holds)
-    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L, 86_400_000L), state.rules)
+    assertEquals(listOf(CardHold(20000L, isoToMs("2026-12-20T04:00:00.000Z"), true, null, null)), state.holds)
+    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L, 86_400_000L, 7_200_000L), state.rules)
     assertEquals(86_400_000L, state.rules.freshMsFor("email"))
     assertEquals(600_000L, state.rules.freshMsFor("sms"))
     assertEquals(86_400_000L + 600_000L, state.rules.keepCardedMs)
@@ -67,6 +67,22 @@ class CardContractTest {
   fun stateWithoutEmailWindowUsesTheSmsWindow() {
     val old = JSONObject(contract.getJSONObject("state").toString()).apply { getJSONObject("rules").remove("emailFreshMs") }
     assertEquals(600_000L, CardStateJson.parse(old.toString())!!.rules.freshMsFor("email"))
+  }
+
+  /** A copy published before the email hold window: a bank email keeps the 30-minute one. */
+  @Test
+  fun stateWithoutEmailHoldWindowUsesTheHoldWindow() {
+    val old = JSONObject(contract.getJSONObject("state").toString()).apply { getJSONObject("rules").remove("emailHoldBeforeMs") }
+    assertEquals(1_800_000L, CardStateJson.parse(old.toString())!!.rules.emailHoldBeforeMs)
+  }
+
+  /** A copy published before confirmed payments were holds: each hold is pending, with no reference or UPI ID. */
+  @Test
+  fun holdWithoutStatusIsPending() {
+    val old = JSONObject(contract.getJSONObject("state").toString()).apply {
+      put("holds", JSONArray().put(JSONObject().put("amount", 20000L).put("startedAt", "2026-12-20T04:00:00.000Z")))
+    }
+    assertEquals(listOf(CardHold(20000L, isoToMs("2026-12-20T04:00:00.000Z"), true, null, null)), CardStateJson.parse(old.toString())!!.holds)
   }
 
   @Test
@@ -105,9 +121,20 @@ class CardContractTest {
   fun nearHold() {
     for (row in rows("nearHold")) {
       val holds = row.getJSONArray("holds").let { array ->
-        (0 until array.length()).map { array.getJSONObject(it).let { h -> h.getLong("amount") to isoToMs(h.getString("startedAt")) } }
+        (0 until array.length()).map {
+          array.getJSONObject(it).let { h -> CardHold(h.getLong("amount"), isoToMs(h.getString("startedAt")), h.getBoolean("pending"), text(h, "upiRef"), text(h, "payeeUpiId")) }
+        }
       }
-      assertEquals(row.getString("case"), row.getBoolean("expected"), OutsideCard.nearHold(state.copy(holds = holds), isoToMs(row.getString("signalAt"))))
+      val s = row.getJSONObject("signal")
+      val signal = CardSignal("s", s.getString("source"), s.getLong("amount"), text(s, "upiRef"), text(s, "payeeUpiId"), isoToMs(s.getString("at")))
+      assertEquals(row.getString("case"), row.getBoolean("expected"), OutsideCard.nearHold(state.copy(holds = holds), signal))
+    }
+  }
+
+  @Test
+  fun cardRemembers() {
+    for (row in rows("cardRemembers")) {
+      assertEquals(row.getString("case"), row.getBoolean("expected"), CardDecision.remembers(row.getString("verdict")))
     }
   }
 

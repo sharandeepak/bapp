@@ -7,7 +7,7 @@ import type { PaymentSignal, CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { knownWallet } from './categories';
-import { choiceForSms, isStaleChoice, nearPendingPayment } from './outside-card';
+import { bappHolds, CARD_RULES, choiceForSms, isOwnChoice, isStaleChoice, nearHold } from './outside-card';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
 import { repeatedAlerts, type AlertFields } from './same-alert';
@@ -101,8 +101,9 @@ const byArrival = (a: ReadSignal, b: ReadSignal) => (a.receivedAt < b.receivedAt
  * What the scan service loads around the fresh signals (`freshSignals`). `saved`: signals saved
  * within 10 minutes, which a fresh one may pair with (duplicate rule); signals with the same id or
  * reference come from `PaymentSignalsRepository.listSeen`. `confirmed`: debits that started between 30
- * minutes before the first signal and 1 minute after the last, which a late signal may raise or
- * join. Null with no signals: a read of repeats only loads neither.
+ * minutes before the first signal (2 hours with a bank email: rule 4's email window) and 1 minute
+ * after the last, which a late signal may raise or join. Null with no signals: a read of repeats
+ * only loads neither.
  */
 export function scanWindows(signals: ReadSignal[]): { saved: TimeWindow; confirmed: TimeWindow } | null {
   if (signals.length === 0) return null;
@@ -110,7 +111,7 @@ export function scanWindows(signals: ReadSignal[]): { saved: TimeWindow; confirm
   const [first, last] = [times[0], times[times.length - 1]];
   return {
     saved: { from: shift(first, -SAME_PAYMENT_MS), to: shift(last, SAME_PAYMENT_MS) },
-    confirmed: { from: shift(first, -MATCH_AFTER_MS), to: shift(last, MATCH_BEFORE_MS) },
+    confirmed: { from: shift(first, -(signals.some((s) => s.source === 'email') ? Math.max(MATCH_AFTER_MS, CARD_RULES.emailHoldBeforeMs) : MATCH_AFTER_MS)), to: shift(last, MATCH_BEFORE_MS) },
   };
 }
 
@@ -233,6 +234,12 @@ class ScanPlan {
   /** Every account the scan knows, with accounts this scan noted as undecided. */
   private readonly accounts: TrackedAccount[];
   /**
+   * Rule 4 for brand: pending payments this read confirms, and ones you marked paid while it read,
+   * as the confirmed payments they become. Their late signals stay out of brand like any confirmed
+   * Pay flow payment's.
+   */
+  private paid: Entry[];
+  /**
    * `planRelease`: released signals not placed yet. Their held rows sit in `handled`, so a payment
    * keeps the signals they link to, but nothing pairs with them until each is placed.
    */
@@ -250,6 +257,8 @@ class ScanPlan {
     this.entries = new Map([...input.pending, ...input.confirmed, ...input.entries].map((e) => [e.id, e]));
     this.free = [...input.choices];
     this.accounts = [...input.accounts];
+    const unclaimedIds = new Set(unclaimed.map((e) => e.id));
+    this.paid = input.pending.filter((e) => !unclaimedIds.has(e.id)).map((e) => ({ ...e, status: 'confirmed' }));
   }
 
   *run(): Steps<ScanSummary> {
@@ -400,8 +409,10 @@ class ScanPlan {
     if (partner.payeeUpiId === null && row.payeeUpiId !== null) partnerPatch.payeeUpiId = row.payeeUpiId;
     if (partner.payeeName === null && row.payeeName !== null) partnerPatch.payeeName = row.payeeName;
     // Only a partner still in To review needs a choice. The card opened for the partner, so its own
-    // choice comes first. A placed partner takes none, so the next payment's choice stays free.
+    // choice comes first. A placed partner takes none, so the next payment's choice stays free; a
+    // choice the card made for this very signal is used up all the same, so it does not wait a day.
     const choice = partner.status === 'unassigned' ? (this.take(partner) ?? this.take(row)) : null;
+    if (partner.status !== 'unassigned') this.takeOwn(row);
 
     // An entry the scan does not know is gone (you deleted the expense), so the signal links to none:
     // the repository refuses a link to a missing entry.
@@ -484,12 +495,12 @@ class ScanPlan {
   }
 
   /**
-   * A saved signal: the card choice's wallet, else its brand's wallet (skipped near a pending payment,
-   * or with `review`: the account is unclear), else it stays in To review (null).
+   * A saved signal: the card choice's wallet, else its brand's wallet (skipped when it may be a bapp
+   * payment, rule 4, or with `review`: the account is unclear), else it stays in To review (null).
    */
   private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review = false): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
-    if (!wallet && !review && !nearPendingPayment(pending, row.receivedAt)) {
+    if (!wallet && !review && !nearHold(bappHolds(pending, [...this.input.confirmed, ...this.paid], null), { ...row, at: row.receivedAt }, CARD_RULES)) {
       const known = knownWallet({ wallets: this.input.wallets, payeeName: row.payeeName, payeeUpiId: row.payeeUpiId });
       wallet = known ? this.activeWallet(known.walletId) : null;
     }
@@ -575,6 +586,15 @@ class ScanPlan {
     return [...found.values()];
   }
 
+  /** Uses up a free choice the card made for `sms` itself (`isOwnChoice`), if there is one. */
+  private takeOwn(sms: PaymentSignal): void {
+    const own = this.free.find((c) => isOwnChoice(c, sms));
+    if (own) {
+      this.free = this.free.filter((c) => c.id !== own.id);
+      this.used.add(own.id);
+    }
+  }
+
   /** Takes the best free choice for `sms`. */
   private take(sms: PaymentSignal): CardChoice | null {
     const choice = choiceForSms(this.free, sms);
@@ -594,6 +614,7 @@ class ScanPlan {
     this.pending = this.pending.filter((e) => e.id !== entryId);
     this.near = this.near.filter((e) => e.id !== entryId);
     this.unclaimed = this.unclaimed.filter((e) => e.id !== entryId);
+    this.paid = [...this.paid.filter((e) => e.id !== entryId), ...(current?.status === 'confirmed' ? [current] : [])];
     if (current) this.entries.set(current.id, current);
     else this.entries.delete(entryId);
     if (current?.status === 'confirmed') this.track(current);

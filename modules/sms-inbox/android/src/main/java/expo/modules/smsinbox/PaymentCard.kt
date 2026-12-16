@@ -86,13 +86,12 @@ object PaymentCard {
       RecentCards.decide(context, signal, nowMs, eligible = true, windowMs = rules.samePaymentMs, keepMs = rules.keepCardedMs)
       return false
     }
-    val eligible =
-      sourceEnabled &&
-        CardDecision.block(signal, account, state, nowMs) == null &&
-        state.wallets.isNotEmpty() &&
-        Settings.canDrawOverlays(context)
-    // Always decide, so a second signal pairs with the first even when this one asks nothing.
-    if (!RecentCards.decide(context, signal, nowMs, eligible, rules.samePaymentMs, rules.keepCardedMs)) return false
+    val block = CardDecision.block(signal, account, state, nowMs)
+    val eligible = sourceEnabled && block == null && state.wallets.isNotEmpty() && Settings.canDrawOverlays(context)
+    // Always decide, so a second signal pairs with the first even when this one asks nothing. A
+    // signal held back for a bapp payment is kept, so that payment's next signal asks nothing either.
+    val remember = block != null && CardDecision.remembers(block)
+    if (!RecentCards.decide(context, signal, nowMs, eligible, rules.samePaymentMs, rules.keepCardedMs, remember)) return false
 
     val known = OutsideCard.knownWallet(state, debit)
     val choiceId = UUID.randomUUID().toString()

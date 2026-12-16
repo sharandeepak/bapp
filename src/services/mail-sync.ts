@@ -33,6 +33,7 @@ import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import { CARD_FRESH_MS, cardBlock, EMAIL_CARD_FRESH_MS, isFreshSignal } from './outside-card';
 import { repeatedAlerts } from './same-alert';
+import { joinsSaved, SAME_PAYMENT_MS, type SavedSignal } from './signal-dedup';
 import type { SettingsService } from './settings-service';
 import type { ScanResult, SmsService } from './sms-service';
 import { DISCOVERY, planSearch } from './mail-search-plan';
@@ -156,7 +157,7 @@ export class MailSyncService {
   private gmailAt: string | null = null;
 
   constructor(
-    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications' | 'backgroundJobs' | 'backgroundLog' | 'walletCard' | 'paymentNotifications'>,
+    private readonly repos: Pick<Repositories, 'mail' | 'trackedAccounts' | 'phoneNotifications' | 'backgroundJobs' | 'backgroundLog' | 'walletCard' | 'paymentNotifications' | 'paymentSignals'>,
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending' | 'cardState'>,
@@ -672,8 +673,9 @@ export class MailSyncService {
   /**
    * Spec, mail sync step 9: asks the wallet card to queue every outside payment this fetch found
    * that may open a card: signal time within 24 hours (a bank email's rule 5 window), no bapp
-   * payment pending near it, account counting, one request per alert when both mailboxes have it
-   * (this fetch or one queued before) (SPEC.md section 5, card rules 4 to 6). They go in one
+   * payment it may belong to, account counting, one request per alert when both mailboxes have it
+   * (this fetch or one queued before) (SPEC.md section 5, card rules 4 to 6), and not the same
+   * payment as a signal the scan saved already (duplicate rule: the scan joins it to that payment). They go in one
    * request, oldest first, so the card shows them in the order you paid. Older debits ask nothing;
    * the scan places them by brand or sends them to To review. The native card applies the same
    * rules again with its own clock, its settings and the duplicate rule, and stays shut while bapp
@@ -688,9 +690,9 @@ export class MailSyncService {
     const ids = new Set(queued.map((s) => s.id));
     const earlier = (await this.queue.since(shift(now, -QUEUE_KEEP_MS))).filter((s) => !ids.has(s.id));
     const repeats = repeatedAlerts(fresh, earlier);
-    const state = await this.scanner.cardState();
+    const [state, saved] = await Promise.all([this.scanner.cardState(), this.savedNear(fresh)]);
     const requests = fresh
-      .filter((signal) => !repeats.has(signal.id) && cardBlock({ ...signal, at: signal.receivedAt }, state, now) === null)
+      .filter((signal) => !repeats.has(signal.id) && cardBlock({ ...signal, at: signal.receivedAt }, state, now) === null && !joinsSaved({ ...signal, at: signal.receivedAt }, saved))
       .map((signal): CardRequest => ({
         signalId: signal.id,
         source: signal.source,
@@ -706,6 +708,19 @@ export class MailSyncService {
     if (requests.length > 0) await this.repos.walletCard.show(requests);
     // The background log counts the debits asked; the native card decides which join its queue.
     return requests.length;
+  }
+
+  /** Saved signals `signals` may pair with or repeat (`joinsSaved`): near in time, or with their ids or references, and every signal linked to those. */
+  private async savedNear(signals: ReadSignal[]): Promise<SavedSignal[]> {
+    const { paymentSignals } = this.repos;
+    const times = signals.map((s) => s.receivedAt).sort();
+    const [nearby, seen] = await Promise.all([
+      paymentSignals.listReceivedBetween(shift(times[0], -SAME_PAYMENT_MS), shift(times[times.length - 1], SAME_PAYMENT_MS)),
+      paymentSignals.listSeen(signals.map((s) => s.id), signals.flatMap((s) => s.upiRef ?? [])),
+    ]);
+    const near = [...new Map([...nearby, ...seen].map((s) => [s.id, s])).values()];
+    const linked = near.length > 0 ? await paymentSignals.listLinked(near.map((s) => s.id)) : [];
+    return [...new Map([...near, ...linked].map((s) => [s.id, s])).values()].map((s) => ({ ...s, at: s.receivedAt }));
   }
 
   private async fetchMailbox(trigger: FetchTrigger, askedAt: string, mailbox: Mailbox, result: MailFetchResult, from: FetchFrom, since: string | undefined, queued: ReadSignal[]): Promise<void> {

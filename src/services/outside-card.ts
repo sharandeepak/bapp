@@ -2,9 +2,9 @@
 import { nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
 import type { TrackedAccount } from '@/types/accounts';
 import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
-import type { CardChoice, CardRules, CardState, SignalOrigin } from '@/types/payments';
+import type { CardChoice, CardHold, CardRules, CardState, SignalOrigin } from '@/types/payments';
 import type { ThemePreference } from '@/types/settings';
-import type { SignalSource } from '@/types/signals';
+import type { SignalKey, SignalSource } from '@/types/signals';
 
 import { balancesByWallet, spendCountsByWallet } from './balance';
 import { BANKS } from './banks';
@@ -29,6 +29,12 @@ export const CARD_FRESH_MS = 10 * 60_000;
  * mailbox from opening a card for each debit.
  */
 export const EMAIL_CARD_FRESH_MS = 24 * 60 * 60_000;
+/**
+ * Rule 4 for a bank email: a bapp payment of the same amount that started up to 2 hours before it.
+ * HDFC prints only the date, so the email's time is when the bank sent it, which can be well after
+ * the payment.
+ */
+export const EMAIL_HOLD_BEFORE_MS = 2 * 60 * 60_000;
 
 /**
  * The rule numbers the native card applies, published in its state so Kotlin keeps no copy. Each
@@ -43,6 +49,7 @@ export const CARD_RULES: CardRules = {
   appNames: UPI_APP_NAMES,
   freshMs: CARD_FRESH_MS,
   emailFreshMs: EMAIL_CARD_FRESH_MS,
+  emailHoldBeforeMs: EMAIL_HOLD_BEFORE_MS,
 };
 
 /** Rule 5's window for a signal from `source`: a day for a bank email, 10 minutes for the rest. */
@@ -84,22 +91,64 @@ export function choiceForSms(choices: CardChoice[], sms: SmsKey): CardChoice | n
   return best;
 }
 
+/**
+ * A choice the card made for this very signal: the same amount, and the same reference, or with
+ * none on either, the same signal time (the card stores the signal time it opened for).
+ */
+export function isOwnChoice(choice: CardChoice, sms: SmsKey): boolean {
+  if (choice.amount !== sms.amount || choice.upiRef !== sms.upiRef) return false;
+  return choice.upiRef !== null || Date.parse(choice.receivedAt) === Date.parse(sms.receivedAt);
+}
+
 /** Older than 1 day. A choice dated after `now` (clock moved back) is kept. */
 export function isStaleChoice(choice: CardChoice, now: string): boolean {
   return Date.parse(now) - Date.parse(choice.decidedAt) > CHOICE_TTL_MS;
 }
 
 /**
- * Rule 4: a bapp payment is pending that started between 30 minutes before and 1 minute after the
- * SMS, whatever its amount. The card stays hidden for such an SMS, and a scan does not add it by
- * brand either, so a payment whose SMS does not fit is never counted twice (SPEC.md section 12).
+ * How long the published state lists a confirmed Pay flow payment: the longest rule 5 window plus
+ * the email hold window, so a bank email read up to a day late still finds its payment.
  */
-export function nearPendingPayment(pending: Entry[], smsAt: string): boolean {
-  const at = Date.parse(smsAt);
-  return pending.some((e) => {
-    if (e.kind !== 'debit' || e.status !== 'pending') return false;
-    const started = Date.parse(e.occurredAt);
-    return started >= at - MATCH_AFTER_MS && started <= at + MATCH_BEFORE_MS;
+export function holdKeepMs(rules: Pick<CardRules, 'freshMs' | 'emailFreshMs' | 'emailHoldBeforeMs'>): number {
+  return Math.max(rules.freshMs, rules.emailFreshMs) + rules.emailHoldBeforeMs;
+}
+
+const isPayFlowDebit = (e: Entry) => e.kind === 'debit' && e.status === 'confirmed' && e.source === 'qr';
+const toHold = (e: Entry): CardHold => ({ amount: e.amount, startedAt: e.occurredAt, pending: e.status === 'pending', upiRef: e.upiRef, payeeUpiId: e.merchantUpiId });
+
+/**
+ * The payments made in bapp that rule 4 reads: every pending debit in `pending`, then the Pay flow
+ * debits in `confirmed` (source `qr`, confirmed) that started at or after `since`, oldest first.
+ */
+export function bappHolds(pending: Entry[], confirmed: Entry[], since: string | null): CardHold[] {
+  const from = since === null ? -Infinity : Date.parse(since);
+  const paid = confirmed.filter((e) => isPayFlowDebit(e) && Date.parse(e.occurredAt) >= from).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
+  return [...pending.filter((e) => e.kind === 'debit' && e.status === 'pending'), ...paid].map(toHold);
+}
+
+/** A signal as rule 4 sees it. */
+export type HoldSignal = Pick<SignalKey, 'source' | 'amount' | 'upiRef' | 'payeeUpiId' | 'at'>;
+
+const sameText = (a: string | null, b: string | null) => a === null || b === null || a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Rule 4: `signal` may be a payment made in bapp, so it opens no card and the scan does not add it
+ * by brand (SPEC.md section 12). Either:
+ * - a pending payment, of any amount, started between `holdBeforeMs` (30 minutes) before and
+ *   `holdAfterMs` (1 minute) after the signal; or
+ * - a payment, pending or confirmed, of the same amount, whose reference and UPI ID do not differ
+ *   from the signal's, and with the same reference, or started in that window (`emailHoldBeforeMs`,
+ *   2 hours, before a bank email).
+ */
+export function nearHold(holds: CardHold[], signal: HoldSignal, rules: Pick<CardRules, 'holdBeforeMs' | 'holdAfterMs' | 'emailHoldBeforeMs'>): boolean {
+  const at = Date.parse(signal.at);
+  const within = (started: number, beforeMs: number) => started >= at - beforeMs && started <= at + rules.holdAfterMs;
+  const sameBefore = signal.source === 'email' ? Math.max(rules.emailHoldBeforeMs, rules.holdBeforeMs) : rules.holdBeforeMs;
+  return holds.some((h) => {
+    const started = Date.parse(h.startedAt);
+    if (h.pending && within(started, rules.holdBeforeMs)) return true;
+    if (h.amount !== signal.amount || !sameText(h.upiRef, signal.upiRef) || !sameText(h.payeeUpiId, signal.payeeUpiId)) return false;
+    return (h.upiRef !== null && signal.upiRef !== null) || within(started, sameBefore);
   });
 }
 
@@ -129,8 +178,7 @@ export function isFreshSignal(signalAt: string, now: string, freshMs: number = C
 export function cardBlock(signal: CardDecisionSignal, state: CardState, now: string): Exclude<CardVerdict, 'open' | 'carded'> | null {
   if ((signal.source === 'sms' && !state.enabled) || (signal.source === 'notification' && !state.notificationsEnabled)) return 'source-off';
   if (!isFreshSignal(signal.at, now, cardFreshMs(signal.source, state.rules), state.rules.freshMs)) return 'stale';
-  const at = Date.parse(signal.at);
-  if (state.holds.some((h) => Date.parse(h.startedAt) >= at - state.rules.holdBeforeMs && Date.parse(h.startedAt) <= at + state.rules.holdAfterMs)) return 'pending';
+  if (nearHold(state.holds, signal, state.rules)) return 'pending';
   if (accountVerdict(signal, state.accounts.list, state.accounts.picked) !== 'count') return 'account';
   return null;
 }
@@ -141,6 +189,15 @@ export function cardBlock(signal: CardDecisionSignal, state: CardState, now: str
  */
 export function cardDecision(signal: CardDecisionSignal, state: CardState, recent: CardedSignal[], now: string): CardVerdict {
   return cardBlock(signal, state, now) ?? (shouldOpenCard(signal, recent, now, cardedKeepMs(state.rules)) ? 'open' : 'carded');
+}
+
+/**
+ * Whether the card's duplicate list keeps a signal with `verdict`: one that opened a card, and one
+ * held back for a bapp payment (rule 4), so that payment's next signal pairs with it and asks
+ * nothing once the payment is confirmed. `CardDecision.remembers` in Kotlin.
+ */
+export function cardRemembers(verdict: CardVerdict): boolean {
+  return verdict === 'open' || verdict === 'pending';
 }
 
 /**
@@ -166,6 +223,8 @@ export type CardStateInput = {
   theme: ThemePreference;
   wallets: Wallet[];
   pending: Entry[];
+  /** Outgoing entries that started within `holdKeepMs`: the Pay flow payments among them are rule 4 holds. */
+  recent: Entry[];
   /** Every entry total, all periods: `left` needs them all, `spent` and `rank` only this period's. */
   totals: EntryTotal[];
   /** Tracked accounts and whether the first pick is done (rule 6). */
@@ -176,7 +235,7 @@ export type CardStateInput = {
 
 /**
  * What the card reads: which sources may open it, active wallets with amount left, spent and usage
- * rank, brand words to active wallets, pending debits, tracked
+ * rank, brand words to active wallets, bapp payments for rule 4, tracked
  * accounts and the SMS headers of known banks, the theme, when the period resets, and the rule
  * numbers the card applies.
  */
@@ -205,7 +264,7 @@ export function buildCardState(input: CardStateInput): CardState {
       isOther: w.isSystem,
     })),
     brands: brandRules(input.wallets),
-    holds: input.pending.filter((e) => e.kind === 'debit' && e.status === 'pending').map((e) => ({ amount: e.amount, startedAt: e.occurredAt })),
+    holds: bappHolds(input.pending, input.recent, new Date(Date.parse(input.now) - holdKeepMs(CARD_RULES)).toISOString()),
     accounts: { picked: input.picked, list: input.accounts.map((a) => ({ bankId: a.bankId, last4: a.last4, state: a.state })) },
     smsBanks: smsBanks(),
     rules: CARD_RULES,

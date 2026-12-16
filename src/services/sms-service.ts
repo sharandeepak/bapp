@@ -8,7 +8,7 @@ import type { ReadSignal, SignalSource } from '@/types/signals';
 import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites } from './ledger-writes';
 import { EmailSignalQueue } from './mail-sync';
-import { buildCardState } from './outside-card';
+import { buildCardState, CARD_RULES, holdKeepMs } from './outside-card';
 import { planRelease, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type TimeWindow, type WriteOutcome, unseenSignals } from './scan-planner';
 import { SignalAssigner } from './signal-assign';
 import { signalReaders, type SignalReader } from './signal-readers';
@@ -278,22 +278,25 @@ export class SmsService {
   }
 
   /**
-   * The state the card reads, built from the current settings, wallets, pending payments
-   * and tracked accounts. Mail sync decides a bank email's card by it (card rules 1 to 6).
+   * The state the card reads, built from the current settings, wallets, pending and recent Pay
+   * flow payments and tracked accounts. Mail sync decides a bank email's card by it (card rules 1 to 6).
    */
   async cardState(): Promise<CardState> {
-    const [smsEnabled, notificationsEnabled, theme, wallets, pending, totals, accounts, picked] = await Promise.all([
+    const now = this.deps.clock.now();
+    // Rule 4 also reads Pay flow payments confirmed within a day and 2 hours: their bank email can come that late.
+    const recentWindow = { from: shift(now, -holdKeepMs(CARD_RULES)), to: shift(now, CARD_RULES.holdAfterMs) };
+    const [smsEnabled, notificationsEnabled, theme, wallets, pending, recent, totals, accounts, picked] = await Promise.all([
       this.deps.settings.get('smsEnabled'),
       this.deps.settings.get('notificationsEnabled'),
       this.deps.settings.get('theme'),
       this.repos.wallets.list({ includeArchived: false }),
       this.repos.entries.listPending(),
+      debitsBetween(this.repos.entries, recentWindow),
       this.repos.entries.totals(),
       this.repos.trackedAccounts.list(),
       this.deps.settings.get('trackedAccountsPicked'),
     ]);
-    const now = this.deps.clock.now();
-    return buildCardState({ smsEnabled, notificationsEnabled, theme, wallets, pending, totals, accounts, picked, now });
+    return buildCardState({ smsEnabled, notificationsEnabled, theme, wallets, pending, recent, totals, accounts, picked, now });
   }
 
   private emit(result: ScanResult): void {

@@ -42,7 +42,10 @@
     "holds": [
       {
         "amount": 20000,
-        "startedAt": "2026-12-20T04:00:00.000Z"
+        "startedAt": "2026-12-20T04:00:00.000Z",
+        "pending": true,
+        "upiRef": null,
+        "payeeUpiId": null
       }
     ],
     "rules": {
@@ -58,7 +61,8 @@
         "bhim": "BHIM"
       },
       "freshMs": 600000,
-      "emailFreshMs": 86400000
+      "emailFreshMs": 86400000,
+      "emailHoldBeforeMs": 7200000
     },
     "accounts": {
       "picked": true,
@@ -815,7 +819,13 @@
     {
       "case": "no pending payments",
       "holds": [],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": false
     },
     {
@@ -823,10 +833,19 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T04:00:00.000Z"
+          "startedAt": "2026-12-20T04:00:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": true
     },
     {
@@ -834,10 +853,19 @@
       "holds": [
         {
           "amount": 99900,
-          "startedAt": "2026-12-20T04:00:00.000Z"
+          "startedAt": "2026-12-20T04:00:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": true
     },
     {
@@ -845,10 +873,19 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T03:30:00.000Z"
+          "startedAt": "2026-12-20T03:30:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": true
     },
     {
@@ -856,10 +893,19 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T03:29:59.999Z"
+          "startedAt": "2026-12-20T03:29:59.999Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": false
     },
     {
@@ -867,10 +913,19 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T04:01:00.000Z"
+          "startedAt": "2026-12-20T04:01:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": true
     },
     {
@@ -878,10 +933,19 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T04:01:00.001Z"
+          "startedAt": "2026-12-20T04:01:00.001Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": false
     },
     {
@@ -889,14 +953,306 @@
       "holds": [
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T02:00:00.000Z"
+          "startedAt": "2026-12-20T02:00:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         },
         {
           "amount": 20000,
-          "startedAt": "2026-12-20T03:55:00.000Z"
+          "startedAt": "2026-12-20T03:55:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
         }
       ],
-      "signalAt": "2026-12-20T04:00:00.000Z",
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, same amount, SMS 20 minutes after: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:40:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, other amount: not held",
+      "holds": [
+        {
+          "amount": 99900,
+          "startedAt": "2026-12-20T03:40:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "confirmed Pay flow payment, SMS one past 30 minutes after: not held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:29:59.999Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "confirmed Pay flow payment, SMS 1 minute before it started: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T04:01:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, bank email exactly 2 hours after: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T02:00:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "email",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, bank email one past 2 hours after: not held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T01:59:59.999Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "email",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "pending payment, same amount, bank email 35 minutes after: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:25:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "email",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "pending payment, other amount, bank email 35 minutes after: not held",
+      "holds": [
+        {
+          "amount": 99900,
+          "startedAt": "2026-12-20T03:25:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "email",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "pending payment, same amount, SMS 35 minutes after: not held (the email window is for email only)",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:25:00.000Z",
+          "pending": true,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "confirmed Pay flow payment, same reference, bank email 5 hours after: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-19T23:00:00.000Z",
+          "pending": false,
+          "upiRef": "634800000001",
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "email",
+        "amount": 20000,
+        "upiRef": "634800000001",
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, other reference: not held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:55:00.000Z",
+          "pending": false,
+          "upiRef": "634800000001",
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": "634800000002",
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "confirmed Pay flow payment, other payee UPI ID: not held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:55:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": "shop@ybl"
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": false
+    },
+    {
+      "case": "confirmed Pay flow payment, payee UPI ID in another case: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:55:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": "SHOP@ybl"
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": null,
+        "payeeUpiId": "shop@ybl",
+        "at": "2026-12-20T04:00:00.000Z"
+      },
+      "expected": true
+    },
+    {
+      "case": "confirmed Pay flow payment, no reference on it, the signal has one: held",
+      "holds": [
+        {
+          "amount": 20000,
+          "startedAt": "2026-12-20T03:55:00.000Z",
+          "pending": false,
+          "upiRef": null,
+          "payeeUpiId": null
+        }
+      ],
+      "signal": {
+        "source": "sms",
+        "amount": 20000,
+        "upiRef": "634800000002",
+        "payeeUpiId": null,
+        "at": "2026-12-20T04:00:00.000Z"
+      },
       "expected": true
     }
   ],
@@ -1515,7 +1871,10 @@
         "holds": [
           {
             "amount": 15000,
-            "startedAt": "2026-12-20T06:05:00.000Z"
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": true,
+            "upiRef": null,
+            "payeeUpiId": null
           }
         ]
       },
@@ -1635,7 +1994,10 @@
         "holds": [
           {
             "amount": 15000,
-            "startedAt": "2026-12-20T06:05:00.000Z"
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": true,
+            "upiRef": null,
+            "payeeUpiId": null
           }
         ]
       },
@@ -1887,7 +2249,10 @@
         "holds": [
           {
             "amount": 15000,
-            "startedAt": "2026-12-20T06:05:00.000Z"
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": true,
+            "upiRef": null,
+            "payeeUpiId": null
           }
         ]
       },
@@ -2207,6 +2572,119 @@
         }
       ],
       "expected": "open"
+    },
+    {
+      "case": "bank email for a Pay flow payment confirmed 30 minutes ago: no card (rule 4)",
+      "signal": {
+        "id": "email-paid",
+        "source": "email",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": null,
+        "at": "2026-12-20T06:06:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:35:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": false,
+            "upiRef": null,
+            "payeeUpiId": "tea@okaxis"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "pending"
+    },
+    {
+      "case": "SMS 3 minutes after a Pay flow payment it confirmed elsewhere: no card (rule 4)",
+      "signal": {
+        "id": "sms-paid",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:08:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:08:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": false,
+            "upiRef": null,
+            "payeeUpiId": "tea@okaxis"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "pending"
+    },
+    {
+      "case": "SMS to another payee, same amount, near a confirmed Pay flow payment: opens",
+      "signal": {
+        "id": "sms-other",
+        "source": "sms",
+        "amount": 15000,
+        "upiRef": "634800000001",
+        "payeeUpiId": "tea@okaxis",
+        "at": "2026-12-20T06:08:00.000Z",
+        "bankId": "hdfc",
+        "accountLast4": "4321"
+      },
+      "now": "2026-12-20T06:08:00.000Z",
+      "state": {
+        "holds": [
+          {
+            "amount": 15000,
+            "startedAt": "2026-12-20T06:05:00.000Z",
+            "pending": false,
+            "upiRef": null,
+            "payeeUpiId": "shop@ybl"
+          }
+        ]
+      },
+      "recent": [],
+      "expected": "open"
+    }
+  ],
+  "cardRemembers": [
+    {
+      "case": "opened a card: kept",
+      "verdict": "open",
+      "expected": true
+    },
+    {
+      "case": "held back for a bapp payment: kept, so its next signal asks nothing",
+      "verdict": "pending",
+      "expected": true
+    },
+    {
+      "case": "carded already: not added again",
+      "verdict": "carded",
+      "expected": false
+    },
+    {
+      "case": "stale: not kept",
+      "verdict": "stale",
+      "expected": false
+    },
+    {
+      "case": "source off: not kept",
+      "verdict": "source-off",
+      "expected": false
+    },
+    {
+      "case": "account not counted: not kept",
+      "verdict": "account",
+      "expected": false
     }
   ],
   "smsAccount": [

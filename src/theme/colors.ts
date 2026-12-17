@@ -20,7 +20,6 @@ export type ThemeColors = {
   warningInk: string;
   dangerInk: string;
   summary: string;
-  summaryLine: string;
   summaryText: string;
   summaryMuted: string;
   summaryPill: string;
@@ -70,7 +69,6 @@ export const lightColors: ThemeColors = {
   warningInk: '#9A5B0C',
   dangerInk: '#C4412D',
   summary: '#1B1B1D',
-  summaryLine: '#1B1B1D',
   summaryText: '#FFFFFF',
   summaryMuted: '#9A9AA2',
   summaryPill: '#FFFFFF',
@@ -114,7 +112,6 @@ export const darkColors: ThemeColors = {
   warningInk: '#F6B95A',
   dangerInk: '#F08070',
   summary: '#1F1F24',
-  summaryLine: '#2C2C33',
   summaryText: '#F2F2F3',
   summaryMuted: '#8A8A92',
   summaryPill: '#F2F2F3',

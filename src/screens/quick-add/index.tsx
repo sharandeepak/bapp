@@ -71,7 +71,7 @@ export function QuickAdd() {
               Tap a wallet to save
             </AppText>
             {form.buttons.length === 0 ? (
-              <EmptyState bare neutralIcon title="No wallets yet" line="Add a wallet in Settings, then add the payment." />
+              <EmptyState bare neutralIcon title="No wallets yet" line="Add a wallet from Home, All wallets, then add the payment." />
             ) : (
               <View pointerEvents={form.saving ? 'none' : 'auto'}>
                 <WalletPickerGrid wallets={form.buttons} selectedId={pending} onSelect={pick} role="button" />

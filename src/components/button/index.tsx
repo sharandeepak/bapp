@@ -3,14 +3,14 @@
 // and the 48 circle icon button. Built from Pressable and Reanimated: @expo/ui Button
 // cannot hold the leading logo circle, trailing chevron or the press scale this design needs.
 import type { ReactNode } from 'react';
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Pressable, type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useEffect } from 'react';
 import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { ChevronDownIcon, type IconProps } from '@/components/icons';
 import { CirclePressable, PressScale, usePressScale } from '@/components/press-scale';
-import { tint, useTheme } from '@/theme';
+import { fontScaleCap, tint, type, useTheme } from '@/theme';
 
 /** Where the control sits. Secondary pills and icon buttons step up one surface. */
 export type Surface = 'canvas' | 'card';
@@ -23,6 +23,7 @@ const LEADING_CIRCLE = 40;
 const ACTION_CIRCLE = 36;
 /** The trailing circle on a primary pill is onInk at 16% over the ink. */
 const TRAILING_TINT = 0.16;
+const SECONDARY_PADDING = 18;
 
 type PrimaryPillProps = {
   label: string;
@@ -34,11 +35,13 @@ type PrimaryPillProps = {
   trailing?: { accessibilityLabel: string; onPress: () => void };
   /** Override the visible label for screen readers, for example "Pay 200 rupees with GPay". */
   accessibilityLabel?: string;
+  /** 44 tall with 18 side padding, the secondary pill's size, for a pair of buttons that should match. */
+  compact?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
 
-export function PrimaryPill({ label, onPress, disabled, leading, trailing, accessibilityLabel, testID, style }: PrimaryPillProps) {
+export function PrimaryPill({ label, onPress, disabled, leading, trailing, accessibilityLabel, compact, testID, style }: PrimaryPillProps) {
   const { colors, size, radii } = useTheme();
   const { pressed, animatedStyle } = usePressScale();
   const hasSides = leading !== undefined || trailing !== undefined;
@@ -52,7 +55,7 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         styles.pillRow,
         style,
         {
-          minHeight: size.primaryPill,
+          minHeight: compact ? size.secondaryPill : size.primaryPill,
           borderRadius: radii.pill,
           backgroundColor: colors.ink,
           paddingHorizontal: hasSides ? 8 : 0,
@@ -70,7 +73,7 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         onPressIn={() => pressed.set(1)}
         onPressOut={() => pressed.set(0)}
         testID={testID}
-        style={[styles.pillRow, styles.grow, styles.fullHeight, { paddingHorizontal: hasSides ? 0 : 24 }]}
+        style={[styles.pillRow, styles.grow, styles.fullHeight, { paddingHorizontal: hasSides ? 0 : compact ? SECONDARY_PADDING : 24 }]}
       >
         {leading ? (
           <View style={[styles.circle, { width: LEADING_CIRCLE, height: LEADING_CIRCLE, backgroundColor: colors.onInk }]}>
@@ -99,6 +102,16 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
       ) : null}
     </Animated.View>
   );
+}
+
+/**
+ * Style for each pill of an equal pair. Put it on both pills in a row with `flexWrap: 'wrap'`:
+ * they share the row in equal halves, and stack at full width when a half is narrower than
+ * `minWidth` (the longer pill's width at font scale 1), so a label never cuts off.
+ */
+export function usePillPairItem(minWidth: number): ViewStyle {
+  const { fontScale } = useWindowDimensions();
+  return { flexGrow: 1, flexBasis: Math.ceil(minWidth * fontScaleCap(type.primaryPill.maxScale, fontScale)) };
 }
 
 type ActionPillProps = {
@@ -276,7 +289,7 @@ const styles = StyleSheet.create({
   // minHeight: the cut-out slot is 52, and a larger font grows the pill rather than clipping the label.
   action: { minHeight: 52, paddingLeft: 8, paddingRight: 22 },
   shrink: { flexShrink: 1 },
-  secondary: { paddingHorizontal: 18, gap: 8 },
+  secondary: { paddingHorizontal: SECONDARY_PADDING, gap: 8 },
   selfStart: { alignSelf: 'flex-start' },
   link: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
 });

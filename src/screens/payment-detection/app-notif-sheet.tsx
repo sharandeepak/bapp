@@ -44,7 +44,7 @@ export function AppNotifSheet({ app, onYes, onNotYet, onAgain, onDismiss, error 
             {`Couldn't save. ${error}`}
           </AppText>
         ) : null}
-        <PrimaryPill label="Yes, they're on" onPress={onYes} testID="app-notif-yes" />
+        <PrimaryPill label="Yes, they're on" compact onPress={onYes} testID="app-notif-yes" />
         <SecondaryPill label="Not yet" onPress={onNotYet} surface="card" style={styles.stretch} testID="app-notif-not-yet" />
         <View style={styles.centerItems}>
           <TextLink label="Open settings again" onPress={onAgain} testID="app-notif-again" />

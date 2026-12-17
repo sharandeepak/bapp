@@ -7,7 +7,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useShare
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
-import { IconButton, PrimaryPill, SecondaryPill } from '@/components/button';
+import { IconButton, PrimaryPill, SecondaryPill, usePillPairItem } from '@/components/button';
 import { displayINR } from '@/components/format';
 import { RefreshIcon } from '@/components/icons';
 import { Notch } from '@/components/shapes';
@@ -27,6 +27,8 @@ import { originLabel, payeeLabel, timeLabel } from './labels';
 
 const ICON_CIRCLE = 44;
 const HEADER_GAP = 8;
+/** "Assign to wallet" in a compact pill: a 119 label and 18 padding each side. */
+const ASSIGN_PILL_MIN = 156;
 
 export function Review() {
   const { colors, size, reduceMotion } = useTheme();
@@ -197,6 +199,7 @@ function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardPr
   const origin = originLabel(sms);
   const meta = origin ? `${origin} · ${timeLabel(sms.receivedAt)}` : timeLabel(sms.receivedAt);
   const amount = displayINR(sms.amount);
+  const pairItem = usePillPairItem(ASSIGN_PILL_MIN);
 
   return (
     <Animated.View
@@ -222,8 +225,8 @@ function ReviewCard({ sms, notch, enterDelay, busy, onAssign, onIgnore }: CardPr
         </AppText>
       </View>
       <View style={styles.actions}>
-        <PrimaryPill label="Assign to wallet" onPress={onAssign} disabled={busy} style={styles.grow} testID={`review-assign-${sms.id}`} />
-        <SecondaryPill label="Ignore" onPress={onIgnore} surface="card" disabled={busy} testID={`review-ignore-${sms.id}`} />
+        <PrimaryPill label="Assign to wallet" compact onPress={onAssign} disabled={busy} style={pairItem} testID={`review-assign-${sms.id}`} />
+        <SecondaryPill label="Ignore" onPress={onIgnore} surface="card" disabled={busy} style={pairItem} testID={`review-ignore-${sms.id}`} />
       </View>
     </Animated.View>
   );
@@ -241,6 +244,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   icon: { width: ICON_CIRCLE, height: ICON_CIRCLE, borderRadius: ICON_CIRCLE / 2, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  grow: { flex: 1 },
+  // Assign and Ignore share the row in equal halves, or stack when a half is too narrow for the label.
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
 });

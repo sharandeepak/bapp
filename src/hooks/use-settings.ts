@@ -27,7 +27,7 @@ export function useSettingWriter() {
   return { run, state: action.state, reset: action.reset };
 }
 
-/** Wallets section: "Manage wallets" count and "Archived" label. `data`: `{ active, archived }`. */
+/** Wallet counts for the All wallets screen's "Archived" row. `data`: `{ active, archived }`. */
 export function useWalletCounts() {
   return useServiceQuery(
     'wallet-counts',

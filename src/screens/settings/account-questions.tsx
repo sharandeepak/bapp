@@ -64,6 +64,8 @@ export function AccountQuestionsSection() {
                 <View style={[styles.actions, { paddingLeft: size.iconButtonInRow + ROW_GAP }]}>
                   <PrimaryPill
                     label="Track"
+                    compact
+                    style={styles.grow}
                     disabled={busy}
                     onPress={() => void answer(account, 'tracked')}
                     accessibilityLabel={`Track ${account.label}`}
@@ -72,6 +74,7 @@ export function AccountQuestionsSection() {
                   <SecondaryPill
                     label="Ignore"
                     surface="card"
+                    style={styles.grow}
                     disabled={busy}
                     onPress={() => void answer(account, 'ignored')}
                     accessibilityLabel={`Ignore ${account.label}`}
@@ -96,7 +99,8 @@ const styles = StyleSheet.create({
   question: { gap: 10, paddingVertical: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP },
   labels: { flex: 1, minWidth: 0 },
-  // Centred, so the 44 Ignore pill keeps its height beside the 56 Track pill instead of stretching.
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  // Track and Ignore share the row in equal halves at the same 44 height.
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  grow: { flex: 1 },
   error: { paddingVertical: 12 },
 });

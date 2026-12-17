@@ -1,4 +1,4 @@
-// Settings > Archived (SPEC.md section 8 and F7): archived wallets with Restore. A restored
+// All wallets > Archived (SPEC.md section 8 and F7): archived wallets with Restore. A restored
 // wallet returns to Home and gets this month's credit if it missed it.
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useRef, useState } from 'react';

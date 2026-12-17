@@ -1,6 +1,6 @@
-// Settings tab, design `settings` and SPEC.md section 8: Wallets, Payments and Data. The theme
-// button sits in the header and opens a sheet with System, Light and Dark. A footer says the
-// data stays on the phone. Each row reads and writes through its hook.
+// Settings tab, design `settings` and SPEC.md section 8: Payments and Data. Wallets open from
+// Home's "All wallets". The theme button sits in the header and opens a sheet with System,
+// Light and Dark. A footer says the data stays on the phone. Each row reads and writes through its hook.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -10,19 +10,18 @@ import { AppText } from '@/components/app-text';
 import { CheckIcon } from '@/components/icons';
 import { CirclePressable, PressScale } from '@/components/press-scale';
 import { Sheet } from '@/components/sheet';
-import { ErrorState } from '@/components/states';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
 import { useSetting } from '@/hooks/use-setting';
-import { useExport, useSettingWriter, useSmsSetting, useWalletCounts } from '@/hooks/use-settings';
+import { useExport, useSettingWriter, useSmsSetting } from '@/hooks/use-settings';
 import { useUpiAppSummary } from '@/hooks/use-upi-apps';
 import { navClearance, useContentColumn, useTheme } from '@/theme';
 import type { ThemePreference } from '@/types/settings';
 
 import { AccountQuestionsSection } from './account-questions';
-import { ArchiveIcon, BellIcon, ContrastIcon, DownloadIcon, MessageIcon, MoonIcon, PhoneIcon, SunIcon, WalletIcon } from './icons';
+import { BellIcon, ContrastIcon, DownloadIcon, MessageIcon, MoonIcon, PhoneIcon, SunIcon } from './icons';
 import { Row, Section } from './rows';
 
 export { ArchivedWallets } from './archived-wallets';
@@ -72,7 +71,6 @@ export function Settings() {
       >
         <AccountQuestionsSection />
 
-        <WalletsSection />
         <PaymentsSection />
 
         <Section title="Data">
@@ -146,18 +144,6 @@ function ThemeButton({ theme, onPick }: { theme: ThemeState; onPick: (value: The
         </View>
       </Sheet>
     </>
-  );
-}
-
-function WalletsSection() {
-  const { state, retry } = useWalletCounts();
-  const value = (pick: 'active' | 'archived') => (state.status === 'ready' ? state.data[pick] : state.status === 'error' ? '—' : '');
-  return (
-    <Section title="Wallets">
-      <Row icon={WalletIcon} label="Manage wallets" value={value('active')} onPress={() => router.push('/settings/wallets')} testID="manage-wallets-row" />
-      <Row icon={ArchiveIcon} label="Archived" value={value('archived')} onPress={() => router.push('/settings/archived')} divider={false} testID="archived-row" />
-      {state.status === 'error' ? <ErrorState bare title="Couldn't load wallets" line={state.error.message} onRetry={retry} /> : null}
-    </Section>
   );
 }
 

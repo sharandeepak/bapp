@@ -1,6 +1,6 @@
 // Settings building blocks from design `settings`: a muted section label over a card, and rows
 // with a 40 icon circle, label, optional value or status line, and a chevron, toggle or nothing.
-// Also the sub-screen header (back circle, centred title) used by Manage wallets, Archived and
+// Also the sub-screen header (back circle, centred title) used by All wallets, Archived and
 // UPI apps.
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -97,7 +97,7 @@ export function StackedRow({ icon: IconComponent, label, note, children, divider
   );
 }
 
-/** Back circle and centred title for screens pushed from Settings. */
+/** Back circle and centred title for pushed screens: All wallets, Archived, UPI apps. */
 export function SubScreenHeader({ title }: { title: string }) {
   const { colors, size } = useTheme();
   const insets = useSafeAreaInsets();

@@ -1,6 +1,7 @@
-// Settings > Manage wallets (SPEC.md section 8): drag to reorder, add, open Edit wallet, archive.
+// All wallets (SPEC.md section 8), opened from Home's "All wallets" link: drag to reorder, add,
+// open Edit wallet, archive, and the Archived row that opens archived wallets to restore.
 // "Other" stays last and cannot be archived. Built from the design system's pieces: the design
-// has only the Settings row for it.
+// has no frame for it.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -15,12 +16,13 @@ import { Sheet } from '@/components/sheet';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { useManageWallets } from '@/hooks/use-manage-wallets';
+import { useWalletCounts } from '@/hooks/use-settings';
 import type { WalletView } from '@/hooks/use-wallets';
 import { size, useScrollColumn, useTheme } from '@/theme';
 
 import { ArchiveIcon } from './icons';
 import { ReorderList } from './reorder-list';
-import { SubScreenHeader } from './rows';
+import { Row, SubScreenHeader } from './rows';
 
 /**
  * Fixed, not `minHeight`: ReorderList places rows at `index * rowHeight` for the drag maths. The
@@ -32,6 +34,7 @@ export function ManageWallets() {
   const { colors, type, spacing, radii } = useTheme();
   const column = useScrollColumn();
   const manage = useManageWallets();
+  const counts = useWalletCounts();
   const [archiving, setArchiving] = useState<WalletView | null>(null);
   // The last wallet asked about stays in the sheet while it slides away.
   const [lastArchiving, setLastArchiving] = useState<WalletView | null>(null);
@@ -51,10 +54,11 @@ export function ManageWallets() {
   };
 
   const failure = manage.reorderState.status === 'error' ? manage.reorderState.error.message : null;
+  const archivedCount = counts.state.status === 'ready' ? counts.state.data.archived : counts.state.status === 'error' ? '—' : '';
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="manage-wallets-screen">
-      <SubScreenHeader title="Manage wallets" />
+      <SubScreenHeader title="All wallets" />
       <ScrollView contentContainerStyle={[column, { gap: spacing.cardGap }]}>
         <AppText variant="body" style={{ color: colors.textMuted }}>Hold a wallet and drag to reorder. Home shows them in this order.</AppText>
         {state.status === 'loading' ? (
@@ -104,6 +108,17 @@ export function ManageWallets() {
           </View>
           <AppText variant="label" style={{ color: colors.textMuted, fontFamily: type.micro.fontFamily }}>Add wallet</AppText>
         </PressScale>
+        <View style={[styles.card, { backgroundColor: colors.card, borderRadius: radii.card }]}>
+          <Row
+            icon={ArchiveIcon}
+            label="Archived"
+            value={archivedCount}
+            onPress={() => router.push('/settings/archived')}
+            divider={false}
+            testID="archived-row"
+          />
+          {counts.state.status === 'error' ? <ErrorState bare title="Couldn't count archived wallets" line={counts.state.error.message} onRetry={counts.retry} /> : null}
+        </View>
       </ScrollView>
 
       <Sheet

@@ -1,4 +1,4 @@
-// Drag to reorder for short fixed lists (UPI apps, Manage wallets). Long-press a row, drag it,
+// Drag to reorder for short fixed lists (UPI apps, All wallets). Long-press a row, drag it,
 // drop it: the rows between slide aside on the snappy spring while the lifted row follows the
 // finger. Every row has the same height. Rows with `locked` stay put and take no drag.
 // Screen reader users reorder with each row's own move actions instead.

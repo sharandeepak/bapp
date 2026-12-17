@@ -63,7 +63,7 @@ export function SummaryCard({ monthLabel, totalLeft, totalMonthly, segments, res
       testID={testID}
       style={[
         styles.card,
-        { borderRadius: radii.hero, padding: spacing.cardPadding, backgroundColor: colors.summary, borderColor: colors.summaryLine },
+        { borderRadius: radii.hero, padding: spacing.cardPadding, backgroundColor: colors.summary },
       ]}
     >
       <AppText variant="label" style={{ color: colors.summaryMuted }}>
@@ -109,6 +109,7 @@ export function SummaryCard({ monthLabel, totalLeft, totalMonthly, segments, res
         </AppText>
       </View>
 
+      {/* 1 pt past the card edge, so no sliver of the ink card shows beside the slot on Android. */}
       <CutOutSlot offset={1}>
         <ActionPill label={actionLabel} icon={ScanIcon} tone="summary" onPress={onActionPress} />
       </CutOutSlot>
@@ -169,7 +170,7 @@ function RingSegment({ color, start, length, progress }: { color: string; start:
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, position: 'relative' },
+  card: { position: 'relative' },
   total: { marginTop: 4 },
   ring: { transform: [{ rotate: '-90deg' }] },
   ringRow: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 20 },

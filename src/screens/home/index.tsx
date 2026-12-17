@@ -1,6 +1,6 @@
 // Home (SPEC.md section 8, design `home` and `home-pending`): greeting, summary card with the
-// segmented ring and "Scan & pay", the pending banner, wallet tiles in the saved style with a
-// "New wallet" tile, and the Recent card with "View all". Refresh checks bank email (SPEC.md section 5).
+// segmented ring and "Scan & pay", the pending banner, wallet tiles in the saved style under a
+// "Wallets" heading with "All wallets", and the Recent card with "View all". Refresh checks bank email (SPEC.md section 5).
 // Until you pick tracked accounts, a note asks once (SPEC.md section 5, tracked accounts).
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -11,8 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/app-text';
 import { IconButton, SecondaryPill, TextLink } from '@/components/button';
 import { EntryRow } from '@/components/entry-row';
-import { GearIcon, PlusIcon, RefreshIcon } from '@/components/icons';
-import { PressScale } from '@/components/press-scale';
+import { GearIcon, RefreshIcon } from '@/components/icons';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { SummaryCard } from '@/components/summary-card';
@@ -147,9 +146,19 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
       </View>
 
       <View style={{ gap: spacing.cardGap }}>
-        <AppText variant="cardTitle" accessibilityRole="header" style={{ color: colors.text }}>
-          Wallets
-        </AppText>
+        <View style={styles.sectionHeader}>
+          <AppText variant="cardTitle" accessibilityRole="header" style={{ color: colors.text }}>
+            Wallets
+          </AppText>
+          <TextLink
+            label="All wallets"
+            onPress={() => {
+              haptics.selection();
+              router.push('/settings/wallets');
+            }}
+            testID="home-all-wallets"
+          />
+        </View>
         <TileGrid tiles={view.tiles} tileStyle={view.tileStyle} />
       </View>
 
@@ -162,36 +171,31 @@ function TileGrid({ tiles, tileStyle }: { tiles: WalletTileView[]; tileStyle: Ti
   const { spacing } = useTheme();
   const { walletColumns } = useLayout();
   const haptics = useHaptics();
-  const cells: (WalletTileView | 'new')[] = [...tiles, 'new'];
-  const rows: (WalletTileView | 'new')[][] = [];
-  for (let i = 0; i < cells.length; i += walletColumns) rows.push(cells.slice(i, i + walletColumns));
+  const rows: WalletTileView[][] = [];
+  for (let i = 0; i < tiles.length; i += walletColumns) rows.push(tiles.slice(i, i + walletColumns));
 
   return (
     <View style={{ gap: spacing.cardGap }}>
       {rows.map((row, r) => (
         <View key={r} style={[styles.tileRow, { gap: spacing.cardGap }]}>
           {row.map((cell, c) => (
-            <RiseIn key={cell === 'new' ? 'new' : cell.id} index={r * walletColumns + c} rise style={styles.grow}>
-              {cell === 'new' ? (
-                <NewWalletTile />
-              ) : (
-                <WalletTile
-                  emoji={cell.emoji}
-                  name={cell.name}
-                  accent={cell.colorKey}
-                  countLabel={cell.countLabel}
-                  amount={cell.amount}
-                  progress={cell.progress}
-                  status={cell.status}
-                  tileStyle={tileStyle}
-                  notch={r > 0}
-                  onPress={() => {
-                    haptics.impact('light');
-                    router.push({ pathname: '/wallet/[id]', params: { id: cell.id } });
-                  }}
-                  testID={`wallet-tile-${cell.name}`}
-                />
-              )}
+            <RiseIn key={cell.id} index={r * walletColumns + c} rise style={styles.grow}>
+              <WalletTile
+                emoji={cell.emoji}
+                name={cell.name}
+                accent={cell.colorKey}
+                countLabel={cell.countLabel}
+                amount={cell.amount}
+                progress={cell.progress}
+                status={cell.status}
+                tileStyle={tileStyle}
+                notch={r > 0}
+                onPress={() => {
+                  haptics.impact('light');
+                  router.push({ pathname: '/wallet/[id]', params: { id: cell.id } });
+                }}
+                testID={`wallet-tile-${cell.name}`}
+              />
             </RiseIn>
           ))}
           {Array.from({ length: walletColumns - row.length }, (_, i) => (
@@ -200,31 +204,6 @@ function TileGrid({ tiles, tileStyle }: { tiles: WalletTileView[]; tileStyle: Ti
         </View>
       ))}
     </View>
-  );
-}
-
-/** The dashed "New wallet" tile at the end of the grid (design `home`). */
-function NewWalletTile() {
-  const { colors, radii, size } = useTheme();
-  const haptics = useHaptics();
-  return (
-    <PressScale
-      accessibilityRole="button"
-      accessibilityLabel="New wallet"
-      onPress={() => {
-        haptics.impact('light');
-        router.push('/wallet/new');
-      }}
-      containerStyle={styles.grow}
-      style={[styles.newTile, { borderRadius: radii.tile, borderColor: colors.dash }]}
-    >
-      <View style={[styles.newCircle, { width: size.iconButton, height: size.iconButton, backgroundColor: colors.card }]}>
-        <PlusIcon color={colors.text} size={size.icon} />
-      </View>
-      <AppText variant="label" style={{ color: colors.textMuted }}>
-        New wallet
-      </AppText>
-    </PressScale>
   );
 }
 
@@ -277,8 +256,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   tileRow: { flexDirection: 'row' },
-  newTile: { flex: 1, minHeight: 148, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  newCircle: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   recent: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 10 },
   recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

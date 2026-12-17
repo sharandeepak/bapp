@@ -457,6 +457,7 @@ function TrackedAccountRow({ label, line, actions, last, busy, onSet, testID }: 
               label={action.label}
               surface="card"
               disabled={busy}
+              style={actions.length > 1 ? styles.grow : undefined}
               onPress={() => onSet(action.state)}
               accessibilityLabel={`${action.label} ${label}`}
               testID={`${action.id}-${testID}`}
@@ -497,6 +498,7 @@ const styles = StyleSheet.create({
   account: { gap: 10, paddingVertical: 12 },
   accountHead: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  grow: { flex: 1 },
   labels: { flex: 1, minWidth: 0 },
   empty: { paddingVertical: 12 },
   links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: -6 },

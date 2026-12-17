@@ -647,9 +647,11 @@ Expo Router file routes.
 | `/onboarding/welcome` | Welcome (screen 1) |
 | `/onboarding/wallets` | Your wallets, with the UPI apps row and sheet (screen 2) |
 | `/onboarding/track` | Track payments (screen 3, Android custom build) |
-| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards, Scan button, recent entries |
+| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards under a Wallets heading with an "All wallets" link, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
+| `/settings/wallets` | All wallets: reorder, add, edit, archive, and an Archived row with the archived count |
+| `/settings/archived` | Archived wallets with Restore |
 | `/settings/payment-detection` | Payment detection |
 | `/settings/tracked-accounts` | Pick the accounts to track |
 | `/settings/background-checks` | Background checks |
@@ -671,7 +673,6 @@ Every screen handles loading, empty and error (database error: message plus retr
 |---------|------|-----------|
 | New account found | One card per account waiting for "Track its debits?" | Shown at the top only while an account waits. Track or Ignore, as on the notification (section 5, new account found). |
 | Header | Theme | A 44 round icon button at the top right: auto (half circle) for System, sun for Light, moon for Dark. Tap opens a menu with System (default), Light and Dark. |
-| Wallets | Manage wallets | Reorder, add, edit, archive, restore |
 | Payments | UPI apps | Select, reorder. The first picked app is the default and shows a "Default" chip; every other picked app shows "Set default", which moves it to the top. Unchecking the default makes the next picked app the default. |
 | Payments | Payment detection | One status line: "Needs attention" in warning ink when the screen's attention card has items, SMS is blocked or a mailbox is disconnected; else "All on", or "3 of 4 on" (Bank SMS, a working mailbox, Instant email alerts, Wallet card). Opens the Payment detection screen. Android custom build only. |
 | Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes, and the background log. |

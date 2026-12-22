@@ -1,5 +1,5 @@
-// Onboarding step 7, design `onb-7`: bank SMS as a backup (SPEC.md F1 step 7, section 10). Allow
-// opens the Android SMS dialog and turns "Read bank SMS" on; "Allowed" crossfades in.
+// Onboarding step 5, design `onb-7`: bank SMS (SPEC.md F1 step 5, section 10). Allow opens the
+// Android SMS dialog and turns "Read bank SMS" on; "Allowed" crossfades in.
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,6 +9,7 @@ import { permissionCardView } from '@/hooks/use-camera-permission';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
 import { useSmsPermission } from '@/hooks/use-sms-permission';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { fontFamily, useTheme } from '@/theme';
 
 import { OnboardingFrame } from './frame';
@@ -47,8 +48,8 @@ export function OnboardingSms() {
   return (
     <OnboardingFrame
       step="sms"
-      title="Bank SMS as a backup"
-      subtitle="Step 3 of 5. SMS confirms a payment and catches any a notification missed."
+      title={NOTIFICATION_READING ? 'Bank SMS as a backup' : 'Bank SMS'}
+      subtitle={`${nav.setupLabel}. ${NOTIFICATION_READING ? 'SMS confirms a payment and catches any a notification missed.' : 'bapp adds a payment when your bank texts you about it.'}`}
       cta={nav.cta}
       onNext={next}
       testID="onboarding-sms-screen"

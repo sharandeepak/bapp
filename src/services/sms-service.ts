@@ -1,3 +1,4 @@
+import { NOTIFICATION_READING } from '@/lib/features';
 import { DuplicateUpiRefError, type EntriesRepository } from '@/repositories/entries';
 import { SignalNotUnassignedError } from '@/repositories/payment-signals';
 import type { AccountKey } from '@/types/accounts';
@@ -287,7 +288,8 @@ export class SmsService {
     const recentWindow = { from: shift(now, -holdKeepMs(CARD_RULES)), to: shift(now, CARD_RULES.holdAfterMs) };
     const [smsEnabled, notificationsEnabled, theme, wallets, pending, recent, totals, accounts, picked] = await Promise.all([
       this.deps.settings.get('smsEnabled'),
-      this.deps.settings.get('notificationsEnabled'),
+      // A phone that turned it on before it was switched off (SPEC.md D25) keeps the setting; the card ignores it.
+      NOTIFICATION_READING && this.deps.settings.get('notificationsEnabled'),
       this.deps.settings.get('theme'),
       this.repos.wallets.list({ includeArchived: false }),
       this.repos.entries.listPending(),

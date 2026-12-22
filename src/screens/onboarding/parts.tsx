@@ -1,4 +1,4 @@
-// Pieces shared by onboarding steps 4 to 9 and You're set (design `onb-4` to `onb-9`): cards,
+// Pieces shared by onboarding steps 4 to 7 and You're set (design `onb-4` to `onb-9`): cards,
 // the allow block that crossfades to "Allowed", check and cross lists, notes, and the status pill.
 import { type Href, router } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -25,7 +25,7 @@ export const stepHref = (step: OnboardingStep): Href => `/onboarding/${step}`;
 /** The "Switch greyed out in Android?" help, pushed over step 5. */
 export const NOTIFICATIONS_HELP_HREF: Href = '/onboarding/notifications-help';
 
-/** "Where it goes", pushed over step 7 once bank SMS is allowed. */
+/** "Where it goes", pushed over step 5 once bank SMS is allowed. */
 export const SPENDING_HREF: Href = '/onboarding/spending';
 
 /**

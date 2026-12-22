@@ -1,3 +1,4 @@
+import { NOTIFICATION_READING } from '../src/lib/features';
 import { expect, test } from './fixtures';
 import { seedApp } from './seed';
 
@@ -5,6 +6,8 @@ import { seedApp } from './seed';
 // notification for a ₹120 Swiggy payment (brand: Food), then the bank SMS for the same payment.
 // The duplicate rule keeps it one entry. Needs SignalSimulatorPanel mounted in the app lifecycle.
 test.describe('UPI notification and bank SMS for one payment', () => {
+  test.skip(!NOTIFICATION_READING, 'Notification reading is off (SPEC.md D25)');
+
   test('makes one Food entry', async ({ page }) => {
     await seedApp(page);
     await expect(page.getByTestId('summary-card')).toContainText('₹5,300');

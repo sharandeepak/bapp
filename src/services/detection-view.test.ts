@@ -103,6 +103,7 @@ describe('appRows', () => {
 
 const input = (over: Partial<DetectionInput>): DetectionInput => ({
   onDevice: true,
+  reading: true,
   access: 'granted',
   status: listener({ connected: true, connectedAt: ago(HOUR) }),
   overlay: 'granted',
@@ -137,7 +138,7 @@ describe('detectionView', () => {
     },
   ])('$case', ({ over, expected }) => {
     const view = detectionView(input(over));
-    expect([view.notifications.line, view.notifications.pill?.text ?? null, view.notifications.action]).toEqual(expected.notifications);
+    expect([view.notifications?.line, view.notifications?.pill?.text ?? null, view.notifications?.action]).toEqual(expected.notifications);
     expect([view.card.line, view.card.pill?.text ?? null, view.card.action]).toEqual(expected.card);
   });
 
@@ -145,5 +146,11 @@ describe('detectionView', () => {
     const view = detectionView(input({ status: listener({ connected: false }), apps: ['gpay', 'cred'] }));
     expect(view.warning?.kind).toBe('disconnected');
     expect(view.apps.map((a) => a.id)).toEqual(['gpay', 'cred']);
+  });
+
+  // SPEC.md D25: bapp does not read notifications. The wallet card row is unaffected.
+  it('leaves out every notification row with notification reading off', () => {
+    const view = detectionView(input({ reading: false, access: 'unavailable', apps: ['gpay', 'cred'], answers: { gpay: 'off' } }));
+    expect(view).toEqual({ notifications: null, card: { line: 'Display over other apps', pill: { text: 'On', tone: 'success' }, action: null }, apps: [], warning: null });
   });
 });

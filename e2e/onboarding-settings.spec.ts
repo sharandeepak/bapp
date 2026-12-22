@@ -12,7 +12,7 @@ test.describe('Onboarding and Settings', () => {
 
     // Step 1: Welcome.
     await expect(page.getByTestId('onboarding-welcome-screen')).toBeVisible();
-    await expect(page.getByText('1 of 9')).toBeVisible();
+    await expect(page.getByText('1 of 7')).toBeVisible();
     await next('onboarding-welcome-screen');
 
     // Step 2: pre-filled wallets, locked Other, edit one, add one.
@@ -46,7 +46,9 @@ test.describe('Onboarding and Settings', () => {
 
     // Step 4: how bapp spots payments. Off Android, Continue goes straight to You're set.
     await expect(page.getByTestId('onboarding-how-it-works-screen')).toBeVisible();
-    await expect(page.getByText('4 of 9')).toBeVisible();
+    await expect(page.getByText('4 of 7')).toBeVisible();
+    // SPEC.md D25: bapp does not read notifications, so onboarding never mentions them.
+    await expect(page.getByTestId('onboarding-how-it-works-screen').getByText(/notification/i)).toHaveCount(0);
     await expect(page.getByTestId('privacy-card')).toContainText('Everything stays on this phone');
     await expect(page.getByTestId('onboarding-how-it-works-screen').getByTestId('onboarding-next')).toHaveText('Continue');
     await next('onboarding-how-it-works-screen');
@@ -55,9 +57,8 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('onboarding-done-screen')).toBeVisible();
     await expect(page.getByTestId('onboarding-done-screen').getByText('Done', { exact: true })).toBeVisible();
     const summary = page.getByTestId('setup-summary');
-    await expect(summary.getByText('Android app only')).toHaveCount(8);
-    await expect(summary.getByText('Notification access')).toBeVisible();
-    await expect(summary.getByText('CRED')).toBeVisible();
+    await expect(summary.getByText('Android app only')).toHaveCount(3);
+    await expect(summary.getByText('Notification access')).toHaveCount(0);
     await expect(summary.getByText('Fix')).toHaveCount(0);
     await expect(page.getByText('Missed a payment?')).toBeVisible();
     await next('onboarding-done-screen');
@@ -76,9 +77,9 @@ test.describe('Onboarding and Settings', () => {
     // Payment detection: every source needs the Android app on web.
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('payment-detection-screen')).toBeVisible();
-    await expect(page.getByTestId('detection-notifications-row')).toContainText('Android app only');
+    await expect(page.getByTestId('detection-notifications-row')).toHaveCount(0);
     await expect(page.getByTestId('detection-card-row')).toContainText('Android app only');
-    await expect(page.getByTestId('detection-app-gpay')).toContainText('Android app only');
+    await expect(page.getByTestId('detection-app-gpay')).toHaveCount(0);
     await expect(page.getByTestId('detection-warning')).toHaveCount(0);
     await page.getByTestId('payment-detection-screen').getByTestId('back-button').click();
 

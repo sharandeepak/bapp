@@ -1,5 +1,5 @@
 // Shared onboarding chrome from design `onb-1` to `onb-9`: back circle (from step 2), progress
-// bar with "n of 8" ("Done" on You're set), a scrolling body, and the primary pill pinned to
+// bar with "n of 7" ("Done" on You're set), a scrolling body, and the primary pill pinned to
 // the bottom with an optional text link under it ("Skip, I'll add payments myself").
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';

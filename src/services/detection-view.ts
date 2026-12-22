@@ -114,6 +114,8 @@ export type SourceView<A extends string> = { line: string; pill: StatusPill | nu
 
 export type DetectionInput = {
   onDevice: boolean;
+  /** bapp reads UPI app notifications. Off leaves out their row and the app rows (SPEC.md D25). */
+  reading: boolean;
   access: PermissionState;
   status: NotificationListenerStatus;
   overlay: PermissionState;
@@ -123,7 +125,8 @@ export type DetectionInput = {
 };
 
 export type DetectionView = {
-  notifications: SourceView<'open-access'>;
+  /** Null while bapp does not read notifications: the screen then hides every notification section. */
+  notifications: SourceView<'open-access'> | null;
   card: SourceView<'open-overlay'>;
   apps: AppRowView[];
   warning: DetectionWarning | null;
@@ -133,9 +136,10 @@ const ON: StatusPill = { text: 'On', tone: 'success' };
 const OFF: StatusPill = { text: 'Off', tone: 'muted' };
 
 /** Settings > Payment detection. Bank SMS comes from the existing Read bank SMS row view. */
-export function detectionView({ onDevice, access, status, overlay, apps, answers, now }: DetectionInput): DetectionView {
-  const notifications: DetectionView['notifications'] =
-    !onDevice || access === 'unavailable'
+export function detectionView({ onDevice, reading, access, status, overlay, apps, answers, now }: DetectionInput): DetectionView {
+  const notifications: DetectionView['notifications'] = !reading
+    ? null
+    : !onDevice || access === 'unavailable'
       ? { line: ANDROID_ONLY, pill: null, action: null }
       : access === 'granted'
         ? { line: status.lastPaymentAt ? `Last payment seen ${timeAgo(status.lastPaymentAt, now)}` : 'No payment seen yet', pill: ON, action: null }
@@ -149,7 +153,7 @@ export function detectionView({ onDevice, access, status, overlay, apps, answers
   return {
     notifications,
     card,
-    apps: appRows(apps, answers, status.lastPaymentByApp, now, onDevice),
+    apps: appRows(reading ? apps : [], answers, status.lastPaymentByApp, now, onDevice),
     warning: detectionWarning(onDevice, access, status, now),
   };
 }

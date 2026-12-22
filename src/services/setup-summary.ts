@@ -22,6 +22,8 @@ export type SetupRow = {
 
 export type SetupInput = {
   onDevice: boolean;
+  /** bapp reads UPI app notifications. Off leaves out the Notification access and app rows (SPEC.md D25). */
+  reading: boolean;
   notificationAccess: PermissionState;
   /** The apps picked in step 3, in order. */
   apps: readonly UpiAppId[];
@@ -45,7 +47,7 @@ function sourceRow(kind: 'notifications' | 'sms' | 'email' | 'card', label: stri
 
 export function setupSummary(input: SetupInput): SetupRow[] {
   const { onDevice } = input;
-  const apps = appRows(input.apps, input.answers, input.seen, input.now, onDevice).map(
+  const apps = appRows(input.reading ? input.apps : [], input.answers, input.seen, input.now, onDevice).map(
     (row): SetupRow => ({
       id: `app:${row.id}`,
       kind: 'app',
@@ -57,7 +59,7 @@ export function setupSummary(input: SetupInput): SetupRow[] {
     }),
   );
   return [
-    sourceRow('notifications', 'Notification access', onDevice, input.notificationAccess === 'granted', 'Off', 'notifications'),
+    ...(input.reading ? [sourceRow('notifications', 'Notification access', onDevice, input.notificationAccess === 'granted', 'Off', 'notifications')] : []),
     ...apps,
     sourceRow('sms', 'Bank SMS', onDevice, input.sms === 'granted' && input.smsEnabled, 'Not now', 'sms'),
     sourceRow('email', 'Bank email', onDevice, input.gmail, 'Not now', 'gmail'),

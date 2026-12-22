@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { NOTIFICATION_READING } from '@/lib/features';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 
 import { useAction } from './use-action';
@@ -76,9 +77,9 @@ export function usePaymentDetection() {
   const { paymentDetection, haptics } = useServices();
   const { state, retry } = useServiceQuery(
     'payment-detection',
-    // Coming back from Notification access turns "Read payment notifications" on when granted.
+    // Coming back from Notification access turns "Read payment notifications" on when granted (off: SPEC.md D25).
     async (s) => {
-      await s.paymentDetection.syncNotificationAccess();
+      if (NOTIFICATION_READING) await s.paymentDetection.syncNotificationAccess();
       return s.paymentDetection.detection();
     },
     // Re-read on return from an Android settings page and when a watched setting is saved.

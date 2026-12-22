@@ -10,6 +10,9 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+/** SPEC.md D25: reading other apps' notifications is off. Turn it on with NOTIFICATION_READING in src/lib/features.ts. */
+private const val NOTIFICATION_READING = false
+
 /**
  * Payment notifications (.scratch/payment-signals/spec.md). The JS side is
  * src/repositories/payment-notifications/native.ts. Lists cross the bridge as JSON strings.
@@ -25,6 +28,7 @@ class PaymentNotificationsModule : Module() {
 
     // Opening bapp after a force stop asks Android to bind the listener again (story 34).
     OnCreate {
+      if (!NOTIFICATION_READING) return@OnCreate
       val ctx = appContext.reactContext ?: return@OnCreate
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
         !PaymentNotificationListener.connected &&

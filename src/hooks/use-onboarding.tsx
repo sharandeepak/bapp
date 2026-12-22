@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, use, useState } from 'react';
 
 import { formatINR } from '@/lib/money';
-import { nextStep, stepCta, stepProgress, type OnboardingStep } from '@/services/onboarding-steps';
+import { nextStep, setupStepLabel, stepCta, stepProgress, type OnboardingStep } from '@/services/onboarding-steps';
 import { CATEGORY_LOOK, EMPTY_PICTURE, spendingBubbles, walletOffers } from '@/services/spending';
 import { choiceFromSaved, ONBOARDING_UPI_APPS, savedUpiApps, type UpiAppChoice } from '@/services/upi-app-choice';
 import {
@@ -36,7 +36,7 @@ type Draft = {
 const OnboardingContext = createContext<Draft | null>(null);
 
 /**
- * Holds the onboarding answers while the person moves between the eight steps (SPEC.md F1).
+ * Holds the onboarding answers while the person moves between the steps (SPEC.md F1).
  * Mount it in the onboarding layout. Nothing is saved until Finish.
  */
 export function OnboardingProvider({ children }: { children: ReactNode }) {
@@ -98,24 +98,24 @@ export function useOnboardingUpiApps() {
   return useUpiChoiceEditor(apps, setApps);
 }
 
-/** The progress bar for a step: "n of 8", or "Done" on You're set. */
+/** The progress bar for a step: "n of 7", or "Done" on You're set. */
 export function onboardingProgress(step: OnboardingStep) {
   return stepProgress(step);
 }
 
 /**
- * Whether this phone runs steps 5 to 8 (the Android custom build), with the step after `step`
+ * Whether this phone runs steps 5 to 7 (the Android custom build), with the step after `step`
  * and the bottom pill's label. While loading, the pill stays on its Android label.
  */
 export function useOnboardingNav(step: OnboardingStep) {
   const { state, retry } = useServiceQuery('onboarding-on-device', (s) => s.paymentDetection.onDevice(), { foreground: true });
   // A failed check counts as "not on Android": You're set still shows every row, and Settings can fix it later.
   const onDevice = state.status === 'ready' ? state.data : state.status === 'loading';
-  return { ready: state.status !== 'loading', onDevice, next: nextStep(step, onDevice), cta: stepCta(step, onDevice), retry };
+  return { ready: state.status !== 'loading', onDevice, next: nextStep(step, onDevice), cta: stepCta(step, onDevice), setupLabel: setupStepLabel(step), retry };
 }
 
 /**
- * Step 5, Notification access. `open` opens Android's list; on return the access is read again,
+ * Notification access, unused while `NOTIFICATION_READING` is off. `open` opens Android's list; on return the access is read again,
  * and granted turns "Read payment notifications" on. `openAppInfo` is for the greyed-out switch help.
  */
 export function useNotificationAccessStep() {
@@ -134,7 +134,7 @@ export function useNotificationAccessStep() {
   };
 }
 
-/** Step 6, UPI app notifications: one row per app picked in step 3, and the "Is it on?" sheet. */
+/** UPI app notifications, unused while `NOTIFICATION_READING` is off: one row per app picked in step 3, and the "Is it on?" sheet. */
 export function useUpiNotificationsStep() {
   const { apps } = useDraft();
   const picked = savedUpiApps(apps);
@@ -166,7 +166,7 @@ export type SpendingView = {
 };
 
 /**
- * "Where it goes", after step 7: the last 30 days of bank SMS as bubbles, and a wallet offered for
+ * "Where it goes", after step 5: the last 30 days of bank SMS as bubbles, and a wallet offered for
  * each big category without one. An offer goes into the drafts, so step 2 can still edit it.
  */
 export function useOnboardingSpending() {
@@ -211,7 +211,7 @@ export function useOnboardingSpending() {
   return { state: state.status === 'ready' ? { status: 'ready' as const, data: view() } : state, retry, toggleOffer };
 }
 
-/** Step 8, Wallet card: "Display over other apps", read again on return. */
+/** Step 7, Wallet card: "Display over other apps", read again on return. */
 export function useWalletCardStep() {
   const { paymentDetection, haptics } = useServices();
   const { state, retry } = useServiceQuery('onboarding-overlay', (s) => s.paymentDetection.overlayAccess(), { foreground: true });

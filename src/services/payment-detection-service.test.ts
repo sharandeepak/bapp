@@ -36,7 +36,7 @@ function setup({ access = 'unavailable', overlay = 'unavailable', sms = 'unavail
   return { service, settings, notifications, device, repos, fired: (repos.haptics as MemoryHapticsRepository).fired };
 }
 
-// SPEC.md F1: steps 5 to 8 only on Android.
+// SPEC.md F1: steps 5 to 7 only on Android.
 describe('PaymentDetectionService.onDevice', () => {
   it.each<{ case: string; access: PermissionState; overlay: PermissionState; expected: boolean }>([
     { case: 'web', access: 'unavailable', overlay: 'unavailable', expected: false },
@@ -89,18 +89,17 @@ describe('PaymentDetectionService openers', () => {
   });
 });
 
-// SPEC.md section 8, Settings > Payment detection: reads the saved apps and answers.
+// SPEC.md section 8 and D25: a phone that granted Notification access before it was switched off
+// still sees no notification row, app row or paused-reader warning.
 describe('PaymentDetectionService.detection', () => {
-  it('uses the saved UPI apps and answers', async () => {
+  it('shows no notification rows, whatever was saved before', async () => {
     const { service, settings } = setup({ access: 'granted', overlay: 'granted' });
     await settings.set('upiApps', ['cred', 'gpay']);
     await settings.set('upiNotifAnswers', { gpay: 'off' });
     const view = await service.detection();
-    expect(view.apps.map((a) => [a.id, a.pill.text])).toEqual([
-      ['cred', 'Not checked'],
-      ['gpay', 'Off'],
-    ]);
-    expect(view.notifications.pill?.text).toBe('On');
+    expect(view.notifications).toBeNull();
+    expect(view.apps).toEqual([]);
+    expect(view.card.pill?.text).toBe('On');
   });
 });
 
@@ -113,7 +112,7 @@ describe('PaymentDetectionService.setupSummary', () => {
     const { service, settings } = setup({ access: 'granted', overlay: 'granted' });
     await settings.set('smsEnabled', smsEnabled);
     const rows = await service.setupSummary(['bhim'], sms);
-    expect(rows.map((r) => r.label)).toEqual(['Notification access', 'BHIM', 'Bank SMS', 'Bank email', 'Wallet card']);
+    expect(rows.map((r) => r.label)).toEqual(['Bank SMS', 'Bank email', 'Wallet card']);
     expect(rows.find((r) => r.id === 'sms')?.pill.text).toBe(expected);
   });
 

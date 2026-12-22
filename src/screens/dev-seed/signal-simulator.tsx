@@ -1,8 +1,9 @@
-// Web dev panel, "Simulate UPI notification" (story 29). Sends a GPay-style payment notification
-// into the fake reader (for the oldest pending payment, or ₹120 to Swiggy), then the bank SMS for
-// the same payment, so the duplicate rule can be tried without a phone: one entry. "Simulate bank
-// email" (.scratch/bank-email/spec.md story 66) drops an HDFC alert into the fake mailbox for the
-// same payment, or ₹85 to an unknown payee; Refresh on Home or To review fetches it. "Unreadable
+// Web dev panel. "Simulate UPI notification" (story 29) shows only with NOTIFICATION_READING on
+// (SPEC.md D25). It sends a GPay-style payment notification into the fake reader (for the oldest
+// pending payment, or ₹120 to Swiggy), then the bank SMS for the same payment, so the duplicate
+// rule can be tried without a phone: one entry. "Simulate bank email" (.scratch/bank-email/spec.md
+// story 66) drops an HDFC alert into the fake mailbox for the oldest pending payment, or ₹85 to an
+// unknown payee; Refresh on Home or To review fetches it. "Unreadable
 // bank email" (stories 58 and 59) drops an alert the parser cannot read; after Refresh,
 // Settings > Payment detection counts it. "Email from new account" sends the ₹85 alert from
 // XX5678: after the pick it is held and Settings asks "Track its debits?". "Unsupported bank email"
@@ -19,6 +20,7 @@ import { AppText } from '@/components/app-text';
 import { PrimaryPill, SecondaryPill } from '@/components/button';
 import { usePendingEntries } from '@/hooks/use-entries';
 import { useEmailSimulator, useSignalSimulator } from '@/hooks/use-sms-simulator';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { useLayout, useTheme } from '@/theme';
 
 /** Full-screen routes with their own footer buttons. */
@@ -72,16 +74,22 @@ function Panel() {
           <AppText variant="micro" style={{ color: colors.textMuted }}>
             DEV · WEB ONLY
           </AppText>
-          <AppText variant="label" style={{ color: colors.text }}>
-            {oldest ? 'GPay notification for the pending payment' : 'GPay notification: ₹120 to Swiggy'}
-          </AppText>
+          {NOTIFICATION_READING ? (
+            <AppText variant="label" style={{ color: colors.text }}>
+              {oldest ? 'GPay notification for the pending payment' : 'GPay notification: ₹120 to Swiggy'}
+            </AppText>
+          ) : null}
           {status ? (
             <AppText variant="label" testID="notif-simulator-status" style={{ color: simulator.state.status === 'error' ? colors.dangerInk : colors.textMuted }}>
               {status}
             </AppText>
           ) : null}
-          <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
-          <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />
+          {NOTIFICATION_READING ? (
+            <>
+              <PrimaryPill label={busy ? 'Sending…' : 'Simulate UPI notification'} disabled={busy} onPress={() => void simulator.notify(oldest?.id ?? null)} testID="notif-simulate" />
+              <SecondaryPill label="Then its bank SMS" surface="card" disabled={busy || !simulator.canSendSms} onPress={() => void simulator.smsForLast()} testID="notif-simulate-sms" />
+            </>
+          ) : null}
           <SecondaryPill
             label={email.state.status === 'loading' && email.lastKind === 'debit' ? 'Sending…' : oldest ? 'Simulate bank email for it' : 'Simulate bank email (₹85)'}
             surface="card"

@@ -1,7 +1,8 @@
-// Payment detection setup (SPEC.md F1 steps 4 to 8, section 8 Payment detection, section 10
+// Payment detection setup (SPEC.md F1 steps 4 to 7, section 8 Payment detection, section 10
 // permissions). Asks for the SMS and card permissions, opens the Android pages bapp needs, keeps
 // your answers about each UPI app's notifications and the notification samples (story 28), and
 // builds the views for You're set and Settings > Payment detection.
+import { NOTIFICATION_READING } from '@/lib/features';
 import { MailboxNotConnectedError, MailMessageGoneError } from '@/repositories/mail';
 import type { PermissionState } from '@/types/device';
 import type { MailMessage } from '@/types/mail';
@@ -149,7 +150,7 @@ export class PaymentDetectionService {
     return { count: bank.count, shared, fileName };
   }
 
-  /** True in the Android custom build, where onboarding steps 5 to 8 run. */
+  /** True in the Android custom build, where onboarding steps 5 to 7 run. */
   async onDevice(): Promise<boolean> {
     return canDetectOnDevice(this.repos.deviceSettings.available(), await this.repos.paymentNotifications.access());
   }
@@ -215,7 +216,7 @@ export class PaymentDetectionService {
       this.deps.settings.get('upiApps'),
       this.deps.settings.get('upiNotifAnswers'),
     ]);
-    return detectionView({ onDevice, access, status, overlay, apps, answers, now: this.deps.clock.now() });
+    return detectionView({ onDevice, reading: NOTIFICATION_READING, access, status, overlay, apps, answers, now: this.deps.clock.now() });
   }
 
   /** You're set, for the apps picked in step 3. `sms` is the READ_SMS permission from `smsPermission`. */
@@ -230,6 +231,6 @@ export class PaymentDetectionService {
       this.repos.mail.listMailboxes(),
     ]);
     const gmail = mailboxes.some((m) => m.state === 'connected');
-    return setupSummary({ onDevice, notificationAccess, apps, answers, seen: status.lastPaymentByApp, sms, smsEnabled, overlay, gmail, now: this.deps.clock.now() });
+    return setupSummary({ onDevice, reading: NOTIFICATION_READING, notificationAccess, apps, answers, seen: status.lastPaymentByApp, sms, smsEnabled, overlay, gmail, now: this.deps.clock.now() });
   }
 }

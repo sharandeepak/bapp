@@ -330,13 +330,13 @@ describe('SmsService.publishCardState', () => {
     expect(walletCard.published?.smsBanks.HDFCBK).toBe('hdfc');
   });
 
-  // SPEC.md section 5: each source follows its own setting.
+  // SPEC.md D25: notification reading is off, so a setting saved as on before never reaches the card.
   it.each<{ case: string; notificationsEnabled: boolean }>([
-    { case: 'notifications off', notificationsEnabled: false },
-    { case: 'notifications on', notificationsEnabled: true },
-  ])('publishCardState sends $case', async ({ notificationsEnabled }) => {
+    { case: 'never turned on', notificationsEnabled: false },
+    { case: 'turned on before the switch-off', notificationsEnabled: true },
+  ])('publishCardState sends notifications off: $case', async ({ notificationsEnabled }) => {
     const { services, walletCard } = await setup({ settings: { notificationsEnabled } });
     await services.sms.publishCardState();
-    expect(walletCard.published).toMatchObject({ enabled: true, notificationsEnabled });
+    expect(walletCard.published).toMatchObject({ enabled: true, notificationsEnabled: false });
   });
 });

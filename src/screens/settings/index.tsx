@@ -19,6 +19,7 @@ import { useSetting } from '@/hooks/use-setting';
 import { useExport, useSettingWriter, useSmsSetting } from '@/hooks/use-settings';
 import { useSubscriptionSettings } from '@/hooks/use-subscriptions';
 import { useUpiAppSummary } from '@/hooks/use-upi-apps';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { useContentColumn, useTheme } from '@/theme';
 import type { ThemePreference } from '@/types/settings';
 
@@ -183,7 +184,7 @@ function PaymentsSection() {
       <Row
         icon={BellIcon}
         label="Payment detection"
-        status={{ text: 'Notifications, SMS and wallet card', color: colors.textMuted }}
+        status={{ text: NOTIFICATION_READING ? 'Notifications, SMS and wallet card' : 'SMS, bank email and wallet card', color: colors.textMuted }}
         onPress={() => router.push('/settings/payment-detection')}
         testID="payment-detection-row"
       />

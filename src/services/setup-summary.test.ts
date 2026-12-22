@@ -4,6 +4,7 @@ const NOW = '2026-12-09T12:00:00.000Z';
 
 const input = (over: Partial<SetupInput>): SetupInput => ({
   onDevice: true,
+  reading: true,
   notificationAccess: 'granted',
   apps: ['gpay', 'phonepe'],
   answers: {},
@@ -106,6 +107,25 @@ describe('setupSummary', () => {
         ['Bank SMS', 'On', null],
         ['Bank email', 'Not now', 'gmail'],
         ['Wallet card', 'On', null],
+      ],
+    },
+    // SPEC.md D25: with notification reading off, no Notification access row and no app rows.
+    {
+      case: 'notification reading off, everything else on',
+      over: { reading: false, answers: { gpay: 'off' } },
+      expected: [
+        ['Bank SMS', 'On', null],
+        ['Bank email', 'On', null],
+        ['Wallet card', 'On', null],
+      ],
+    },
+    {
+      case: 'notification reading off, every step skipped',
+      over: { reading: false, notificationAccess: 'unavailable', sms: 'undetermined', smsEnabled: false, overlay: 'undetermined', gmail: false },
+      expected: [
+        ['Bank SMS', 'Not now', 'sms'],
+        ['Bank email', 'Not now', 'gmail'],
+        ['Wallet card', 'Not now', 'wallet-card'],
       ],
     },
   ])('$case', ({ over, expected }) => {

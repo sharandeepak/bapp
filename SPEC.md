@@ -36,6 +36,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D22 | Subscriptions are added by hand for now (section 15). Finding them automatically waits until it is reliable. When it comes, it uses only sources bapp already reads (bank SMS, UPI notifications, bank email from supported bank senders): mandate created, pre-debit notice, mandate revoked. ADR 0001 is unchanged. Merchant email is not read. |
 | D23 | D10 is lifted for the Subscriptions tab only: a monthly subscription spend chart and a charges calendar. Other analytics stay out. |
 | D24 | D10 is lifted for one widget: "Scan & pay", a one-cell home-screen button that opens the scanner. It shows no balances. |
+| D25 | Reading other apps' notifications is off (22 Dec 2026). bapp finds payments from bank SMS and scheduled Gmail fetches only, and never checks or asks for Notification access. The code stays behind `NOTIFICATION_READING` in `src/lib/features.ts`, the listener is `android:enabled="false"` in the manifest, and the native module skips its access check. Everything this spec says about UPI app notifications (D13), the Gmail notification trigger and Instant email alerts applies only when all three are turned back on. Notifications bapp posts itself (`POST_NOTIFICATIONS`) are not affected. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
 
@@ -334,6 +335,8 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 
 ### Reading notifications
 
+Off (D25). The rules below describe the kept code.
+
 - A notification listener in `modules/sms-inbox` keeps notifications only from the packages of the UPI apps picked in Settings. It skips group summaries.
 - It parses each one on the phone and queues the amount, payee, reference, app and time. Full text is never stored.
 - An update to a queued notification (same key, same amount, no reference conflict, within 10 minutes) is the same signal. Only a version that parses as a successful payment counts.
@@ -471,7 +474,7 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 
 **First sync.** After a mailbox connects, its first fetch (until one reads everything it found) searches from the start of the current budget month to list accounts and asks "Pick the accounts to track". Only debits with a signal time after the connection become signals; earlier ones are never imported.
 
-**Fetch triggers.**
+**Fetch triggers.** The Gmail notification trigger, and the retry that follows it, are off (D25). With bapp closed only the schedule fetches.
 
 | Trigger | When | Rule |
 |---------|------|------|
@@ -632,7 +635,7 @@ Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant cod
 
 ### F1. Onboarding (first launch only)
 
-Redesigned on 15 Dec 2026 (`.scratch/onboarding-revamp/audit.md`, design keys `onb-*` and `home-setup`). Until it is built, the app runs the earlier 9-step flow.
+Redesigned on 15 Dec 2026 (`.scratch/onboarding-revamp/audit.md`, design keys `onb-*` and `home-setup`). Until it is replaced, the app runs the earlier flow, now 7 steps: Welcome, Your wallets, Your UPI apps, How bapp spots payments, Bank SMS, Bank email, Wallet card, then You're set. The two notification steps are out (D25), and so is row 3 of screen 3 below.
 
 Three screens, then Home. One progress bar of three ("n of 3"). Screen 3 runs only in the Android custom build (the device settings module is present); elsewhere the flow ends after screen 2 and the bar reads "n of 2".
 
@@ -782,13 +785,13 @@ Same pattern as onboarding screen 3 (F1): each source is a row with an icon, a t
 - Sources:
   - Bank SMS: "Allow" until `READ_SMS` is granted (the disclosure sheet first, F1), then the Read bank SMS toggle ("Reading your bank's debit alerts." or "Off. bapp isn't reading SMS."). Turning it off keeps the permission.
   - Bank email: "Connect" while no mailbox is listed. Then one row per mailbox with "Checked 4 min ago" and Remove, or, in warning ink, "Disconnected. Reconnect to keep reading." with Reconnect and Remove. Remove asks in place: "Remove <address>? bapp stops reading it. Its entries stay." with Cancel and Remove. "Add Gmail account" shows while fewer than two are listed. When fetching is paused, the mailbox line reads "Paused: daily limit reached, resumes at midnight" or "Paused: Gmail asked bapp to slow down". "Why?" says email is checked every 30 min by day and every 2 hours at night, when Android allows, and that a force-stop stops checks until bapp is opened.
-  - Instant email alerts, while a mailbox is listed: "Turn on" (opens Notification access) or "On". No toggle. "Why?" links "Gmail not notifying?", the sheet with the Gmail app steps (F1).
+  - Off (D25): Instant email alerts, while a mailbox is listed: "Turn on" (opens Notification access) or "On". No toggle. "Why?" links "Gmail not notifying?", the sheet with the Gmail app steps (F1).
   - Wallet card: "Turn on" (opens "Display over other apps") or "On". "Why?" has the Autostart note for Xiaomi, Oppo and Vivo.
   - Background checks: "What bapp did while closed". Opens the Background checks screen.
   - A source greyed out by Android shows the restricted settings panel under its row (F1).
   - Off Android each source says "Android app only".
 - Bank accounts: Tracked accounts, "2 of 3 accounts", opens Pick the accounts to track. Any unanswered "Track its debits?" question shows there.
-- Testing, collapsed by default: "Save notification samples", on or off (default off, `notificationSamples`). On shows "n of 20 saved, digits hidden." and Share samples, which sends them as a file. Turning it off clears them (section 5, reading notifications). It stays until open question 7 is settled.
+- Off (D25): Testing, collapsed by default: "Save notification samples", on or off (default off, `notificationSamples`). On shows "n of 20 saved, digits hidden." and Share samples, which sends them as a file. Turning it off clears them (section 5, reading notifications). It stays until open question 7 is settled.
 - "Everything stays on this phone." at the bottom.
 
 Times read "just now" under a minute, then "12 min ago", "2 h ago", "1 day ago", "3 days ago".
@@ -915,7 +918,7 @@ Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoj
 | Photos | System photo picker, no permission needed | | |
 | `READ_SMS` | Android custom build | Bank SMS in onboarding or on the Finish setup card, or turning on "Read bank SMS". The disclosure sheet comes first (F1). | All payments end as "Not verified" after 30 minutes. Manual cancel still works. |
 | `RECEIVE_SMS` | Android custom build | With `READ_SMS` | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
-| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Instant email alerts in onboarding (after Gmail connects) or on the Finish setup card, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
+| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Never asked (D25): the listener is disabled in the manifest. When on: Instant email alerts in onboarding (after Gmail connects) or on the Finish setup card, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
 | Google consent, read-only Gmail (`gmail.readonly`) | Android custom build | Connect Gmail in onboarding (one mailbox), on the Finish setup card, or in Settings, once per mailbox | No bank email. SMS and notifications still work. Restricted scope: needs Google verification, repeated yearly. |
 | Post notifications (`POST_NOTIFICATIONS`) | Android 13+ | The first time bapp needs to post a "New account found" or "Gmail disconnected" notification, or after the first subscription with reminders is saved | The question waits in Settings instead. Subscription reminders cannot show, and Home and the Subscriptions tab say so. |
 | Exact alarms (`SCHEDULE_EXACT_ALARM`) | Android 12+ custom build | Once, after the first subscription whose last reminder rings is saved. Opens Android's "Alarms & reminders" page. | The last reminder comes as a normal notification and may be late. Home and the Subscriptions tab say so. ADR 0003 has the Google Play rule. |
@@ -1073,7 +1076,7 @@ src/
 5. Send masked debit alert emails from each bank you use, for parser tests.
 6. For finding subscriptions later: send 3 or 4 masked samples each of a UPI AutoPay "mandate created" message, a pre-debit notice and a "mandate revoked" message (SMS, UPI app notification or bank email).
 6. Gmail `from:bank.in`: does it match any sender under `.bank.in`? Google's docs are silent. Check on a real inbox (ticket 19 phone checklist); if not, set `senderDomainSearch` to false in `src/repositories/mail/gmail.ts`.
-7. UPI app notifications (D13): with "Save notification samples" on, pay once each with GPay, PhonePe and Paytm, and once with UPI Lite. If no sample is a debit, the notification reader is removed and only the listener stays for Instant email alerts (`.scratch/onboarding-revamp/audit.md`, code to remove).
+7. Closed by D25 while notification reading is off. UPI app notifications (D13): with "Save notification samples" on, pay once each with GPay, PhonePe and Paytm, and once with UPI Lite. If no sample is a debit, the notification reader is removed and only the listener stays for Instant email alerts (`.scratch/onboarding-revamp/audit.md`, code to remove).
 
 ## 15. Subscriptions
 

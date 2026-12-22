@@ -1,9 +1,10 @@
-// Onboarding step 8: Connect Gmail (.scratch/bank-email/spec.md, onboarding; SPEC.md F1 and
+// Onboarding step 6: Connect Gmail (.scratch/bank-email/spec.md, onboarding; SPEC.md F1 and
 // section 5, bank email). Optional. Shows a sample bank alert email, what bapp reads, and the
 // supported and beta banks before you connect. "Connect Gmail" opens Google's account picker and
 // consent; once connected, the address crossfades in. While one more mailbox fits (up to two), "Add Gmail
 // account" connects a second account; a disconnected one is offered Reconnect instead. Once one is
-// connected, the optional "Faster email detection" card follows (ticket 17).
+// connected, the optional "Faster email detection" card follows (ticket 17), only with
+// NOTIFICATION_READING on (SPEC.md D25).
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -12,6 +13,7 @@ import { TextLink } from '@/components/button';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useMailboxActions, useMailStatus } from '@/hooks/use-mail-fetch';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { fontFamily, useTheme } from '@/theme';
 
 import { FasterEmailCard } from '../payment-detection/faster-email';
@@ -58,7 +60,7 @@ export function OnboardingGmail() {
     <OnboardingFrame
       step="gmail"
       title="Bank email for small payments"
-      subtitle="Step 4 of 5. Banks may skip the SMS for UPI payments of ₹500 or less, but still email each one."
+      subtitle={`${nav.setupLabel}. Banks may skip the SMS for UPI payments of ₹500 or less, but still email each one.`}
       cta={nav.cta}
       onNext={next}
       testID="onboarding-gmail-screen"
@@ -106,7 +108,7 @@ export function OnboardingGmail() {
         ) : null}
       </Card>
       {/* Only with a mailbox connected, so a failed read never shows an error before you connect. */}
-      {view === 'allowed' ? <FasterEmailCard /> : null}
+      {NOTIFICATION_READING && view === 'allowed' ? <FasterEmailCard /> : null}
       <Card notch>
         <CheckLine ok text="Read-only: bapp can't send, delete or change email" />
         <CheckLine ok text={opensLine} />

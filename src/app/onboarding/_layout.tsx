@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 
 import { OnboardingProvider } from '@/hooks/use-onboarding';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { motion, useTheme } from '@/theme';
 
 export const unstable_settings = { anchor: 'welcome' };
@@ -25,9 +26,12 @@ export default function OnboardingLayout() {
         <Stack.Screen name="wallets" />
         <Stack.Screen name="upi-apps" />
         <Stack.Screen name="how-it-works" />
-        <Stack.Screen name="notifications" />
-        <Stack.Screen name="notifications-help" />
-        <Stack.Screen name="upi-notifications" />
+        {/* Off (SPEC.md D25): a link to one of these lands on Welcome. */}
+        <Stack.Protected guard={NOTIFICATION_READING}>
+          <Stack.Screen name="notifications" />
+          <Stack.Screen name="notifications-help" />
+          <Stack.Screen name="upi-notifications" />
+        </Stack.Protected>
         <Stack.Screen name="sms" />
         <Stack.Screen name="spending" />
         <Stack.Screen name="gmail" />

@@ -1,6 +1,7 @@
-// Onboarding step 4, design `onb-4`: the three ways bapp spots a payment and the on-device
-// privacy promise (SPEC.md F1 step 4). "Set up in 4 steps" goes to Notification access on
-// Android, straight to You're set elsewhere. "Skip" jumps to You're set with every source off.
+// Onboarding step 4, design `onb-4`: the ways bapp spots a payment and the on-device
+// privacy promise (SPEC.md F1 step 4). "Set up in 3 steps" goes to Bank SMS on Android, straight
+// to You're set elsewhere. "Skip" jumps to You're set with every source off. With
+// NOTIFICATION_READING on, UPI app notifications are the main source and SMS the backup.
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -10,9 +11,10 @@ import { ShieldIcon, type IconProps } from '@/components/icons';
 import { Notch } from '@/components/shapes';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { fontFamily, tint, tintAlpha, useTheme } from '@/theme';
 
-import { BellIcon, LayersIcon, MessageIcon } from '../settings/icons';
+import { BellIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { OnboardingFrame } from './frame';
 import { Card, goToStep, IconCircle, rowDivider, stepHref } from './parts';
 
@@ -42,8 +44,17 @@ export function OnboardingHowItWorks() {
       testID="onboarding-how-it-works-screen"
     >
       <Card row>
-        <Source icon={BellIcon} title="UPI app notifications" tag={{ text: 'Main', bg: colors.ink, fg: colors.onInk }} line="Your UPI app posts one after every payment. Works for any amount." />
-        <Source icon={MessageIcon} title="Bank SMS" tag={{ text: 'Backup', bg: colors.cardAlt, fg: colors.text }} line="Confirms payments. Some banks stop SMS for ₹500 or less from 1 Jan 2027." />
+        {NOTIFICATION_READING ? (
+          <>
+            <Source icon={BellIcon} title="UPI app notifications" tag={{ text: 'Main', bg: colors.ink, fg: colors.onInk }} line="Your UPI app posts one after every payment. Works for any amount." />
+            <Source icon={MessageIcon} title="Bank SMS" tag={{ text: 'Backup', bg: colors.cardAlt, fg: colors.text }} line="Confirms payments. Some banks stop SMS for ₹500 or less from 1 Jan 2027." />
+          </>
+        ) : (
+          <>
+            <Source icon={MessageIcon} title="Bank SMS" tag={{ text: 'Main', bg: colors.ink, fg: colors.onInk }} line="Your bank texts you when money leaves your account." />
+            <Source icon={MailIcon} title="Bank email" tag={{ text: 'Backup', bg: colors.cardAlt, fg: colors.text }} line="For small payments. Some banks stop SMS for ₹500 or less from 1 Jan 2027." />
+          </>
+        )}
         <Source icon={LayersIcon} title="Wallet card" line="Asks which wallet the first time you pay a new shop." last />
       </Card>
       <View style={[styles.privacy, { backgroundColor: tint(colors.success, tintAlpha.successTag), borderRadius: radii.card }]} testID="privacy-card">

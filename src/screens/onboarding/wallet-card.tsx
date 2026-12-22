@@ -1,4 +1,4 @@
-// Onboarding step 8, design `onb-8`: the wallet card over your UPI app (SPEC.md F1 step 8,
+// Onboarding step 7, design `onb-8`: the wallet card over your UPI app (SPEC.md F1 step 7,
 // section 10). "Allow display over apps" opens the Android page; on return "Allowed" crossfades in.
 import { StyleSheet, View } from 'react-native';
 
@@ -29,7 +29,7 @@ export function OnboardingWalletCard() {
     <OnboardingFrame
       step="wallet-card"
       title="Ask me which wallet"
-      subtitle="Step 5 of 5. Pay a new shop and a small card shows over your UPI app."
+      subtitle={`${nav.setupLabel}. Pay a new shop and a small card shows over your UPI app.`}
       cta={nav.cta}
       onNext={next}
       footerNote={

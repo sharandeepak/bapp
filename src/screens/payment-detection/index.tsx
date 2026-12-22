@@ -1,11 +1,12 @@
-// Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state, when it
-// last saw a payment, each UPI app's notifications, and a warning when Android may have paused
-// bapp's notification reader. Bank email: one Sources row per mailbox with when it was last fetched,
-// or "Gmail disconnected" with Reconnect, and Remove; "Connect Gmail" or "Add Gmail account" while
-// fewer than two are listed; and a note at the top when fetching is paused. A line on how bank
-// email is checked with bapp closed, and that a force-stop stops it (ticket 15). Tracked accounts:
-// each with Track or Ignore (SPEC.md section 5). Faster email detection (ticket 17): a toggle and how to
-// let the Gmail app notify for bank emails, while a mailbox is connected.
+// Settings > Payment detection (SPEC.md section 8, design `detect`): each source's state. Bank
+// email: one Sources row per mailbox with when it was last fetched, or "Gmail disconnected" with
+// Reconnect, and Remove; "Connect Gmail" or "Add Gmail account" while fewer than two are listed;
+// and a note at the top when fetching is paused. A line on how bank email is checked with bapp
+// closed, and that a force-stop stops it (ticket 15). Tracked accounts: each with Track or Ignore
+// (SPEC.md section 5).
+// Shown only with NOTIFICATION_READING on, which is off (SPEC.md D25): the UPI app notifications
+// row, each app's row, parser samples, the paused-reader warning, and Faster email detection
+// (ticket 17), a toggle and how to let the Gmail app notify for bank emails.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -22,6 +23,7 @@ import { type MailboxStatusRow, useMailboxActions, useMailStatus } from '@/hooks
 import { useNotificationSamples } from '@/hooks/use-notification-samples';
 import { useTrackedAccounts } from '@/hooks/use-tracked-accounts';
 import { useSmsSetting } from '@/hooks/use-settings';
+import { NOTIFICATION_READING } from '@/lib/features';
 import { useScrollColumn, useTheme } from '@/theme';
 
 import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
@@ -38,6 +40,7 @@ export function PaymentDetection() {
   const sms = useSmsSetting();
   const mail = useMailStatus();
   const { state, check } = detection;
+  const notifications = state.status === 'ready' ? state.data.notifications : null;
   const mailboxes = mail.state.status === 'ready' ? mail.state.data.mailboxes : [];
 
   const apps = state.status === 'ready' ? state.data.apps : [];
@@ -74,15 +77,17 @@ export function PaymentDetection() {
             ) : null}
 
             <Section title="Sources">
-              <Row
-                icon={BellIcon}
-                label="UPI app notifications"
-                status={{ text: state.data.notifications.line, color: muted }}
-                accessory={state.data.notifications.pill ? <Pill pill={state.data.notifications.pill} /> : null}
-                onPress={state.data.notifications.action ? detection.openAccess : undefined}
-                accessibilityLabel={`UPI app notifications, ${state.data.notifications.pill?.text ?? ''}, ${state.data.notifications.line}`}
-                testID="detection-notifications-row"
-              />
+              {notifications ? (
+                <Row
+                  icon={BellIcon}
+                  label="UPI app notifications"
+                  status={{ text: notifications.line, color: muted }}
+                  accessory={notifications.pill ? <Pill pill={notifications.pill} /> : null}
+                  onPress={notifications.action ? detection.openAccess : undefined}
+                  accessibilityLabel={`UPI app notifications, ${notifications.pill?.text ?? ''}, ${notifications.line}`}
+                  testID="detection-notifications-row"
+                />
+              ) : null}
               <Row
                 icon={MessageIcon}
                 label="Bank SMS"
@@ -142,7 +147,7 @@ export function PaymentDetection() {
             {/* SPEC.md section 8 lists tracked accounts, then faster email detection, then unreadable bank emails. */}
             <TrackedAccountsSection />
 
-            <FasterEmailSection />
+            {NOTIFICATION_READING ? <FasterEmailSection /> : null}
 
             <Section title="Background checks">
               <Row
@@ -159,17 +164,19 @@ export function PaymentDetection() {
 
             <UnreadableEmailsSection />
 
-            <Section title="UPI apps">
-              {apps.length === 0 ? (
-                <AppText variant="body" style={[styles.empty, { color: muted }]} testID="detection-apps-empty">
-                  No UPI apps picked. Pick them in Settings, UPI apps.
-                </AppText>
-              ) : (
-                apps.map((app, i) => <AppRow key={app.id} app={app} last={i === apps.length - 1} onOpen={() => void check.open(app.id)} />)
-              )}
-            </Section>
+            {notifications ? (
+              <Section title="UPI apps">
+                {apps.length === 0 ? (
+                  <AppText variant="body" style={[styles.empty, { color: muted }]} testID="detection-apps-empty">
+                    No UPI apps picked. Pick them in Settings, UPI apps.
+                  </AppText>
+                ) : (
+                  apps.map((app, i) => <AppRow key={app.id} app={app} last={i === apps.length - 1} onOpen={() => void check.open(app.id)} />)
+                )}
+              </Section>
+            ) : null}
 
-            {state.data.notifications.pill !== null ? <SamplesSection /> : null}
+            {notifications?.pill ? <SamplesSection /> : null}
           </>
         )}
       </ScrollView>

@@ -24,9 +24,11 @@
       android:taskAffinity="com.bapp.app.outsidecard"
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-    <!-- .scratch/payment-signals/spec.md: reads payment notifications from the selected UPI apps. -->
+    <!-- .scratch/payment-signals/spec.md: reads payment notifications from the selected UPI apps.
+         Disabled (SPEC.md D25): Android neither lists nor starts it. Turn on with NOTIFICATION_READING in src/lib/features.ts. -->
     <service
       android:name="expo.modules.smsinbox.PaymentNotificationListener"
+      android:enabled="false"
       android:exported="false"
       android:label="bapp payment reader"
       android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

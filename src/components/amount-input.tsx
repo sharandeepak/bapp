@@ -45,7 +45,7 @@ export function AmountInput({ text, onChangeText, error, autoFocus, centred, acc
         >
           {empty && focused ? RUPEE : typedAmountLabel(text)}
         </AppText>
-        {focused ? <Caret height={centred ? 48 : undefined} /> : null}
+        {focused ? <Caret height={centred ? 44 : undefined} /> : null}
         <TextInput
           value={text}
           onChangeText={onChangeText}
@@ -92,7 +92,7 @@ export function Caret({ height = 36 }: { height?: number }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
-  centred: { justifyContent: 'center', minHeight: 60 },
+  centred: { justifyContent: 'center', minHeight: 56 },
   centredText: { textAlign: 'center' },
   // Lets the digits shrink inside the row instead of pushing the caret off screen.
   digits: { flexShrink: 1 },

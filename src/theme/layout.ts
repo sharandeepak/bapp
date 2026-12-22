@@ -60,6 +60,9 @@ export const radii = {
   checkbox: 6,
 } as const;
 
+/** The tallest a sheet gets: 790 of the 844 drawn, as a share of the window. */
+export const SHEET_FULL = 0.94;
+
 export type Shadows = {
   /** Nav, sheets, toasts. */
   floating: ViewStyle;

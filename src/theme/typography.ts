@@ -38,19 +38,36 @@ export const type = {
   pageTitle: { fontFamily: fontFamily.semiBold, fontSize: 28, lineHeight: 34, letterSpacing: -0.6, maxScale: 1.2 },
   /** The question or name a sheet leads with. */
   sheetTitle: { fontFamily: fontFamily.semiBold, fontSize: 22, lineHeight: 28, letterSpacing: -0.4, maxScale: 1.2 },
+  /** The name on the subscription form. */
+  formTitle: { fontFamily: fontFamily.semiBold, fontSize: 20, lineHeight: 26, letterSpacing: -0.3, maxScale: 1.2 },
   /** Days left on a subscription: on its screen, on the Up next card, and in a small card. */
-  countdownLarge: { fontFamily: fontFamily.semiBold, fontSize: 96, lineHeight: 104, letterSpacing: -5, maxScale: 1.1 },
-  countdown: { fontFamily: fontFamily.semiBold, fontSize: 84, lineHeight: 92, letterSpacing: -4, maxScale: 1.1 },
-  /** "Today" in place of a number: five letters have to fit a 320 wide phone. */
-  countdownWord: { fontFamily: fontFamily.semiBold, fontSize: 64, lineHeight: 76, letterSpacing: -3, maxScale: 1.1 },
-  countdownUnit: { fontFamily: fontFamily.medium, fontSize: 24, lineHeight: 30, letterSpacing: -0.4, maxScale: 1.2 },
+  countdownLarge: { fontFamily: fontFamily.semiBold, fontSize: 96, lineHeight: 88, letterSpacing: -5, maxScale: 1.1 },
+  countdown: { fontFamily: fontFamily.semiBold, fontSize: 84, lineHeight: 80, letterSpacing: -4, maxScale: 1.1 },
+  countdownSmall: { fontFamily: fontFamily.semiBold, fontSize: 34, lineHeight: 36, letterSpacing: -1.4, maxScale: 1.2 },
+  countdownUnitLarge: { fontFamily: fontFamily.medium, fontSize: 26, lineHeight: 30, letterSpacing: -0.4, maxScale: 1.2 },
+  countdownUnit: { fontFamily: fontFamily.medium, fontSize: 24, lineHeight: 28, letterSpacing: -0.4, maxScale: 1.2 },
+  /** "Stopped" in place of the days left. */
+  countdownStopped: { fontFamily: fontFamily.semiBold, fontSize: 48, lineHeight: 52, letterSpacing: -1.6, maxScale: 1.2 },
   /** A price that leads a form. */
-  priceEntry: { fontFamily: fontFamily.semiBold, fontSize: 52, lineHeight: 60, letterSpacing: -1.8, maxScale: 1.2 },
+  priceEntry: { fontFamily: fontFamily.semiBold, fontSize: 52, lineHeight: 56, letterSpacing: -1.6, maxScale: 1.2 },
   /** The total of a month. */
   figure: { fontFamily: fontFamily.semiBold, fontSize: 44, lineHeight: 50, letterSpacing: -1.4, maxScale: 1.2 },
-  figureSmall: { fontFamily: fontFamily.semiBold, fontSize: 34, lineHeight: 40, letterSpacing: -1.2, maxScale: 1.2 },
+  figureSmall: { fontFamily: fontFamily.semiBold, fontSize: 34, lineHeight: 40, letterSpacing: -1, maxScale: 1.2 },
   /** The day of the month beside a runway stop. */
-  dayNumber: { fontFamily: fontFamily.semiBold, fontSize: 20, lineHeight: 24, letterSpacing: 0, maxScale: 1.2 },
+  dayNumber: { fontFamily: fontFamily.semiBold, fontSize: 20, lineHeight: 22, letterSpacing: 0, maxScale: 1.2 },
+  /**
+   * The Subscriptions screens and sheets are drawn one step larger than the rest of the app: 17 for
+   * names and amounts, 15 for text, 13 for details and 11 for captions.
+   */
+  subsName: { fontFamily: fontFamily.medium, fontSize: 17, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
+  subsHeading: { fontFamily: fontFamily.semiBold, fontSize: 17, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
+  subsText: { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 22, letterSpacing: 0, maxScale: 1.4 },
+  subsTextStrong: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 22, letterSpacing: 0, maxScale: 1.3 },
+  subsDetail: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, letterSpacing: 0, maxScale: 1.4 },
+  subsDetailStrong: { fontFamily: fontFamily.medium, fontSize: 13, lineHeight: 18, letterSpacing: 0, maxScale: 1.3 },
+  subsCaption: { fontFamily: fontFamily.regular, fontSize: 11, lineHeight: 14, letterSpacing: 0, maxScale: 1.2 },
+  /** The one main button of a Subscriptions screen or sheet. */
+  subsPill: { fontFamily: fontFamily.medium, fontSize: 16, lineHeight: 20, letterSpacing: 0, maxScale: 1.3 },
   /** Small caps over a group. Write the text in capitals. */
   overline: { fontFamily: fontFamily.semiBold, fontSize: 11, lineHeight: 14, letterSpacing: 1.4, maxScale: 1.2 },
   screenTitle: { fontFamily: fontFamily.medium, fontSize: 18, lineHeight: 24, letterSpacing: -0.18, maxScale: 1.3 },

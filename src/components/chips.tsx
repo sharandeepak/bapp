@@ -23,13 +23,17 @@ type WalletChipProps = {
   onPress: () => void;
   /** Card on canvas (Activity filter row), cardAlt inside a card or sheet (Pay, Add expense). */
   surface?: Surface;
+  /** A colour of its own when idle, for a chip on a tinted panel. */
+  idleColor?: string;
+  /** 13 pt label, as on the Subscriptions sheets. */
+  large?: boolean;
   testID?: string;
 };
 
-export function WalletChip({ emoji, name, accent, selected, onPress, surface = 'canvas', testID }: WalletChipProps) {
+export function WalletChip({ emoji, name, accent, selected, onPress, surface = 'canvas', idleColor, large, testID }: WalletChipProps) {
   const { colors, radii } = useTheme();
   const accentColor = accent ? colors.wallet[accent] : undefined;
-  const idleBg = surface === 'canvas' ? colors.card : colors.cardAlt;
+  const idleBg = idleColor ?? (surface === 'canvas' ? colors.card : colors.cardAlt);
 
   return (
     <PressScale
@@ -50,7 +54,7 @@ export function WalletChip({ emoji, name, accent, selected, onPress, surface = '
           {emoji}
         </AppText>
       ) : null}
-      <AppText variant="label" style={[styles.label, { color: selected ? colors.onInk : colors.text }]} numberOfLines={1}>
+      <AppText variant={large ? 'subsDetailStrong' : 'label'} style={[!large && styles.label, { color: selected ? colors.onInk : colors.text }]} numberOfLines={1}>
         {name}
       </AppText>
       {accentColor ? (

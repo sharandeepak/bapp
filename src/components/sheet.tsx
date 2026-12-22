@@ -20,6 +20,8 @@ type Props = {
   subtitle?: string;
   /** Omit to size to the content. */
   snapPoints?: SnapPoint[];
+  /** The Subscriptions sheets: 14 between parts and more room under the last one. The body draws its own title. */
+  large?: boolean;
   children: ReactNode;
   testID?: string;
 };
@@ -37,7 +39,7 @@ const ANDROID_SHEET_MAX_W = 640;
  */
 const MATCH_CONTENTS = Platform.OS === 'web' ? { vertical: true } : true;
 
-export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, children, testID }: Props) {
+export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, large, children, testID }: Props) {
   const { colors, scheme } = useTheme();
   const { gutter, windowWidth } = useLayout();
   const hostedWidth = Platform.OS === 'web' ? undefined : Platform.OS === 'android' ? Math.min(windowWidth, ANDROID_SHEET_MAX_W) : windowWidth;
@@ -60,7 +62,7 @@ export function Sheet({ isPresented, onDismiss, title, subtitle, snapPoints, chi
               render only through RNHostView; without it the sheet opens empty. matchContents sizes
               the native sheet to this view, which takes the window width explicitly. */}
           <RNHostView matchContents={MATCH_CONTENTS}>
-            <View style={[styles.content, { width: hostedWidth, paddingHorizontal: gutter }]}>
+            <View style={[styles.content, large && styles.largeContent, { width: hostedWidth, paddingHorizontal: gutter }]}>
               <View accessibilityElementsHidden importantForAccessibility="no" style={[styles.handle, { backgroundColor: colors.hairline }]} />
               {title ? (
                 <View style={styles.titles}>
@@ -135,7 +137,7 @@ function Scrim({ visible }: { visible: boolean }) {
 
   if (!mounted) return null;
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, style]}>
       <BlurView intensity={BLUR_INTENSITY} style={StyleSheet.absoluteFill} />
       {Platform.OS === 'web' ? null : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} />}
     </Animated.View>
@@ -145,6 +147,9 @@ function Scrim({ visible }: { visible: boolean }) {
 const styles = StyleSheet.create({
   host: { position: 'absolute', left: 0, bottom: 0, width: 1, height: 1 },
   content: { paddingTop: 10, paddingBottom: 24, gap: 16 },
+  // Over a StickyHeader, which stacks at 1, and under a toast.
+  scrim: { zIndex: 2 },
+  largeContent: { paddingBottom: 34, gap: 14 },
   handle: { alignSelf: 'center', width: HANDLE_W, height: HANDLE_H, borderRadius: HANDLE_H / 2, marginBottom: 4 },
   titles: { gap: 2 },
   scroll: { flexGrow: 0 },

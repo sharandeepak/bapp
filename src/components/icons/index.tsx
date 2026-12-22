@@ -158,6 +158,13 @@ export const SmileIcon = (p: IconProps) => (
   </LineIcon>
 );
 
+export const SearchIcon = (p: IconProps) => (
+  <LineIcon {...p}>
+    <Circle cx={11} cy={11} r={8} />
+    <Path d="m21 21-4.3-4.3" />
+  </LineIcon>
+);
+
 export const AlertIcon = (p: IconProps) => (
   <LineIcon {...p}>
     <Path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />

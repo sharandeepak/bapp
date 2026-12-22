@@ -4,16 +4,21 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { AccentFill } from '@/components/accent-fill';
 import { AppText } from '@/components/app-text';
 import { CheckIcon, ClockIcon, WalletIcon } from '@/components/icons';
 import { InitialsBadge } from '@/components/initials-badge';
 import type { SubscriptionDetailView, TrackStopView } from '@/hooks/subscription-view';
-import { fontFamily, tint, useTheme } from '@/theme';
+import { tint, useTheme } from '@/theme';
 
 import { useCrossfadeIn } from '../onboarding/parts';
 import { BellIcon } from '../settings/icons';
+import { Countdown, CountdownFill, PlanTag, tailRoom, useNameLines } from '../subscriptions/countdown';
 import { PANEL_INK } from '../subscriptions/up-next';
+
+/** Small text under the line of reminders. */
+const SMALL_INK = 0.64;
+/** For the p of "Stopped". */
+const STOPPED_ROOM = 5;
 
 const NODE = 22;
 const LABEL = 96;
@@ -22,53 +27,55 @@ const TIME_ROOM = 88;
 const DAY_ROOM = 52;
 
 export function Hero({ view }: { view: SubscriptionDetailView }) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   const fadeIn = useCrossfadeIn();
   const { card, cancelled, track } = view;
-  const soft = tint(colors.text, PANEL_INK);
+  const lines = useNameLines();
+  const small = tint(colors.text, SMALL_INK);
+  const tag = card.kept ? 'kept' : card.priceUp ? 'priceUp' : null;
 
   return (
     <View testID="subscription-hero" style={[styles.card, { backgroundColor: colors.card }]}>
-      {cancelled ? null : <AccentFill color={card.trial ? colors.warning : colors.wallet[card.accent]} />}
+      {cancelled ? null : <CountdownFill card={card} />}
       <View style={styles.top}>
-        <InitialsBadge size={44} initials={card.initials} accent={cancelled ? null : card.accent} onPanel={!cancelled} />
-        <AppText variant="screenTitle" accessibilityRole="header" style={[styles.grow, { color: colors.text }]}>
+        <InitialsBadge size={44} initials={card.initials} accent={cancelled ? null : card.accent} fontSize={15} strong onPanel={!cancelled} />
+        <AppText variant="subsHeading" accessibilityRole="header" style={[styles.grow, { color: colors.text }]} numberOfLines={lines}>
           {card.name}
         </AppText>
+        {tag && !cancelled ? <PlanTag large kind={tag} /> : null}
       </View>
       <Animated.View key={cancelled ? 'stopped' : 'live'} entering={fadeIn} style={styles.count}>
-        <AppText variant={cancelled ? 'figure' : card.count.unit ? 'countdownLarge' : 'countdownWord'} style={{ color: cancelled ? colors.textDetail : colors.text }}>
-          {cancelled ? 'Stopped' : card.count.num}
-        </AppText>
-        {!cancelled && card.count.unit ? (
-          <AppText variant="countdownUnit" style={{ color: colors.text }}>
-            {card.count.unit}
+        {cancelled ? (
+          <AppText variant="countdownStopped" style={[{ color: colors.textMuted }, tailRoom(type.countdownStopped, STOPPED_ROOM)]}>
+            Stopped
           </AppText>
-        ) : null}
+        ) : (
+          <Countdown large count={card.count} />
+        )}
       </Animated.View>
-      <AppText variant="body" style={{ color: soft }}>
+      <AppText variant="subsText" style={[styles.countLine, { color: tint(colors.text, PANEL_INK) }]}>
         {cancelled ? view.stoppedLine : card.line}
       </AppText>
 
-      {track && !cancelled && !card.kept ? (
+      {track && !cancelled ? (
         <>
           <Track {...track} />
-          <AppText variant="label" style={{ color: soft }}>
+          <AppText variant="label" style={[styles.daily, { color: small }]}>
             No answer? bapp asks daily at 9:00 am.
           </AppText>
         </>
       ) : null}
       {!cancelled && !view.remindersOn ? (
-        <AppText variant="body" style={[styles.note, { color: soft }]}>
+        <AppText variant="subsDetail" style={[styles.note, { color: small }]}>
           Reminders are off for this one.
         </AppText>
       ) : null}
       {card.kept ? (
         <Animated.View entering={fadeIn} style={[styles.kept, { backgroundColor: tint(colors.card, 0.64) }]} testID="kept-note">
-          <View style={[styles.check, { backgroundColor: colors.successInk }]}>
-            <CheckIcon color={colors.card} size={14} />
+          <View style={[styles.check, { backgroundColor: colors.success }]}>
+            <CheckIcon color={colors.onDanger} size={14} />
           </View>
-          <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
+          <AppText variant="subsDetail" style={[styles.grow, { color: colors.text }]}>
             Kept for this charge. bapp asks again before the next one.
           </AppText>
         </Animated.View>
@@ -119,12 +126,12 @@ function Stop({ stop, x, place, day, time }: StopProps) {
         <Icon color={solid ? colors.card : colors.text} size={12} />
       </View>
       {day ? (
-        <AppText variant="label" maxFontSizeMultiplier={1.1} style={[text, { fontFamily: fontFamily.medium, color: colors.text }]} numberOfLines={1}>
+        <AppText variant="subsDetailStrong" maxFontSizeMultiplier={1.1} style={[text, styles.day, { color: colors.text }]} numberOfLines={1}>
           {stop.top}
         </AppText>
       ) : null}
       {day && time ? (
-        <AppText variant="micro" maxFontSizeMultiplier={1.1} style={[text, { fontFamily: fontFamily.regular, color: tint(colors.text, PANEL_INK) }]} numberOfLines={1}>
+        <AppText variant="subsCaption" maxFontSizeMultiplier={1.1} style={[text, { color: tint(colors.text, SMALL_INK) }]} numberOfLines={1}>
           {stop.sub}
         </AppText>
       ) : null}
@@ -136,13 +143,16 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   card: { borderRadius: 32, padding: 20, overflow: 'hidden' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  count: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8, marginTop: 10 },
-  track: { height: 68, marginTop: 20 },
+  count: { marginTop: 20 },
+  countLine: { marginTop: 6 },
+  track: { height: 66, marginTop: 22 },
+  daily: { marginTop: 10 },
+  day: { lineHeight: 16 },
   line: { position: 'absolute', left: NODE / 2, right: NODE / 2, top: NODE / 2 - 1, height: 2, borderRadius: 2 },
   filled: { height: 2, borderRadius: 2 },
   stop: { position: 'absolute', top: 0, width: LABEL },
-  node: { width: NODE, height: NODE, borderRadius: NODE / 2, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginBottom: 5 },
-  note: { marginTop: 14 },
+  node: { width: NODE, height: NODE, borderRadius: NODE / 2, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  note: { marginTop: 16 },
   kept: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18 },
   check: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

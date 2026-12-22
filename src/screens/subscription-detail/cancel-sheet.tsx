@@ -1,17 +1,21 @@
 // "I cancelled it" for a UPI AutoPay plan (design `subs-cancel`): the plan with the merchant and the
 // AutoPay in the UPI app are two separate things to stop. Done saves what is ticked; a step left
 // open stays on the subscription's screen.
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { type ReactNode, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { ZoomIn } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
-import { PrimaryPill, SecondaryPill } from '@/components/button';
+import { PrimaryPill } from '@/components/button';
+import { WalletChip } from '@/components/chips';
 import { CheckIcon } from '@/components/icons';
-import { PressScale } from '@/components/press-scale';
+import { usePressScale } from '@/components/press-scale';
 import { Sheet, SheetScroll, useOpenings } from '@/components/sheet';
 import { useHaptics } from '@/hooks/use-haptics';
-import { radii, tint, tintAlpha, useTheme } from '@/theme';
+import { fontFamily, motion, radii, tint, useTheme } from '@/theme';
 import type { CancelChecks } from '@/types/subscriptions';
+
+import { useNameLines } from '../subscriptions/countdown';
 
 type Props = {
   isPresented: boolean;
@@ -29,7 +33,7 @@ type Props = {
 export function CancelSheet({ isPresented, onDismiss, ...rest }: Props) {
   const openings = useOpenings(isPresented);
   return (
-    <Sheet isPresented={isPresented} onDismiss={onDismiss} title={`Stop ${rest.name} in two steps`} testID="cancel-sheet">
+    <Sheet isPresented={isPresented} onDismiss={onDismiss} large testID="cancel-sheet">
       <Steps key={openings} {...rest} />
     </Sheet>
   );
@@ -48,70 +52,103 @@ function Steps({ name, appName, busy, error, onOpenApp, onDone }: Omit<Props, 'i
   return (
     <>
       <SheetScroll>
-        <View accessible accessibilityLabel={`${done} of 2 done`} accessibilityLiveRegion="polite" style={styles.progress}>
-          {[1, 2].map((n) => (
-            <View key={n} style={[styles.bar, { backgroundColor: done >= n ? colors.success : colors.hairline }]} />
-          ))}
-          <AppText variant="secondaryPill" style={{ color: colors.textDetail }}>
-            {`${done} of 2`}
+        <View>
+          <AppText variant="sheetTitle" accessibilityRole="header" style={{ color: colors.text }}>
+            {`Stop ${name} in two steps`}
           </AppText>
+          <View accessible accessibilityLabel={`${done} of 2 done`} accessibilityLiveRegion="polite" style={styles.progress}>
+            {[1, 2].map((n) => (
+              <Animated.View key={n} style={[styles.bar, FADE, { backgroundColor: done >= n ? colors.success : colors.hairline }]} />
+            ))}
+            <AppText variant="subsDetailStrong" style={{ color: colors.textMuted }}>
+              {`${done} of 2`}
+            </AppText>
+          </View>
         </View>
         <Step number={1} title={`Cancel the plan with ${name}`} why="Ends the plan" checked={checks.merchant} onToggle={toggle('merchant')} testID="step-merchant" />
-        <Step number={2} title={`Revoke the AutoPay in ${appName}`} why="Stops the debits" checked={checks.autopay} onToggle={toggle('autopay')} testID="step-autopay" />
-        {onOpenApp && !checks.autopay ? <SecondaryPill surface="card" label={`Open ${appName}`} onPress={onOpenApp} testID="cancel-open-app" /> : null}
-        <AppText variant="body" style={{ color: done === 2 ? colors.successInk : colors.textDetail }}>
-          {done === 2 ? 'Both done. bapp stops every reminder.' : `Done stops the reminders. A step left open stays on ${name}'s screen.`}
+        <Step
+          number={2}
+          title={`Revoke the AutoPay in ${appName}`}
+          why="Stops the debits"
+          checked={checks.autopay}
+          onToggle={toggle('autopay')}
+          action={onOpenApp && !checks.autopay ? <WalletChip large name={`Open ${appName}`} idleColor={colors.sheet} selected={false} onPress={onOpenApp} testID="cancel-open-app" /> : null}
+          testID="step-autopay"
+        />
+        <AppText variant="subsDetail" accessibilityLiveRegion="polite" style={[styles.note, { color: done === 2 ? colors.successInk : colors.textMuted }]}>
+          {done === 2 ? 'Both done. bapp stops every reminder.' : `A step left open shows on ${name} as "AutoPay still open".`}
         </AppText>
       </SheetScroll>
       {error ? (
-        <AppText variant="body" accessibilityRole="alert" style={{ color: colors.dangerInk }} testID="cancel-error">
+        <AppText variant="subsDetail" accessibilityRole="alert" style={{ color: colors.dangerInk }} testID="cancel-error">
           {error}
         </AppText>
       ) : null}
-      <PrimaryPill label="Done" disabled={busy} onPress={() => onDone(checks)} testID="cancel-done" />
+      <PrimaryPill large label="Done" disabled={busy} onPress={() => onDone(checks)} testID="cancel-done" />
     </>
   );
 }
 
-type StepProps = { number: number; title: string; why: string; checked: boolean; onToggle: () => void; testID: string };
+type StepProps = { number: number; title: string; why: string; checked: boolean; onToggle: () => void; /** A button of its own, beside the part that ticks the step. */ action?: ReactNode; testID: string };
 
-function Step({ number, title, why, checked, onToggle, testID }: StepProps) {
+function Step({ number, title, why, checked, onToggle, action, testID }: StepProps) {
   const { colors } = useTheme();
+  const { pressed, animatedStyle } = usePressScale();
+  const lines = useNameLines();
   return (
-    <PressScale
-      accessibilityRole="checkbox"
-      accessibilityLabel={`${title}. ${why}`}
-      aria-checked={checked}
-      onPress={onToggle}
-      testID={testID}
-      style={[styles.step, { backgroundColor: checked ? tint(colors.success, tintAlpha.successTag) : colors.cardAlt }]}
-    >
-      <View style={[styles.number, checked ? { backgroundColor: colors.successInk } : [styles.todo, { backgroundColor: colors.sheet, borderColor: colors.dash }]]}>
-        {checked ? (
-          <CheckIcon color={colors.sheet} size={18} />
-        ) : (
-          <AppText variant="cardTitle" maxFontSizeMultiplier={1} style={{ color: colors.text }}>
-            {String(number)}
-          </AppText>
-        )}
-      </View>
-      <View style={styles.grow}>
-        <AppText variant="cardTitle" style={{ color: colors.text }}>
-          {title}
-        </AppText>
-        <AppText variant="body" style={{ color: colors.textDetail }}>
-          {why}
-        </AppText>
-      </View>
-    </PressScale>
+    <Animated.View style={animatedStyle}>
+      <Animated.View style={[styles.step, FADE, lines > 1 && styles.wrap, { backgroundColor: checked ? tint(colors.success, 0.16) : colors.cardAlt }]}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={`${title}. ${why}`}
+          aria-checked={checked}
+          onPress={onToggle}
+          onPressIn={() => pressed.set(1)}
+          onPressOut={() => pressed.set(0)}
+          testID={testID}
+          style={[styles.tick, lines > 1 && styles.tickWide]}
+        >
+          <View style={[styles.number, checked ? { backgroundColor: colors.success } : [styles.todo, { backgroundColor: colors.sheet, borderColor: colors.dash }]]}>
+            {checked ? (
+              <Animated.View entering={ZoomIn.duration(motion.duration.standard).easing(motion.easing.standard)}>
+                <CheckIcon color={colors.onDanger} size={18} />
+              </Animated.View>
+            ) : (
+              <AppText variant="cardTitle" maxFontSizeMultiplier={1} style={[styles.digit, { color: colors.text }]}>
+                {String(number)}
+              </AppText>
+            )}
+          </View>
+          <View style={styles.grow}>
+            <AppText variant="subsTextStrong" style={{ color: colors.text }}>
+              {title}
+            </AppText>
+            <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
+              {why}
+            </AppText>
+          </View>
+        </Pressable>
+        {action ? <View style={styles.action}>{action}</View> : null}
+      </Animated.View>
+    </Animated.View>
   );
 }
 
+/** A colour that changes with a tick eases over 240 ms. */
+const FADE = { transitionProperty: 'backgroundColor', transitionDuration: motion.duration.standard } as const;
+
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
   bar: { flex: 1, height: 6, borderRadius: 3 },
-  step: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: radii.card },
+  step: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12, paddingRight: 14, borderRadius: radii.card },
+  // At a large font the button goes under the words, not beside them.
+  wrap: { flexWrap: 'wrap', paddingBottom: 12 },
+  tick: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  action: { alignSelf: 'center' },
+  tickWide: { flexBasis: '100%' },
   number: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  digit: { fontFamily: fontFamily.semiBold },
   todo: { borderWidth: 1.5 },
+  note: { paddingHorizontal: 4 },
 });

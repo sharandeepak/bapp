@@ -40,13 +40,17 @@ type PrimaryPillProps = {
   accessibilityLabel?: string;
   /** What a dimmed button still needs. A screen reader cannot see that it is dimmed. */
   accessibilityHint?: string;
+  /** 16 pt label, as on the Subscriptions screens. */
+  large?: boolean;
+  /** A plain icon before the label, for a pill that hugs its label. */
+  icon?: Icon;
   /** 44 tall with 18 side padding, the secondary pill's size, for a pair of buttons that should match. */
   compact?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
 
-export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailing, accessibilityLabel, accessibilityHint, compact, testID, style }: PrimaryPillProps) {
+export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailing, accessibilityLabel, accessibilityHint, large, icon: IconComponent, compact, testID, style }: PrimaryPillProps) {
   const { colors, size, radii } = useTheme();
   const { pressed, animatedStyle } = usePressScale();
   const hasSides = leading !== undefined || trailing !== undefined;
@@ -79,7 +83,7 @@ export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailin
         onPressIn={() => pressed.set(1)}
         onPressOut={() => pressed.set(0)}
         testID={testID}
-        style={[styles.pillRow, styles.grow, styles.fullHeight, { paddingHorizontal: hasSides ? 0 : compact ? SECONDARY_PADDING : 24 }]}
+        style={[styles.pillRow, IconComponent ? styles.hug : styles.grow, styles.fullHeight, { paddingHorizontal: hasSides ? 0 : compact ? SECONDARY_PADDING : IconComponent ? 28 : 24 }]}
       >
         {leading ? (
           <View style={[styles.circle, { width: LEADING_CIRCLE, height: LEADING_CIRCLE, backgroundColor: colors.onInk }]}>
@@ -88,10 +92,11 @@ export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailin
         ) : hasSides ? (
           spacer
         ) : null}
+        {IconComponent ? <IconComponent color={colors.onInk} size={20} /> : null}
         {/* Between two circles "Pay ₹1,00,000 with PhonePe" is wider than a 360 phone allows, so it shrinks before it cuts off. */}
         <AppText
-          variant="primaryPill"
-          style={[styles.grow, styles.centre, { color: colors.onInk }]}
+          variant={large ? 'subsPill' : 'primaryPill'}
+          style={[IconComponent ? styles.shrink : styles.grow, styles.centre, { color: colors.onInk }]}
           numberOfLines={1}
           adjustsFontSizeToFit={hasSides}
           minimumFontScale={hasSides ? LABEL_MIN_SCALE : undefined}
@@ -209,6 +214,8 @@ export function SecondaryPill({ label, onPress, surface = 'canvas', disabled, ic
 type TextLinkProps = {
   label: string;
   onPress: () => void;
+  /** 48 tall with a 15 pt label, as on the Subscriptions screens. */
+  large?: boolean;
   /** Danger ink for destructive links such as "Archive wallet". */
   destructive?: boolean;
   disabled?: boolean;
@@ -217,7 +224,7 @@ type TextLinkProps = {
   testID?: string;
 };
 
-export function TextLink({ label, onPress, destructive, disabled, accessibilityLabel, testID }: TextLinkProps) {
+export function TextLink({ label, onPress, large, destructive, disabled, accessibilityLabel, testID }: TextLinkProps) {
   const { colors, size } = useTheme();
   return (
     <PressScale
@@ -227,9 +234,9 @@ export function TextLink({ label, onPress, destructive, disabled, accessibilityL
       disabled={disabled}
       onPress={onPress}
       testID={testID}
-      style={[styles.link, { minHeight: size.minTouch, opacity: disabled ? DISABLED_SECONDARY : 1 }]}
+      style={[styles.link, { minHeight: large ? size.iconButton : size.minTouch, opacity: disabled ? DISABLED_SECONDARY : 1 }]}
     >
-      <AppText variant="secondaryPill" style={{ lineHeight: 22, color: destructive ? colors.dangerInk : colors.ink }}>
+      <AppText variant={large ? 'subsTextStrong' : 'secondaryPill'} style={{ lineHeight: 22, color: destructive ? colors.dangerInk : colors.ink }}>
         {label}
       </AppText>
     </PressScale>
@@ -244,6 +251,8 @@ type IconButtonProps = {
   disabled?: boolean;
   /** 48 by default; 40 inside settings rows and sheets (still a 44 touch target). */
   compact?: boolean;
+  /** For an icon drawn smaller than the usual 22. */
+  iconSize?: number;
   /** The icon turns once per 800 ms. With Reduce Motion it stays still and the button dims to 50%. */
   spinning?: boolean;
   testID?: string;
@@ -251,7 +260,7 @@ type IconButtonProps = {
 
 const SPIN_MS = 800;
 
-export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, surface = 'canvas', disabled, compact, spinning, testID }: IconButtonProps) {
+export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, surface = 'canvas', disabled, compact, iconSize, spinning, testID }: IconButtonProps) {
   const { colors, size, reduceMotion } = useTheme();
   const turn = useSharedValue(0);
   useEffect(() => {
@@ -287,7 +296,7 @@ export function IconButton({ icon: IconComponent, accessibilityLabel, onPress, s
       ]}
     >
       <Animated.View style={spin}>
-        <IconComponent color={colors.text} size={compact ? 20 : size.icon} />
+        <IconComponent color={colors.text} size={iconSize ?? (compact ? 20 : size.icon)} />
       </Animated.View>
     </CirclePressable>
   );
@@ -302,6 +311,7 @@ const styles = StyleSheet.create({
   // minHeight: the cut-out slot is 52, and a larger font grows the pill rather than clipping the label.
   action: { minHeight: 52, paddingLeft: 8, paddingRight: 22 },
   shrink: { flexShrink: 1 },
+  hug: { gap: 8 },
   secondary: { paddingHorizontal: SECONDARY_PADDING, gap: 8 },
   selfStart: { alignSelf: 'flex-start' },
   link: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },

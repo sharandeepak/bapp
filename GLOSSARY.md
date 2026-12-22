@@ -143,11 +143,11 @@ The message a bank must send at least 24 hours before a mandate debit, naming th
 _Avoid_: Pre-debit alert, upcoming debit SMS
 
 **Mandate notice**:
-A message bapp reads that reports a mandate created, a pre-debit notice, or a mandate revoked. It is not a payment signal: no money has moved.
+A message bapp reads that reports a mandate created, a pre-debit notice, or a mandate revoked. It is not a payment signal: no money has moved. bapp does not read them yet.
 _Avoid_: Mandate signal, mandate alert
 
 **Subscription find**:
-A mandate notice for a merchant with no subscription, waiting for the user to say Track it or Not a subscription.
+A mandate notice for a merchant with no subscription, waiting for the user to say Track it or Not a subscription. Not built yet: subscriptions are added by hand.
 _Avoid_: Detected subscription, suggestion
 
 **Linked charge**:

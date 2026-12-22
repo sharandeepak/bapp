@@ -17,6 +17,21 @@ export function timeMeta(iso: string): string {
   return `${hour12}:${pad(date.getMinutes())} ${hours < 12 ? 'am' : 'pm'}, ${date.getDate()} ${SHORT[date.getMonth()]}`;
 }
 
+/** "9:00 am" for a local time "09:00". */
+export function clockTime(time: string): string {
+  const [hours, minutes] = time.split(':').map(Number);
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${pad(minutes)} ${hours < 12 ? 'am' : 'pm'}`;
+}
+
+/** "Fri" for a local day key. */
+export function weekdayName(day: string): string {
+  const [y, m, d] = parts(day);
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(y, m - 1, d).getDay()];
+}
+
+/** "Fri 20 Nov". */
+export const weekdayDay = (day: string) => `${weekdayName(day)} ${shortDay(day)}`;
+
 /** "20 Nov" for a local day key "2026-11-20". */
 export function shortDay(day: string): string {
   const [, month, date] = parts(day);

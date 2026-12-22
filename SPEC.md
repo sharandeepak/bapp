@@ -30,10 +30,10 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D16 | Bank email is an optional third payment signal. The phone searches up to two connected Gmail mailboxes for supported banks' alert emails with the read-only scope. No server, no Pub/Sub, no Gmail labels or filters. Email text never leaves the phone. See section 5, bank email. |
 | D17 | A tracked account (bank plus last four digits) decides which debits count, for every source that carries an account number. |
 | D18 | The wallet card opens only for a fresh outside payment: a bank SMS or UPI notification at most 10 minutes old, a bank email at most 24 hours old (design pass 1). Older debits go to their shop's wallet when bapp is sure of the shop, or To review. |
-| D19 | Subscriptions and free trials are tracked beside wallets. Each real charge is an ordinary debit in a wallet the user picks ("Other" by default), linked to its subscription (`.scratch/subscriptions/spec.md`). |
+| D19 | Subscriptions and free trials are tracked beside wallets. Each real charge is an ordinary debit in a wallet the user picks ("Other" by default), linked to its subscription. See section 15. |
 | D20 | bapp reminds before every subscription charge with phone notifications, 3 days before at 09:00 and the evening before at 20:00 by default, then every morning until the user answers "Keep it" or "I cancelled it". For a trial or a charge of ₹500 or more, the evening-before reminder rings as an alarm. No server. |
 | D21 | Optional calendar backup: each charge becomes an event in a phone calendar the user picks, synced by Android to Google Calendar. No new Google scope. |
-| D22 | Subscriptions are found only from sources bapp already reads (bank SMS, UPI notifications, bank email from supported bank senders): mandate created, pre-debit notice, mandate revoked. ADR 0001 is unchanged. Merchant email is not read. |
+| D22 | Subscriptions are added by hand for now (section 15). Finding them automatically waits until it is reliable. When it comes, it uses only sources bapp already reads (bank SMS, UPI notifications, bank email from supported bank senders): mandate created, pre-debit notice, mandate revoked. ADR 0001 is unchanged. Merchant email is not read. |
 | D23 | D10 is lifted for the Subscriptions tab only: a monthly subscription spend chart and a charges calendar. Other analytics stay out. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
@@ -176,7 +176,7 @@ entries
   period_key       text not null
   occurred_at      text not null
   resolved_at      text null
-  source           text not null   check in (cycle, qr, manual, sms, notification, email)
+  source           text not null   check in (cycle, qr, manual, sms, notification, email, subscription)
   verification     text null       check in (sms, email, notification, auto, manual)
   merchant_upi_id  text null
   merchant_name    text null
@@ -185,12 +185,16 @@ entries
   sms_id           text null
   note             text null
   overspend        integer not null default 0
+  subscription_id         text null   -- the subscription this charge paid for (section 15)
+  subscription_charge_on  text null   -- the charge date it paid for
   created_at, updated_at, deleted_at
 
   index (wallet_id, occurred_at desc)       -- wallet detail list and filters
   index (status, created_at)                -- pending holds for SMS matching
   unique (wallet_id, kind, period_key) where kind in ('credit', 'expire')   -- cycle idempotency
   unique (upi_ref) where upi_ref is not null                                -- one SMS, one entry
+  index (subscription_id, subscription_charge_on)
+  unique (subscription_id, subscription_charge_on) where source = 'subscription'   -- one expected charge per charge date
 
 payment_signals                      -- every payment signal: SMS, notification or bank email. Device only.
   id              text pk          -- Android SMS id, "n-<app>-<unique>" for a notification, "e-<mailbox>-<message>" for a bank email
@@ -224,17 +228,51 @@ tracked_accounts                     -- syncs with wallets later
   created_at, updated_at, deleted_at
   primary key (bank_id, account_last4)
 
+subscriptions                        -- syncs with wallets later
+  id              text pk
+  name            text not null
+  service_key     text null        -- the entry in the quick-add list
+  state           text not null    check in (trial, active, cancelled)
+  price           integer not null check >= 0   -- per cycle; for a trial, after the trial
+  cycle           text not null    check in (weekly, monthly, quarterly, half_yearly, yearly)
+  charge_day      integer not null check 1 to 31   -- kept when a short month moves a charge
+  next_charge_on  text not null    -- local date
+  trial_ends_on   text null
+  pay_method      text not null    check in (upi_autopay, card, app_store, other)
+  upi_app         text null        check in (gpay, phonepe, paytm, cred, bhim)
+  wallet_id       text not null fk -> wallets.id
+  reminders_on    integer not null default 1
+  reminders       text not null    -- JSON: days before and local time
+  kept_charge_on  text null        -- "Keep it" was answered for this charge date
+  cancelled_at    text null
+  cancel_checks   text null        -- JSON: the two steps of stopping a UPI AutoPay plan
+  source          text not null    check in (manual, detected)   -- every one is manual today
+  created_at, updated_at, deleted_at
+
+  index (next_charge_on, id)
+
+subscription_device                  -- what this phone holds for one charge. Device only.
+  subscription_id  text not null
+  charge_on        text not null
+  reminders        text not null   -- JSON: the reminders set on the phone
+  missed_at        text null       -- when a reminder that could not show was due
+  event_id         text null       -- calendar event
+  event            text null       -- JSON: the event as last written
+  event_gone       integer not null default 0   -- you deleted the event, so it is not added again
+  created_at, updated_at, deleted_at
+  primary key (subscription_id, charge_on)
+
 settings
   key         text pk
   value       text not null        -- JSON
   updated_at  text not null
 ```
 
-Settings keys: `theme` (system, light, dark), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `notificationsEnabled` (bool, default off; "Read payment notifications"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `setupHidden` (bool, default off: the Home Finish setup card was closed), `cardOffered` (bool, default off: the wallet card offer was shown, F1), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
+Settings keys: `theme` (system, light, dark), `upiApps` (ordered list), `preferredUpiApp`, `onboardedAt`, `lastCycleKey`, `smsEnabled` (bool), `lastSmsScanAt`, `scanCamera` (back, front; default back; device only), `notificationsEnabled` (bool, default off; "Read payment notifications"), `notificationSamples` (bool, default off), `unreadableEmails` (per bank id: how many alerts could not be read, the newest 100 message keys `<mailbox>/<message>` so an alert read again is not counted twice, and the newest alert's masked sample; default empty; device only). `setupHidden` (bool, default off: the Home Finish setup card was closed), `cardOffered` (bool, default off: the wallet card offer was shown, F1), `trackedAccountsPicked` (bool), `accountsAsked` (accounts as `bank:last4` bapp already tried to ask "Track its debits?" with a phone notification, so each is asked once; default empty; device only). `subscriptionReminders` (default 3 days before at 09:00 and 1 day before at 20:00), `alarmThreshold` (paise, default ₹500), `calendarBackup` (bool, default off), `calendarId` (device only), `calendarAsked` (bool: the calendar question was asked), `alarmsAsked` (bool, device only: Android's "Alarms & reminders" page was opened once). `lastSmsScanAt` is the one scan cursor for SMS, notifications and queued email signals.
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the paced and gap waits a background wake still runs, the Gmail-notification request, the next scheduled fetch time, and the repeat interval Android holds). ADR 0002 adds the background log: the newest 200 lines of what the background wakes did (section 8, Background checks), in Android's SharedPreferences file `bapp_background_log`, outside the database.
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory), `0010_ambiguous_the_professor` (category tags `bills` and `health`). The app turns foreign keys off around migrations, because SQLite changes a CHECK only by rebuilding the table and `entries` point at `wallets`. Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory), `0010_ambiguous_the_professor` (category tags `bills` and `health`), `0011_subscriptions` (both subscription tables and the two entry columns), `0012_subscription_entries` (entry source `subscription`). The app turns foreign keys off around migrations, because SQLite changes a CHECK only by rebuilding the table and `entries` point at `wallets`. Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
 The outside-payment card reads a small copy of wallets, the shop list and pending payments that the app writes to Android shared preferences after each change, keeps its queue of debits waiting to be placed there, and leaves its choices there for the next scan. None of it is part of the database.
 
@@ -691,9 +729,14 @@ Expo Router file routes.
 | `/onboarding/wallets` | Your wallets, with the UPI apps row and sheet (screen 2) |
 | `/onboarding/track` | Track payments (screen 3, Android custom build) |
 | `/onboarding/spending` | Where it goes (F1), after bank SMS is allowed |
-| `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards under a Wallets heading with an "All wallets" link, Scan button, recent entries |
+| `/(tabs)/index` | Home: total left, the Settings button, "Reminders may not fire" warning (section 15), Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards under a Wallets heading with an "All wallets" link, Scan button, recent entries |
 | `/(tabs)/review` | To review |
-| `/(tabs)/settings` | Settings |
+| `/(tabs)/subscriptions` | Subscriptions (section 15) |
+| `/subscription/new`, `/subscription/[id]/edit` | Add or edit a subscription (sheet) |
+| `/subscription/[id]` | One subscription: countdown, reminders, charges, "Keep it" and "I cancelled it". `?cancel=1` opens the cancel steps. |
+| `/subscription/calendar` | "Back up reminders in your calendar?" (sheet) |
+| `/settings` | Settings, opened from the button at the top of Home |
+| `/settings/reminders` | Reminder health |
 | `/settings/wallets` | All wallets: reorder, add, edit, archive, and an Archived row with the archived count |
 | `/settings/archived` | Archived wallets with Restore |
 | `/settings/payment-detection` | Payment detection |
@@ -718,6 +761,10 @@ Every screen handles loading, empty and error (database error: message plus retr
 |---------|------|-----------|
 | New account found | One card per account waiting for "Track its debits?" | Shown at the top only while an account waits. Track or Ignore, as on the notification (section 5, new account found). |
 | Header | Theme | A 44 round icon button at the top right: auto (half circle) for System, sun for Light, moon for Dark. Tap opens a menu with System (default), Light and Dark. |
+| Subscriptions | Default reminders | The reminders a new subscription starts with. Those already added keep theirs. |
+| Subscriptions | Ring as alarm | The amount from which the last reminder rings. A free trial always rings. |
+| Subscriptions | Add to calendar | The calendar backup switch. On opens the calendar sheet; off removes the events of charges to come. Android only. |
+| Subscriptions | Reminder health | "All on", "Notifications off" or "Alarms off". Opens the Reminder health screen: Notifications, Alarms & reminders and Battery, each with a button to its Android page. |
 | Payments | UPI apps | Select, reorder. The first picked app is the default and shows a "Default" chip; every other picked app shows "Set default", which moves it to the top. Unchecking the default makes the next picked app the default. |
 | Payments | Payment detection | One status line: "Needs attention" in warning ink when the screen's attention card has items, SMS is blocked or a mailbox is disconnected; else "All on", or "3 of 4 on" (Bank SMS, a working mailbox, Instant email alerts, Wallet card). Opens the Payment detection screen. Android custom build only. |
 | Data | Export | All tables as JSON, opens the share sheet. The `unreadableEmails` setting is left out: its masked sample leaves the phone only through Share sample. So are `emailQueue` and `backgroundFetch`, working state for the next scan and the background wakes, and the background log. |
@@ -869,7 +916,9 @@ Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoj
 | `RECEIVE_SMS` | Android custom build | With `READ_SMS` | No outside-payment card. Those SMS still reach To review or a known wallet at the next scan. |
 | Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`) | Android custom build | Instant email alerts in onboarding (after Gmail connects) or on the Finish setup card, or Settings > Payment detection. Opens Android's Notification access list. | Today's SMS-only flow. On a sideloaded APK, Android 13 and later may grey it out until App info, ⋮, Allow restricted settings. |
 | Google consent, read-only Gmail (`gmail.readonly`) | Android custom build | Connect Gmail in onboarding (one mailbox), on the Finish setup card, or in Settings, once per mailbox | No bank email. SMS and notifications still work. Restricted scope: needs Google verification, repeated yearly. |
-| Post notifications (`POST_NOTIFICATIONS`) | Android 13+ | The first time bapp needs to post a "New account found" or "Gmail disconnected" notification | The question waits in Settings instead. |
+| Post notifications (`POST_NOTIFICATIONS`) | Android 13+ | The first time bapp needs to post a "New account found" or "Gmail disconnected" notification, or after the first subscription with reminders is saved | The question waits in Settings instead. Subscription reminders cannot show, and Home and the Subscriptions tab say so. |
+| Exact alarms (`SCHEDULE_EXACT_ALARM`) | Android 12+ custom build | Once, after the first subscription whose last reminder rings is saved. Opens Android's "Alarms & reminders" page. | The last reminder comes as a normal notification and may be late. Home and the Subscriptions tab say so. ADR 0003 has the Google Play rule. |
+| Calendar (`READ_CALENDAR`, `WRITE_CALENDAR`) | Android custom build | "Choose a calendar" on the calendar sheet | No calendar backup. Reminders still work. |
 | Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Show the wallet card on the Finish setup card, the wallet card offer (F1), or Wallet card on Payment detection. Each opens the system page. | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
 | Quick Settings tile and app-icon shortcut | Android custom build | Never asked. Add the tile from the Quick Settings edit panel; the shortcut shows on long-press of the icon. | Nothing to deny. Without the tile, the shortcut and "Add expense" still work. |
@@ -996,6 +1045,9 @@ src/
 - Daily fuse reached: no fetch until midnight. SMS and notifications still work.
 - A bank changes its email format: those alerts count as unreadable and the Payment detection screen shows the count.
 - The same unreadable alert read again (the overlap window, or a restart that lost fetch state): counted once, by its mailbox and message id.
+- A plan that charges on the 31st: it charges on the last day of a shorter month, then on the 31st again.
+- bapp closed over several charge dates: the next open rolls each one, and adds an expected charge for each with no debit.
+- Force stop: Android drops every reminder. bapp sets them again when it is next opened.
 
 ## 13. Build order
 
@@ -1007,8 +1059,8 @@ src/
 | P3 | Settings, export, reset, archive and restore. | All settings rows work. |
 | P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
 | P5 | Bank email: connected mailboxes, supported-bank parsers, tracked accounts, fetch triggers and limits, wallet card freshness (`.scratch/bank-email/spec.md`). Google verification. | On a phone: a ₹100 GPay payment with no SMS reaches the right wallet from its bank email. |
-| P6 | Subscriptions (`.scratch/subscriptions/spec.md`). P6a: manual subscriptions, reminders, alarm, calendar backup, the Subscriptions tab with chart and calendar. P6b: mandate notices and charge linking from bank SMS and UPI notifications. P6c: the same from bank email, after P5. | On a phone: a trial added with an end date 3 days out rings the evening before, and its charge lands in the chosen wallet. |
-| Later | Supabase sync, widgets, analytics beyond D23, subscriptions from merchant email (new ADR), quarterly and half-yearly periods, iOS, Outlook. | |
+| P6a | Subscriptions added by hand (section 15): reminders, alarm, calendar backup, expected charges, the Subscriptions tab with Runway, Month and Spend. | On a phone: a trial added with an end date 3 days out rings the evening before, and its charge lands in the chosen wallet. |
+| Later | Finding subscriptions automatically: mandate notices from bank SMS, UPI notifications and bank email. Put off on 2026-12-22 because the messages differ too much between banks to rely on. Supabase sync, widgets, analytics beyond D23, subscriptions from merchant email (new ADR), quarterly and half-yearly periods, iOS, Outlook. | |
 
 ## 14. Open questions
 
@@ -1017,6 +1069,57 @@ src/
 3. P4 needs Expo's cloud build (EAS). That needs a free Expo account that you create, and an Android phone.
 4. Answered by spike 06 on 2026-12-14 (Android API 37): yes to both. `AuthorizationRequest` with `setAccount` returns a `gmail.readonly` token for the chosen account. A WorkManager worker in a cold process gets a token with no UI from `getAuthorizationClient(applicationContext)`, including a new one from Google after `clearToken`. Not measured: token lifetime (Google says one hour) and job delays on Xiaomi, Oppo, Vivo and OnePlus.
 5. Send masked debit alert emails from each bank you use, for parser tests.
-6. Send 3 or 4 masked samples each of a UPI AutoPay "mandate created" message, a pre-debit notice and a "mandate revoked" message (SMS, UPI app notification or bank email), for the P6b parsers.
+6. For finding subscriptions later: send 3 or 4 masked samples each of a UPI AutoPay "mandate created" message, a pre-debit notice and a "mandate revoked" message (SMS, UPI app notification or bank email).
 6. Gmail `from:bank.in`: does it match any sender under `.bank.in`? Google's docs are silent. Check on a real inbox (ticket 19 phone checklist); if not, set `senderDomainSearch` to false in `src/repositories/mail/gmail.ts`.
 7. UPI app notifications (D13): with "Save notification samples" on, pay once each with GPay, PhonePe and Paytm, and once with UPI Lite. If no sample is a debit, the notification reader is removed and only the listener stays for Instant email alerts (`.scratch/onboarding-revamp/audit.md`, code to remove).
+
+## 15. Subscriptions
+
+You add each paid plan or free trial by hand. bapp reminds you before every charge until you answer "Keep it" or "I cancelled it". Nothing is found automatically (D22). `subscriptions.source` has a `detected` value, and a subscription found later would go through the same `SubscriptionService.add`.
+
+### Add and edit
+
+1. "What do you pay for?": a search box, eight common services, "Something else", which takes the typed name along, and the rest of the services below.
+2. The form: name, price and cycle (weekly, monthly, quarterly, half-yearly, yearly), free trial, next charge or trial end date, how it is paid (UPI AutoPay, Card, App store, Other), the UPI app that holds the AutoPay, wallet, reminders.
+
+- A service fills in its name, a usual price and its cycle. Check the price before you save.
+- The date is today or later. A trial has 7, 14 and 30 day shortcuts.
+- The wallet starts as "Other". An archived or deleted wallet also falls back to "Other".
+- Up to 5 reminders, each 0 to 30 days before the charge, at a time you pick. None is allowed.
+- A new charge date is a new question: an earlier "Keep it" does not count for it.
+
+### Reminders
+
+- Default: 3 days before at 09:00 and 1 day before at 20:00. Then at 09:00 on each day between the first reminder and the charge date that has no reminder of its own, until you answer. The charge date itself gets none unless you add a "Same day" one.
+- The last reminder before a trial ends, or before a charge at or above the alarm threshold (₹500), rings as an alarm.
+- Each reminder has "Keep it" and "I cancelled it". All but the last also have "Remind me tomorrow". "Keep it" and "Remind me tomorrow" work with bapp closed. "I cancelled it" opens bapp.
+- The next two charges are set on the phone at a time, and set again after each change, on each open, and by the background job: every 12 hours, or at the mail interval while a mailbox is connected (ADR 0003).
+- A reminder whose time passed while notifications were off, the phone was off or bapp was force stopped shows as missed on the Up next card. Reminders missed while notifications were off count only if they are still off when bapp next checks.
+
+### Answers
+
+- "Keep it": no more reminders for this charge. bapp asks again before the next one.
+- "I cancelled it": every reminder and calendar event to come is removed. For UPI AutoPay two steps are ticked: the plan with the merchant, and the AutoPay in the UPI app. An open AutoPay shows as a warning with "Open <app>" and "I revoked it".
+- "Restart subscription" brings a cancelled plan back at its next charge date from today.
+- "Delete subscription" is for one added by mistake. Its charges stay in their wallets.
+
+### Charges
+
+- When a charge date passes, the next one is worked out from `charge_day` and the cycle. A trial becomes active.
+- A debit bapp already recorded links to the plan when it is within 3 days of the charge date (for a trial, not before the day it ends) and its payee name or UPI ID has the plan's name, with an amount within 10% of the price. A match on the name's first word alone needs 5 or more letters and the exact price. When several fit, the closest one links. An expense added by hand matches by its note. Linking never moves the debit to another wallet.
+- With no such debit 3 days after the charge date, bapp adds an expected charge in the plan's wallet, tagged Not verified. A real debit that comes in the next 35 days takes its place and stays in its own wallet, so the payment is not counted twice. A debit waiting in To review takes its place once you put it in a wallet. A debit with no payee name or UPI ID cannot be matched: delete the expected charge yourself.
+- An expected charge can be deleted, and it is not added again.
+
+### Subscriptions tab
+
+- Header: "₹650 a month across 5 plans". Yearly and other cycles are spread over months.
+- Up next: the soonest plan that needs an answer, with days left and both answers.
+- Runway: one line of charges by date, then the stopped plans. A plan whose last charge was more than the one before it has a "Price up" tag. Month: the charges of one month on a dial. Spend: 11 months back and 3 ahead, charges to come hatched. Tap a month, or slide along the chart, to see its plans.
+
+### Calendar backup
+
+Off by default. bapp asks once, after the first subscription is saved. Each planned charge becomes a short event at 09:00 on the charge date, in the calendar you pick, with alerts at the plan's own reminder times. The daily 09:00 repeats, and a same-day reminder after 09:00, are left out. The event title has the plan's name and price, and syncs when that calendar does. An event you delete is not added again for that charge. When the calendar itself is removed from the phone, Settings says so, and the backup turns off the next time bapp has an event to add.
+
+### Where it works
+
+Reminders, alarms and the calendar need the Android build. On web the rest works, and those rows say "Android app only".

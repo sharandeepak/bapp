@@ -15,6 +15,10 @@ describe('type scale maxScale', () => {
     { case: 'label', variant: 'label', expected: 1.4 },
     { case: 'micro', variant: 'micro', expected: 1.2 },
     { case: 'navLabel', variant: 'navLabel', expected: 1.2 },
+    { case: 'subsText', variant: 'subsText', expected: 1.4 },
+    { case: 'subsDetail', variant: 'subsDetail', expected: 1.4 },
+    { case: 'subsPill', variant: 'subsPill', expected: 1.3 },
+    { case: 'countdownLarge', variant: 'countdownLarge', expected: 1.1 },
   ])('$case', ({ variant, expected }) => {
     expect(type[variant].maxScale).toBe(expected);
   });
@@ -43,6 +47,17 @@ describe('type scale sizes', () => {
     { variant: 'navLabel', size: 10, lineHeight: 12 },
     { variant: 'primaryPill', size: 15, lineHeight: 20 },
     { variant: 'secondaryPill', size: 14, lineHeight: 20 },
+    // design/WalletsApp.dc.html, the Subscriptions screens.
+    { variant: 'countdownLarge', size: 96, lineHeight: 88 },
+    { variant: 'countdown', size: 84, lineHeight: 80 },
+    { variant: 'countdownSmall', size: 34, lineHeight: 36 },
+    { variant: 'countdownStopped', size: 48, lineHeight: 52 },
+    { variant: 'priceEntry', size: 52, lineHeight: 56 },
+    { variant: 'subsName', size: 17, lineHeight: 22 },
+    { variant: 'subsText', size: 15, lineHeight: 22 },
+    { variant: 'subsDetail', size: 13, lineHeight: 18 },
+    { variant: 'subsCaption', size: 11, lineHeight: 14 },
+    { variant: 'subsPill', size: 16, lineHeight: 20 },
   ])('$variant is $size / $lineHeight', ({ variant, size, lineHeight }) => {
     expect(type[variant].fontSize).toBe(size);
     expect(type[variant].lineHeight).toBe(lineHeight);

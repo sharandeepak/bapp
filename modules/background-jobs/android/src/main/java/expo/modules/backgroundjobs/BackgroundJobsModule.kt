@@ -1,5 +1,6 @@
 package expo.modules.backgroundjobs
 
+import android.os.SystemClock
 import expo.modules.interfaces.taskManager.TaskManagerInterface
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
@@ -36,6 +37,11 @@ class BackgroundJobsModule : Module() {
     AsyncFunction("cancelAsync") {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       BackgroundJobsScheduler.cancel(context.applicationContext)
+    }
+
+    // When the phone last started, in epoch ms. A reminder due before it was lost: Android clears alarms at power off.
+    AsyncFunction("bootedAtAsync") {
+      (System.currentTimeMillis() - SystemClock.elapsedRealtime()).toDouble()
     }
 
     AsyncFunction("appendLogAsync") { json: String ->

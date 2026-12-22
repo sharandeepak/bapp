@@ -28,6 +28,7 @@ function toEntry(row: Row): Entry {
     smsId: row.smsId,
     note: row.note,
     overspend: row.overspend,
+    ...(row.subscriptionId !== null && row.subscriptionChargeOn !== null ? { subscription: { id: row.subscriptionId, chargeOn: row.subscriptionChargeOn } } : null),
   };
 }
 
@@ -112,6 +113,18 @@ export class SqliteEntriesRepository implements EntriesRepository {
       .groupBy(entries.walletId, entries.kind, entries.status, entries.periodKey)
       .all();
     return rows.map((r) => ({ ...r, kind: r.kind as EntryKind, status: r.status as EntryStatus }));
+  }
+
+  async listCharges(subscriptionId?: string): Promise<Entry[]> {
+    const rows = this.db
+      .select()
+      .from(entries)
+      // `> ''` is every linked entry. With `is not null`, or a plain `occurred_at` order, SQLite walks the
+      // whole ledger. This reads only the linked rows, through `entries_subscription`.
+      .where(and(live, subscriptionId === undefined ? gt(entries.subscriptionId, '') : eq(entries.subscriptionId, subscriptionId)))
+      .orderBy(sql`+${entries.occurredAt} desc`, desc(entries.id))
+      .all();
+    return rows.map(toEntry);
   }
 
   async insert(entry: Entry, now: string): Promise<void> {

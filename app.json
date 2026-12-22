@@ -18,7 +18,8 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.bapp.app",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.SCHEDULE_EXACT_ALARM"
       ]
     },
     "web": {
@@ -52,6 +53,12 @@
         }
       ],
       "expo-sharing",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Wallets adds your subscription charges to the calendar you pick."
+        }
+      ],
       "./plugins/with-upi-queries",
       "./plugins/with-quick-add-shortcut"
     ],

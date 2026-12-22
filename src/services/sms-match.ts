@@ -36,10 +36,12 @@ export function dueForAutoConfirm(pending: Entry[], now: string): Entry[] {
 /**
  * A confirmed bapp payment (auto-confirmed, or a QR payment marked paid or confirmed by a
  * notification) that a signal with `verification` would raise, and whose reference does not
- * conflict with `upiRef`. Expenses added by hand attach by `attachesToManual` instead.
+ * conflict with `upiRef`. Expenses added by hand attach by `attachesToManual` instead. An expected
+ * subscription charge is not one: its time is made up, so amount and time prove nothing. Catch-up
+ * puts the debit in its place by name (SPEC.md section 15).
  */
 export function upgradableBy(entry: Entry, verification: Verification, upiRef: string | null): boolean {
-  if (entry.kind !== 'debit' || entry.status !== 'confirmed') return false;
+  if (entry.kind !== 'debit' || entry.status !== 'confirmed' || entry.source === 'subscription') return false;
   if (entry.verification !== 'auto' && entry.source !== 'qr') return false;
   if (entry.verification === null || strongerVerification(entry.verification, verification) === entry.verification) return false;
   return entry.upiRef === null || entry.upiRef === upiRef;

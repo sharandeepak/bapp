@@ -1,13 +1,14 @@
-// Settings tab, design `settings` and SPEC.md section 8: Payments and Data. Wallets open from
-// Home's "All wallets". The theme button sits in the header and opens a sheet with System,
-// Light and Dark. A footer says the data stays on the phone. Each row reads and writes through its hook.
+// Settings, design `settings` and SPEC.md section 8, opened from Home's header: Subscriptions,
+// Payments and Data. Wallets open from Home's "All wallets". The theme button sits in the header and
+// opens a sheet with System, Light and Dark. A footer says the data stays on the phone. Each row reads and writes through its hook.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
-import { CheckIcon } from '@/components/icons';
+import { IconButton } from '@/components/button';
+import { BackIcon, CheckIcon } from '@/components/icons';
 import { CirclePressable, PressScale } from '@/components/press-scale';
 import { Sheet } from '@/components/sheet';
 import { StickyHeader, useScrolled } from '@/components/sticky-header';
@@ -16,16 +17,19 @@ import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
 import { useSetting } from '@/hooks/use-setting';
 import { useExport, useSettingWriter, useSmsSetting } from '@/hooks/use-settings';
+import { useSubscriptionSettings } from '@/hooks/use-subscriptions';
 import { useUpiAppSummary } from '@/hooks/use-upi-apps';
-import { navClearance, useContentColumn, useTheme } from '@/theme';
+import { useContentColumn, useTheme } from '@/theme';
 import type { ThemePreference } from '@/types/settings';
 
 import { AccountQuestionsSection } from './account-questions';
 import { BellIcon, ContrastIcon, DownloadIcon, MessageIcon, MoonIcon, PhoneIcon, SunIcon } from './icons';
 import { Row, Section } from './rows';
+import { type SubscriptionSheet, SubscriptionSheets, SubscriptionsSection } from './subscriptions';
 
 export { ArchivedWallets } from './archived-wallets';
 export { ManageWallets } from './manage-wallets';
+export { ReminderSettings } from './reminder-health';
 export { UpiAppSettings } from './upi-apps';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof SunIcon }[] = [
@@ -41,6 +45,8 @@ export function Settings() {
   const theme = useSetting('theme');
   const writer = useSettingWriter();
   const exporter = useExport();
+  const subscriptions = useSubscriptionSettings();
+  const [sheet, setSheet] = useState<SubscriptionSheet | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const scroll = useScrolled();
@@ -56,20 +62,23 @@ export function Settings() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="settings-screen">
       <StickyHeader scrolled={scroll.scrolled} style={[column, styles.header, { paddingTop: 10, paddingBottom: spacing.cardGap }]}>
-        {/* An equal spacer keeps the title centred. */}
-        <View style={styles.headerSide} />
+        <View style={styles.headerSide}>
+          <IconButton icon={BackIcon} accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} testID="settings-back" />
+        </View>
         <AppText variant="screenTitle" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
           Settings
         </AppText>
-        <View style={styles.headerSide}>
+        <View style={[styles.headerSide, styles.headerEnd]}>
           <ThemeButton theme={theme} onPick={(v) => writer.run('theme', v)} />
         </View>
       </StickyHeader>
       <ScrollView
         {...scroll.scrollProps}
-        contentContainerStyle={[styles.content, column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: navClearance + insets.bottom, gap: spacing.sectionGap }]}
+        contentContainerStyle={[styles.content, column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: spacing.sectionGap + insets.bottom, gap: spacing.sectionGap }]}
       >
         <AccountQuestionsSection />
+
+        <SubscriptionsSection state={subscriptions.state} retry={subscriptions.retry} onOpen={setSheet} />
 
         <PaymentsSection />
 
@@ -89,6 +98,7 @@ export function Settings() {
           </AppText>
         ) : null}
       </ScrollView>
+      <SubscriptionSheets state={subscriptions.state} sheet={sheet} onClose={() => setSheet(null)} />
       <Toast toast={toast} onHide={() => setToast(null)} testID="settings-toast" />
     </View>
   );
@@ -213,7 +223,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center' },
-  headerSide: { width: 44, alignItems: 'flex-end' },
+  headerSide: { width: 48 },
+  headerEnd: { alignItems: 'flex-end' },
   title: { flex: 1, textAlign: 'center', minHeight: 48, textAlignVertical: 'center', paddingTop: 11 },
   themeButton: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   themeOption: { flexDirection: 'row', alignItems: 'center', gap: 14 },

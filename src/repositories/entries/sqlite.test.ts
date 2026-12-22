@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import type { Database } from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 
 import { entries } from '@/repositories/db/schema';
@@ -107,5 +108,18 @@ describe('SqliteEntriesRepository: SQLite only', () => {
   it('a malformed cursor throws', async () => {
     const { repo } = await setup();
     await expect(repo.list({ direction: 'all', limit: 5, cursor: 'garbage' })).rejects.toThrow();
+  });
+});
+
+// `listCharges` runs after every new entry, so it must not scan a ledger that grows for years.
+describe('SqliteEntriesRepository.listCharges', () => {
+  it.each<{ case: string; id?: string }>([{ case: 'one subscription', id: 'sub1' }, { case: 'every subscription' }])('$case uses the index', async ({ id }) => {
+    const { db, repo } = await setup();
+    const client = (db as unknown as { $client: Database }).$client;
+    const prepare = jest.spyOn(client, 'prepare');
+    await repo.listCharges(id);
+    const [query] = prepare.mock.calls[0];
+    const plan = client.prepare(`explain query plan ${query}`).all(...(id ? [id] : [''])) as { detail: string }[];
+    expect(plan.map((p) => p.detail).join('\n')).toContain('entries_subscription');
   });
 });

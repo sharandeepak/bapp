@@ -4,6 +4,7 @@ import type { AuthRepository } from '@/repositories/auth';
 import type { BackgroundJobsRepository } from '@/repositories/background-jobs';
 import type { BackgroundLogRepository } from '@/repositories/background-log';
 import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
+import type { CalendarRepository } from '@/repositories/calendar';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
@@ -14,9 +15,12 @@ import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
 import type { PhoneNotificationsRepository } from '@/repositories/phone-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
+import type { RemindersRepository } from '@/repositories/reminders';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
+import type { SubscriptionDeviceRepository } from '@/repositories/subscription-device';
+import type { SubscriptionsRepository } from '@/repositories/subscriptions';
 import type { TrackedAccountsRepository } from '@/repositories/tracked-accounts';
 import type { UpiAppsRepository } from '@/repositories/upi-apps';
 import type { WalletCardRepository } from '@/repositories/wallet-card';
@@ -35,10 +39,12 @@ import { FasterEmailService } from './gmail-trigger';
 import { EmailSignalQueue, MailSyncService } from './mail-sync';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
+import { RepeatingJob } from './repeating-job';
 import { ReviewService } from './review-service';
 import { SettingsService } from './settings-service';
 import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
+import { SubscriptionService } from './subscription-service';
 import { TrackedAccountsService } from './tracked-accounts';
 import { SpendingService } from './spending';
 import { WalletService } from './wallet-service';
@@ -70,6 +76,13 @@ export type Repositories = {
   backgroundJobs: BackgroundJobsRepository;
   /** The last 200 background events, on the device (ticket 15 follow-up). */
   backgroundLog: BackgroundLogRepository;
+  /** Paid plans and free trials (SPEC.md section 15). */
+  subscriptions: SubscriptionsRepository;
+  /** The reminders and calendar events this phone holds. */
+  subscriptionDevice: SubscriptionDeviceRepository;
+  reminders: RemindersRepository;
+  /** The phone's calendars, for the calendar backup. */
+  calendar: CalendarRepository;
 };
 
 export type ServiceDeps = {
@@ -100,6 +113,8 @@ export type Services = {
   review: ReviewService;
   /** Bank email: fetches connected mailboxes and queues debits for the scan. Refresh. */
   mailSync: MailSyncService;
+  /** The repeating background job, held for bank email and for subscription reminders. */
+  repeatingJob: RepeatingJob;
   /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
   simulator: SignalSimulatorService;
   /** Tracked accounts: the first pick, and Track or Ignore in Settings or on the new-account notification. */
@@ -110,6 +125,8 @@ export type Services = {
   backgroundLog: BackgroundLogService;
   /** The last 30 days of bank SMS by shop: onboarding's "Where it goes" and Category check. */
   spending: SpendingService;
+  /** Subscriptions: add, answer, cancel, and the reminders, events and charges that follow. */
+  subscriptions: SubscriptionService;
   data: DataService;
 };
 
@@ -121,7 +138,8 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const deps: ServiceDeps = { ...base, settings, haptics, events };
   const emailQueue = new EmailSignalQueue(settings);
   const sms = new SmsService(repos, deps, emailQueue);
-  const mailSync = new MailSyncService(repos, deps, emailQueue, sms);
+  const repeatingJob = new RepeatingJob(repos, deps);
+  const mailSync = new MailSyncService(repos, deps, emailQueue, sms, repeatingJob);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -135,11 +153,13 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     sms,
     review: new ReviewService(repos, deps),
     mailSync,
+    repeatingJob,
     simulator: new SignalSimulatorService(repos, deps, sms),
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),
     backgroundLog: new BackgroundLogService(repos, base.clock),
     spending: new SpendingService(repos, deps),
+    subscriptions: new SubscriptionService(repos, deps, repeatingJob),
     data: new DataService(repos, deps),
   };
 }

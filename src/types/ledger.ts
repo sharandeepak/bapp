@@ -43,8 +43,14 @@ export type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
  * the bank). A later signal only ever raises it.
  */
 export type Verification = 'sms' | 'email' | 'notification' | 'auto' | 'manual';
-/** sms, notification and email: an outside payment added from that signal. */
-export type EntrySource = 'cycle' | 'qr' | 'manual' | 'sms' | 'notification' | 'email';
+/**
+ * sms, notification and email: an outside payment added from that signal. subscription: an expected
+ * charge, written when no debit came within 3 days of a subscription's charge date.
+ */
+export type EntrySource = 'cycle' | 'qr' | 'manual' | 'sms' | 'notification' | 'email' | 'subscription';
+
+/** The subscription charge an entry paid: the subscription and the charge date ("2026-12-16"). */
+export type ChargeLink = { id: string; chargeOn: string };
 
 export type Entry = {
   id: string;
@@ -64,6 +70,8 @@ export type Entry = {
   smsId: string | null;
   note: string | null;
   overspend: boolean;
+  /** Set only on a linked charge or an expected charge. */
+  subscription?: ChargeLink | null;
 };
 
 /** SPEC.md section 3, wallet entries query. `in`: credit and positive adjust. `out`: debit, expire, negative adjust. */

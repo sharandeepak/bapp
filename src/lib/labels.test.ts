@@ -1,4 +1,4 @@
-import { dayHeading, daysUpTo, greetingFor, monthName, monthYear, rangeLabel, shortDateOf, shortDay, spaceDigits, timeMeta } from './labels';
+import { clockTime, weekdayDay, dayHeading, daysUpTo, greetingFor, monthName, monthYear, rangeLabel, shortDateOf, shortDay, spaceDigits, timeMeta } from './labels';
 
 // Tests run with TZ=Asia/Kolkata (UTC+5:30), so 04:54 UTC is 10:24 am local.
 
@@ -108,5 +108,17 @@ describe('spaceDigits', () => {
     { case: 'empty stays empty', ref: '', expected: '' },
   ])('$case', ({ ref, expected }) => {
     expect(spaceDigits(ref)).toBe(expected);
+  });
+});
+
+describe('clockTime', () => {
+  it.each([['00:00', '12:00 am'], ['09:05', '9:05 am'], ['12:00', '12:00 pm'], ['20:30', '8:30 pm']])('%s', (time, expected) => {
+    expect(clockTime(time)).toBe(expected);
+  });
+});
+
+describe('weekdayDay', () => {
+  it.each([['2026-11-28', 'Sat 28 Nov'], ['2026-12-06', 'Sun 6 Dec']])('%s', (day, expected) => {
+    expect(weekdayDay(day)).toBe(expected);
   });
 });

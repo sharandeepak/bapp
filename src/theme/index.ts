@@ -1,6 +1,6 @@
 export { type ThemeColors, type WalletAccent, tint, tintAlpha } from './colors';
 export { useThemeFonts } from './fonts';
-export { navClearance, radii, size, space, spacing } from './layout';
+export { navClearance, radii, SHEET_FULL, size, space, spacing } from './layout';
 export * as motion from './motion';
 export { type ColorScheme, type Theme, useTheme } from './theme-context';
 export { ThemeProvider } from './theme-provider';

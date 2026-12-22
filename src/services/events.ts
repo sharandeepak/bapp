@@ -14,7 +14,11 @@ export type AppEvent =
   /** Tracked accounts changed: an account was seen for the first time, picked, tracked or ignored. */
   | { type: 'accounts-changed' }
   /** A mailbox was connected, reconnected or removed, or lost consent (SPEC.md section 5, connected mailboxes). */
-  | { type: 'mailboxes-changed' };
+  | { type: 'mailboxes-changed' }
+  /** A subscription, or what this phone holds for one, was added or changed. */
+  | { type: 'subscriptions-changed' }
+  /** A subscription was saved, but its reminders or calendar events could not be set. Catch-up tries again. */
+  | { type: 'reminders-failed'; error: Error };
 
 type Listener = (event: AppEvent) => void;
 

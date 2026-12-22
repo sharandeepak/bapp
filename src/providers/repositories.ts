@@ -5,6 +5,7 @@ import { LocalAuthRepository } from '@/repositories/auth/local';
 import { createBackgroundJobsRepository } from '@/repositories/background-jobs/create';
 import { createBackgroundLogRepository } from '@/repositories/background-log/create';
 import { createPaymentSignalsRepository } from '@/repositories/payment-signals/create';
+import { createCalendarRepository } from '@/repositories/calendar/create';
 import { createCameraRepository } from '@/repositories/camera/create';
 import type { AppDb } from '@/repositories/db/client';
 import { createDeviceSettingsRepository } from '@/repositories/device-settings/create';
@@ -16,9 +17,12 @@ import { createMaintenanceRepository } from '@/repositories/maintenance/create';
 import { createPaymentNotificationsRepository } from '@/repositories/payment-notifications/create';
 import { createPhoneNotificationsRepository } from '@/repositories/phone-notifications/create';
 import { createQrImageRepository } from '@/repositories/qr-image/create';
+import { createRemindersRepository } from '@/repositories/reminders/create';
 import { createSettingsRepository } from '@/repositories/settings/create';
 import { createSharerRepository } from '@/repositories/sharer/create';
 import { createSmsInboxRepository } from '@/repositories/sms-inbox/create';
+import { createSubscriptionDeviceRepository } from '@/repositories/subscription-device/create';
+import { createSubscriptionsRepository } from '@/repositories/subscriptions/create';
 import { createTrackedAccountsRepository } from '@/repositories/tracked-accounts/create';
 import { createUpiAppsRepository } from '@/repositories/upi-apps/create';
 import { createWalletCardRepository } from '@/repositories/wallet-card/create';
@@ -49,5 +53,9 @@ export function createRepositories(db: AppDb): Repositories {
     phoneNotifications: createPhoneNotificationsRepository(),
     backgroundJobs: createBackgroundJobsRepository(),
     backgroundLog: createBackgroundLogRepository(),
+    subscriptions: createSubscriptionsRepository(db),
+    subscriptionDevice: createSubscriptionDeviceRepository(db),
+    reminders: createRemindersRepository(),
+    calendar: createCalendarRepository(),
   };
 }

@@ -79,7 +79,7 @@ test.describe('Bank email', () => {
     await expect(page.getByTestId('home-screen')).toBeVisible();
     await expect(page.getByTestId('pick-accounts-prompt')).toHaveCount(0);
 
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('tracked-account-hdfc-4321')).toContainText('Tracked: its debits count');
     await expect(page.getByTestId('tracked-accounts-pick-row')).toHaveCount(0);
@@ -103,16 +103,19 @@ test.describe('Bank email', () => {
     await page.getByTestId('notif-simulator-close').click();
     await page.getByTestId('home-refresh').click();
 
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     const question = page.getByTestId('account-question-hdfc-5678');
     await expect(question).toContainText('HDFC Bank XX5678');
+    await page.getByTestId('settings-back').click();
     await page.getByTestId('nav-review').click();
     await page.getByTestId('review-refresh').click();
     await expect(page.getByTestId(/^review-card-/).filter({ hasText: 'XX5678' })).toHaveCount(0);
 
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('nav-home').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('question-track-hdfc-5678').click();
     await expect(page.getByTestId('account-questions')).toHaveCount(0);
+    await page.getByTestId('settings-back').click();
     await page.getByTestId('nav-review').click();
     await expect(page.getByTestId(/^review-card-/).filter({ hasText: 'XX5678' })).toContainText('₹85');
   });
@@ -127,7 +130,7 @@ test.describe('Bank email', () => {
     await page.getByTestId('notif-simulator-close').click();
     await page.getByTestId('home-refresh').click();
 
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('unreadable-emails-row')).toContainText("1 bank email couldn't be read");
 
@@ -151,7 +154,7 @@ test.describe('Bank email', () => {
     await page.getByTestId('notif-simulator-close').click();
     await page.getByTestId('home-refresh').click();
 
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('unsupported-bank-uco')).toContainText('Found alerts from UCO Bank. Not supported yet');
 
@@ -170,7 +173,7 @@ test.describe('Bank email', () => {
   // none is listed. On web the fake mailbox stands in for Google's consent screen.
   test('Remove asks once and revokes, then Connect Gmail connects a mailbox', async ({ page }) => {
     await seedApp(page);
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('detection-mailbox-web')).toContainText('you@example.com');
 
@@ -194,7 +197,7 @@ test.describe('Bank email', () => {
   // third can be added. The simulated alert lands in both mailboxes, and Refresh makes one entry.
   test('a second mailbox: no third can be added, and one payment in both makes one entry', async ({ page }) => {
     await seedApp(page);
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await page.getByTestId('payment-detection-row').click();
     await expect(page.getByTestId('detection-mail-connect')).toContainText('Add Gmail account');
     await page.getByTestId('detection-mail-connect').click();
@@ -204,7 +207,7 @@ test.describe('Bank email', () => {
 
     // In-app navigation: a reload would start the fake mailboxes again with one.
     await page.goBack();
-    await page.getByTestId('nav-home').click();
+    await page.getByTestId('settings-back').click();
     await expect(page.getByTestId('home-screen')).toBeVisible();
     await page.getByRole('button', { name: 'Scan and pay' }).click();
     await page.getByTestId('scan-link-input').fill(LINK);

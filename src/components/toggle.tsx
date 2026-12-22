@@ -1,7 +1,7 @@
 // Toggle: the @expo/ui universal Switch (Compose on Android, SwiftUI on iOS, an input on web),
 // seeded with the ink token so the on track follows the design's ink. Disabled dims to 40%.
 import { Host, Switch } from '@expo/ui';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { toggleLabelModifiers } from '@/components/toggle-label';
 import { useTheme } from '@/theme';
@@ -32,5 +32,6 @@ export function Toggle({ value, onValueChange, accessibilityLabel, disabled, tes
 }
 
 const styles = StyleSheet.create({
-  host: { justifyContent: 'center' },
+  // Web's switch is 36 by 22. Android's is 52 by 32, close to the drawn 48 by 30, so web grows to match.
+  host: { justifyContent: 'center', ...(Platform.OS === 'web' ? { transform: [{ scale: 4 / 3 }], transformOrigin: 'right center' } : null) },
 });

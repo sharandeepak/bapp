@@ -250,6 +250,11 @@ export class PaymentService {
     return { status: 'held', entryId: entry.id };
   }
 
+  /** Opens a UPI app on its home screen, to revoke an AutoPay there. False when it could not open. */
+  openApp(app: UpiAppId): Promise<boolean> {
+    return this.repos.upiApps.open(app);
+  }
+
   /**
    * SPEC.md section 4 step 4: open the app chosen for this payment, else the preferred app, else
    * the first listed. With `prefill` the app opens on its payment screen with the payee and amount

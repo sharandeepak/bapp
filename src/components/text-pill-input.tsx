@@ -22,6 +22,10 @@ type Props = {
   accessibilityLabel: string;
   /** Text before the input, such as "₹". Shown in Medium. */
   prefix?: string;
+  /** An icon before the text, such as the search glass. */
+  icon?: (props: IconProps) => ReactNode;
+  /** 15 pt text, as on the Subscriptions sheets. */
+  large?: boolean;
   /** Medium weight for values such as a wallet name or amount. */
   emphasis?: boolean;
   trailingIcon?: (props: IconProps) => ReactNode;
@@ -47,6 +51,8 @@ export function TextPillInput({
   placeholder,
   accessibilityLabel,
   prefix,
+  icon: Icon,
+  large,
   emphasis,
   trailingIcon: Trailing,
   trailingAccessibilityLabel,
@@ -63,7 +69,7 @@ export function TextPillInput({
 }: Props) {
   const { colors, type, radii, size } = useTheme();
   const [focused, setFocused] = useState(false);
-  const { maxScale, ...body } = type.body;
+  const { maxScale, ...body } = large ? type.subsText : type.body;
   const textStyle = { fontFamily: emphasis || prefix ? fontFamily.medium : fontFamily.regular, color: colors.text };
 
   return (
@@ -80,6 +86,11 @@ export function TextPillInput({
           },
         ]}
       >
+        {Icon ? (
+          <View style={styles.icon}>
+            <Icon color={colors.textMuted} size={18} />
+          </View>
+        ) : null}
         {prefix ? (
           <AppText variant="body" style={textStyle}>
             {prefix}
@@ -136,6 +147,8 @@ const styles = StyleSheet.create({
   pill: { minHeight: HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, gap: 2, borderWidth: 1.5 },
   // The 1.5 border sits inside the pill on both edges.
   input: { flex: 1, minWidth: 0, minHeight: HEIGHT - 3, paddingVertical: 0, outlineStyle: 'solid', outlineWidth: 0 },
+  // With the pill's own gap and border, the icon starts 20 in and the text follows 10 after it.
+  icon: { marginLeft: -1.5, marginRight: 8 },
   trailing: { width: TRAILING, height: TRAILING, borderRadius: TRAILING / 2, alignItems: 'center', justifyContent: 'center' },
   error: { paddingLeft: 20 },
 });

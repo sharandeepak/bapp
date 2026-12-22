@@ -5,7 +5,9 @@
 // Sync scope for a later cloud move:
 // - wallets, entries: synced. Rows newer than the last sync push up by updated_at.
 // - tracked_accounts: synced later, with wallets.
-// - payment_signals, settings: device only. They describe this phone (its SMS inbox, its haptics), never sync.
+// - subscriptions: synced later, with wallets and entries.
+// - payment_signals, settings, subscription_device: device only. They describe this phone (its SMS
+//   inbox, its haptics, its alarms), never sync.
 import { sql } from 'drizzle-orm';
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
@@ -62,12 +64,15 @@ export const entries = sqliteTable(
     smsId: text('sms_id'),
     note: text('note'),
     overspend: integer('overspend', { mode: 'boolean' }).notNull().default(false),
+    // Set together on a linked or expected charge. No foreign key: a deleted subscription keeps its charges.
+    subscriptionId: text('subscription_id'),
+    subscriptionChargeOn: text('subscription_charge_on'),
     ...timestamps,
   },
   (t) => [
     check('entries_kind', sql`${t.kind} in ('credit', 'expire', 'debit', 'adjust')`),
     check('entries_status', sql`${t.status} in ('pending', 'confirmed', 'cancelled')`),
-    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification', 'email')`),
+    check('entries_source', sql`${t.source} in ('cycle', 'qr', 'manual', 'sms', 'notification', 'email', 'subscription')`),
     check('entries_verification', sql`${t.verification} is null or ${t.verification} in ('sms', 'email', 'notification', 'auto', 'manual')`),
     check('entries_amount', sql`${t.kind} = 'adjust' or ${t.amount} >= 0`),
     // Wallet detail list and filters. `id` is the cursor tie-break, so a page reads the index in order
@@ -83,6 +88,12 @@ export const entries = sqliteTable(
       .where(sql`kind in ('credit', 'expire')`),
     // One SMS, one entry.
     uniqueIndex('entries_upi_ref').on(t.upiRef).where(sql`upi_ref is not null`),
+    // A subscription's charges, for its detail screen and the spend chart.
+    index('entries_subscription').on(t.subscriptionId, t.subscriptionChargeOn),
+    // One expected charge per charge date. A deleted one still holds the slot, so it is not written again.
+    uniqueIndex('entries_expected_once')
+      .on(t.subscriptionId, t.subscriptionChargeOn)
+      .where(sql`source = 'subscription'`),
   ],
 );
 
@@ -146,3 +157,58 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(), // JSON
   updatedAt: text('updated_at').notNull(),
 });
+
+/** Paid plans and free trials. Syncs later, with wallets and entries. */
+export const subscriptions = sqliteTable(
+  'subscriptions',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    serviceKey: text('service_key'),
+    state: text('state').notNull(),
+    price: integer('price').notNull(),
+    cycle: text('cycle').notNull(),
+    chargeDay: integer('charge_day').notNull(),
+    nextChargeOn: text('next_charge_on').notNull(),
+    trialEndsOn: text('trial_ends_on'),
+    payMethod: text('pay_method').notNull(),
+    upiApp: text('upi_app'),
+    walletId: text('wallet_id')
+      .notNull()
+      .references(() => wallets.id),
+    remindersOn: integer('reminders_on', { mode: 'boolean' }).notNull().default(true),
+    reminders: text('reminders').notNull(), // JSON
+    keptChargeOn: text('kept_charge_on'),
+    cancelledAt: text('cancelled_at'),
+    cancelChecks: text('cancel_checks'), // JSON
+    source: text('source').notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    check('subscriptions_state', sql`${t.state} in ('trial', 'active', 'cancelled')`),
+    check('subscriptions_price', sql`${t.price} >= 0`),
+    check('subscriptions_cycle', sql`${t.cycle} in ('weekly', 'monthly', 'quarterly', 'half_yearly', 'yearly')`),
+    check('subscriptions_charge_day', sql`${t.chargeDay} between 1 and 31`),
+    check('subscriptions_pay_method', sql`${t.payMethod} in ('upi_autopay', 'card', 'app_store', 'other')`),
+    check('subscriptions_upi_app', sql`${t.upiApp} is null or ${t.upiApp} in ('gpay', 'phonepe', 'paytm', 'cred', 'bhim')`),
+    check('subscriptions_source', sql`${t.source} in ('manual', 'detected')`),
+    // The tab lists by the soonest charge.
+    index('subscriptions_next_charge').on(t.nextChargeOn, t.id),
+  ],
+);
+
+/** Device only: the reminders and the calendar event this phone holds for one charge. */
+export const subscriptionDevice = sqliteTable(
+  'subscription_device',
+  {
+    subscriptionId: text('subscription_id').notNull(),
+    chargeOn: text('charge_on').notNull(),
+    reminders: text('reminders').notNull(), // JSON
+    missedAt: text('missed_at'),
+    eventId: text('event_id'),
+    event: text('event'), // JSON
+    eventGone: integer('event_gone', { mode: 'boolean' }).notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.subscriptionId, t.chargeOn] })],
+);

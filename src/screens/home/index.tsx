@@ -2,6 +2,7 @@
 // segmented ring and "Scan & pay", the pending banner, wallet tiles in the saved style under a
 // "Wallets" heading with "All wallets", and the Recent card with "View all". Refresh checks bank email (SPEC.md section 5).
 // Until you pick tracked accounts, a note asks once (SPEC.md section 5, tracked accounts).
+// Another says when subscription reminders may not fire (SPEC.md section 15).
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -21,6 +22,7 @@ import type { WalletTileView } from '@/hooks/entry-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { type HomeView, type RecentState, useHome } from '@/hooks/use-home';
 import { refreshMessage, useRefresh } from '@/hooks/use-refresh';
+import { useReminderWarning } from '@/hooks/use-subscriptions';
 import { usePickPrompt } from '@/hooks/use-tracked-accounts';
 import { RiseIn } from '@/screens/activity/entry-list';
 import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
@@ -104,7 +106,7 @@ function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing:
         </AppText>
       </View>
       <IconButton icon={RefreshIcon} accessibilityLabel="Refresh" onPress={onRefresh} disabled={refreshing} spinning={refreshing} testID="home-refresh" />
-      <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} />
+      <IconButton icon={GearIcon} accessibilityLabel="Settings" onPress={() => router.navigate('/settings')} testID="home-settings" />
     </View>
   );
 }
@@ -115,11 +117,27 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
   const { colors, spacing, reduceMotion } = useTheme();
   const haptics = useHaptics();
   const askPick = usePickPrompt();
+  const { warning, fix, fixState } = useReminderWarning();
   const fadeIn = useCrossfadeIn();
   const fadeOut = FadeOut.duration(reduceMotion ? motion.duration.reducedFade : motion.duration.standard);
 
   return (
     <>
+      {warning ? (
+        <Animated.View entering={fadeIn} exiting={fadeOut}>
+          <WarningNote text={fixState.status === 'error' ? `Couldn't open that page. ${fixState.error.message}` : `Reminders may not fire. ${warning === 'notifications' ? 'Notifications are off for bapp.' : 'Alarms & reminders is off for bapp.'}`} testID="reminder-warning">
+            <SecondaryPill
+              label="Fix"
+              accessibilityLabel="Fix reminders"
+              onPress={() => {
+                haptics.impact('light');
+                void fix();
+              }}
+              testID="reminder-warning-fix"
+            />
+          </WarningNote>
+        </Animated.View>
+      ) : null}
       {/* The prompt's query can land after the summary card, so it fades in rather than popping. */}
       {askPick ? (
         <Animated.View entering={fadeIn} exiting={fadeOut}>

@@ -4,7 +4,8 @@
 // - the "₹200 paid from Food. ₹440 left." toast with a success haptic when an SMS confirms a
 //   payment (SPEC.md section 5, design key `confirmed`),
 // - an error banner with retry when the cycle or the SMS scan fails (SPEC.md section 12), or when
-//   Track or Ignore tapped on a "New account found" notification could not be saved,
+//   Track or Ignore tapped on a "New account found" notification could not be saved, or when
+//   subscription reminders could not be set (SPEC.md section 15),
 // - nothing for the outside-payment card: `useCardSync` keeps its copy of wallets current,
 // - on web in development, the "Simulate bank SMS" and "Simulate UPI notification" panels.
 import { usePathname } from 'expo-router';
@@ -26,6 +27,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { useMailFetchTriggers } from '@/hooks/use-mail-fetch';
 import { useSmsSimulator } from '@/hooks/use-sms-simulator';
 import { useSmsSync } from '@/hooks/use-sms-sync';
+import { useSubscriptionSync } from '@/hooks/use-subscriptions';
 import { useNotificationAnswers } from '@/hooks/use-tracked-accounts';
 import { useWalletList } from '@/hooks/use-wallets';
 import { motion, navClearance, tint, useLayout, useTheme } from '@/theme';
@@ -41,6 +43,7 @@ export function AppLifecycle() {
   const mail = useMailFetchTriggers();
   useCardSync();
   const answers = useNotificationAnswers();
+  const subscriptions = useSubscriptionSync();
   const toast = usePaymentConfirmedToast();
 
   const failures = [
@@ -48,6 +51,7 @@ export function AppLifecycle() {
     sync.state.status === 'error' ? { key: 'sms', text: "Couldn't check bank SMS.", retry: sync.retry } : null,
     mail.error ? { key: 'mail', text: "Couldn't check bank email.", retry: mail.retry } : null,
     answers.error ? { key: 'account', text: "Couldn't save your answer about the new account.", retry: answers.retry } : null,
+    subscriptions.failed ? { key: 'subscriptions', text: subscriptions.failed === 'answer' ? "Couldn't save your answer to a reminder." : "Couldn't set subscription reminders.", retry: subscriptions.retry } : null,
   ].filter((f) => f !== null);
 
   return (

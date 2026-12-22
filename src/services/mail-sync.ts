@@ -27,13 +27,14 @@ import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-par
 import { BANK_DIRECTORY } from './bank-directory';
 import { BANK_PROFILES, isBetaEmail } from './bank-profiles';
 import { fetchLogEvent } from './background-log';
-import { callGate, decideFetch, earliestWait, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, nextScheduleAt, recordUnits, repeatInterval, scheduleDue, unitsToday } from './fetch-policy';
+import { callGate, decideFetch, earliestWait, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, nextScheduleAt, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
 import { configureGmailTrigger, gmailSenderNames } from './gmail-trigger';
 import type { Repositories, ServiceDeps } from './index';
 import { MAILBOX_LIMIT, mailStatusView, pausedText, type MailStatusView } from './mail-status-view';
 import { CARD_FRESH_MS, cardBlock, EMAIL_CARD_FRESH_MS, isFreshSignal } from './outside-card';
 import { repeatedAlerts } from './same-alert';
 import { joinsSaved, SAME_PAYMENT_MS, type SavedSignal } from './signal-dedup';
+import type { RepeatingJob } from './repeating-job';
 import type { SettingsService } from './settings-service';
 import type { ScanResult, SmsService } from './sms-service';
 import { DISCOVERY, planSearch } from './mail-search-plan';
@@ -146,8 +147,6 @@ export class MailSyncService {
   private active = false;
   /** bapp left the foreground and has not returned: a pace wait found now goes to the wakes. */
   private away = false;
-  /** Hand-overs between the foreground and the background wakes, one at a time. */
-  private handovers: Promise<void> = Promise.resolve();
   /**
    * The background wake running in this process, so Reset app can wait for it. A repeating run and a
    * one-off wake can overlap; each waits for the one before it.
@@ -161,6 +160,7 @@ export class MailSyncService {
     private readonly deps: ServiceDeps,
     private readonly queue: EmailSignalQueue,
     private readonly scanner: Pick<SmsService, 'scanAndMatch' | 'hasPending' | 'cardState'>,
+    private readonly job: RepeatingJob,
   ) {}
 
   /**
@@ -329,7 +329,7 @@ export class MailSyncService {
     this.waiting = {};
     this.gmailAt = null;
     this.notifyDue();
-    await this.handover(() => this.repos.backgroundJobs.cancel());
+    await this.job.drop();
     // Ticket 17: the listener stops watching Gmail, and a request it made before the reset is dropped.
     const { paymentNotifications } = this.repos;
     await paymentNotifications.configureGmail({ enabled: false, senderNames: gmailSenderNames(BANK_PROFILES) });
@@ -488,12 +488,7 @@ export class MailSyncService {
 
   /** Runs `step` after every earlier hand-over, so a quick leave and return never interleave. */
   private handover<T>(step: () => Promise<T>): Promise<T> {
-    const next = this.handovers.then(step, step);
-    this.handovers = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
+    return this.job.exclusive(step);
   }
 
   /**
@@ -511,13 +506,13 @@ export class MailSyncService {
     }
     const next = backgroundState({ ...state, waits, gmailAt: latest(state.gmailAt ?? null, work.gmailAt) ?? undefined });
     await this.deps.settings.set('backgroundFetch', next);
-    const held = await this.held(this.keepRepeating(next, now, true));
+    const held = await this.held(this.job.hold(now, true));
     // Unknown whether a mailbox can be fetched: the wake finds out, and drops the job if none can.
     if (held.fetchable && earliestWait(next) !== null) await this.repos.backgroundJobs.wakeNow();
     if (held.failure) throw held.failure.error;
   }
 
-  /** `keepRepeating`'s outcome, with its error kept for the caller to throw once the rest ran. */
+  /** `RepeatingJob.hold`'s outcome, with its error kept for the caller to throw once the rest ran. */
   private async held(keep: Promise<boolean>): Promise<{ fetchable: boolean; failure: { error: unknown } | null }> {
     try {
       return { fetchable: await keep, failure: null };
@@ -542,7 +537,7 @@ export class MailSyncService {
       this.gmailAt = latest(this.gmailAt, state.gmailAt ?? null);
       const next = backgroundState({ ...state, waits: {}, gmailAt: undefined });
       await this.deps.settings.set('backgroundFetch', next);
-      return (await this.held(this.keepRepeating(next, now, true))).failure;
+      return (await this.held(this.job.hold(now, true))).failure;
     });
   }
 
@@ -595,30 +590,8 @@ export class MailSyncService {
     if (this.active) this.notifyDue();
     const next = backgroundState({ ...state, waits });
     await this.deps.settings.set('backgroundFetch', next);
-    const fetchable = await this.keepRepeating(next, now, false);
+    const fetchable = await this.job.hold(now, false);
     return fetchable && !this.active ? earliestWait(next) : null;
-  }
-
-  /**
-   * Holds the repeating background job while a mailbox can be fetched, else drops every wake. Its
-   * interval follows the day and night schedule (`repeatInterval`). `register`: bapp opened or left,
-   * so the job is held again even at the same interval; a wake changes it only when the interval
-   * changed (day to night, the last night interval, night to day). A call that fails leaves the job at its old interval, never stopped. Returns whether a
-   * mailbox can be fetched.
-   */
-  private async keepRepeating(state: BackgroundFetchState, now: string, register: boolean): Promise<boolean> {
-    const { backgroundJobs, mail } = this.repos;
-    const fetchable = (await mail.listMailboxes()).some((m) => m.state === 'connected');
-    if (!fetchable) {
-      await backgroundJobs.cancel();
-      if (state.repeatMs !== undefined) await this.deps.settings.set('backgroundFetch', backgroundState({ ...state, repeatMs: undefined }));
-      return false;
-    }
-    const every = repeatInterval(now);
-    if (!register && state.repeatMs === every) return true;
-    await backgroundJobs.repeatEvery(every);
-    if (state.repeatMs !== every) await this.deps.settings.set('backgroundFetch', backgroundState({ ...state, repeatMs: every }));
-    return true;
   }
 
   /**

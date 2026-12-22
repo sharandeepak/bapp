@@ -3,7 +3,7 @@
 // SPEC.md section 3: wallet entries query, cycle idempotency, one SMS one entry.
 import type { Entry, EntryQuery, Wallet } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
+import { DuplicateExpectedChargeError, DuplicateUpiRefError, EntryNotFoundError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
 
 const NOW = '2026-12-20T04:30:00.000Z';
 
@@ -277,6 +277,73 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
       await repo.update('d1', { upiRef: '612345678901' }, NOW);
       await expect(repo.updateIf(id, 'pending', patch, NOW)).rejects.toThrow(error as typeof Error);
       if (id === 'd2') expect(await repo.get('d2')).toEqual(D2);
+    });
+  });
+
+  // SPEC.md section 3: a charge link, and one expected charge per subscription and charge date.
+  describe(`${name}: subscription charges`, () => {
+    const link = (chargeOn: string, id = 'sub1') => ({ subscription: { id, chargeOn } });
+    const expected = (id: string, chargeOn: string, over: Partial<Entry> = {}) => entry(id, { source: 'subscription', verification: 'auto', ...link(chargeOn), ...over });
+
+    it('listCharges: linked entries newest first, for one subscription or every one', async () => {
+      const repo = await seeded();
+      await repo.insert(entry('a', { occurredAt: '2026-11-16T04:30:00.000Z', ...link('2026-11-16') }), NOW);
+      await repo.insert(entry('b', { occurredAt: '2026-12-16T04:30:00.000Z', ...link('2026-12-16') }), NOW);
+      await repo.insert(entry('c', { occurredAt: '2026-12-01T04:30:00.000Z', ...link('2026-12-01', 'sub2') }), NOW);
+      await repo.insert(entry('gone', { ...link('2026-10-16') }), NOW);
+      await repo.softDelete('gone', NOW);
+      expect((await repo.listCharges('sub1')).map((e) => e.id)).toEqual(['b', 'a']);
+      expect((await repo.listCharges()).map((e) => e.id)).toEqual(['b', 'c', 'a']);
+      expect(await repo.listCharges('nope')).toEqual([]);
+      expect(await repo.get('b')).toEqual(entry('b', { occurredAt: '2026-12-16T04:30:00.000Z', ...link('2026-12-16') }));
+    });
+
+    it('a patch links an entry, leaves a link it does not name, and removes one', async () => {
+      const repo = await seeded();
+      await repo.update('d1', link('2026-12-05'), NOW);
+      await repo.update('d1', { note: 'plan' }, NOW);
+      expect(await repo.get('d1')).toMatchObject({ note: 'plan', ...link('2026-12-05') });
+      await repo.update('d1', { subscription: null }, NOW);
+      expect(await repo.get('d1')).toEqual(entry('d1', { occurredAt: '2026-12-05T04:30:00.000Z', note: 'plan' }));
+    });
+
+    it.each<{ case: string; second: Entry; deleteFirst?: boolean; throws: boolean }>([
+      { case: 'a second expected charge for the date is refused', second: expected('x2', '2026-12-16'), throws: true },
+      { case: 'also when the first was deleted', second: expected('x2', '2026-12-16'), deleteFirst: true, throws: true },
+      { case: 'the next charge date is free', second: expected('x2', '2027-01-16'), throws: false },
+      { case: 'another subscription is free', second: expected('x2', '2026-12-16', link('2026-12-16', 'sub2')), throws: false },
+      { case: 'a real debit may link to the same date', second: entry('x2', link('2026-12-16')), throws: false },
+    ])('$case', async ({ second, deleteFirst, throws }) => {
+      const repo = await seeded();
+      await repo.insert(expected('x1', '2026-12-16'), NOW);
+      if (deleteFirst) await repo.softDelete('x1', NOW);
+      if (throws) await expect(repo.insert(second, NOW)).rejects.toBeInstanceOf(DuplicateExpectedChargeError);
+      else await expect(repo.insert(second, NOW)).resolves.toBeUndefined();
+    });
+
+    it('a patch that moves an expected charge to a taken date is refused, and changes nothing', async () => {
+      const repo = await seeded();
+      await repo.insert(expected('x1', '2026-12-16'), NOW);
+      await repo.insert(expected('x2', '2027-01-16'), NOW);
+      await expect(repo.update('x2', link('2026-12-16'), NOW)).rejects.toBeInstanceOf(DuplicateExpectedChargeError);
+      expect(await repo.get('x2')).toEqual(expected('x2', '2027-01-16'));
+    });
+
+    it('a field that is undefined in a patch is left alone', async () => {
+      const repo = await seeded();
+      await repo.insert(expected('x1', '2026-12-16', { note: 'plan' }), NOW);
+      await repo.update('x1', { subscription: undefined, note: undefined, overspend: true }, NOW);
+      expect(await repo.get('x1')).toEqual(expected('x1', '2026-12-16', { note: 'plan', overspend: true }));
+    });
+
+    it('a write to a missing or deleted entry throws EntryNotFoundError', async () => {
+      const repo = await seeded();
+      await repo.softDelete('d1', NOW);
+      for (const id of ['d1', 'nope']) {
+        await expect(repo.update(id, { note: 'x' }, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+        await expect(repo.updateIf(id, 'confirmed', { note: 'x' }, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+        await expect(repo.softDelete(id, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+      }
     });
   });
 }

@@ -6,7 +6,7 @@ import { entries } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
 import type { Entry, EntryStatus } from '@/types/ledger';
 
-import { DuplicateUpiRefError, EntryNotFoundError, EntryStatusChangedError, type EntryPatch } from './index';
+import { DuplicateExpectedChargeError, DuplicateUpiRefError, EntryNotFoundError, EntryStatusChangedError, type EntryPatch } from './index';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -20,10 +20,30 @@ export function assertUpiRefFree(tx: Tx, upiRef: string | null | undefined, id: 
   if (used) throw new DuplicateUpiRefError(upiRef);
 }
 
-/** Throws `DuplicateUpiRefError` when `upiRef` is used, and on a duplicate id or cycle slot (the indexes). */
+/** One expected charge per charge date. Counts soft-deleted rows, as the partial unique index does. */
+function assertExpectedFree(tx: Tx, entry: Pick<Entry, 'id' | 'source' | 'subscription'>): void {
+  if (entry.source !== 'subscription' || !entry.subscription) return;
+  const { id, chargeOn } = entry.subscription;
+  const used = tx
+    .select({ id: entries.id })
+    .from(entries)
+    .where(and(eq(entries.source, 'subscription'), eq(entries.subscriptionId, id), eq(entries.subscriptionChargeOn, chargeOn), ne(entries.id, entry.id)))
+    .get();
+  if (used) throw new DuplicateExpectedChargeError(id, chargeOn);
+}
+
+/** The two columns a charge link is stored in. */
+const linkColumns = (link: Entry['subscription']) => ({ subscriptionId: link?.id ?? null, subscriptionChargeOn: link?.chargeOn ?? null });
+
+/**
+ * Throws `DuplicateUpiRefError` when `upiRef` is used, `DuplicateExpectedChargeError` for a second
+ * expected charge, and on a duplicate id or cycle slot (the indexes).
+ */
 export function insertEntryRow(tx: Tx, entry: Entry, now: string): void {
   assertUpiRefFree(tx, entry.upiRef, entry.id);
-  tx.insert(entries).values({ ...entry, createdAt: now, updatedAt: now }).run();
+  assertExpectedFree(tx, entry);
+  const { subscription, ...row } = entry;
+  tx.insert(entries).values({ ...row, ...linkColumns(subscription), createdAt: now, updatedAt: now }).run();
 }
 
 /** The live entry's status. Throws `EntryNotFoundError` when the id is missing or soft-deleted. */
@@ -35,11 +55,17 @@ export function liveStatus(tx: Tx, id: string): EntryStatus {
 
 /**
  * Patches a live entry. With `expected`, throws `EntryStatusChangedError`, before writing, when its
- * status differs. Throws `EntryNotFoundError` when the id is missing and `DuplicateUpiRefError` when `upiRef` is used.
+ * status differs. Throws `EntryNotFoundError` when the id is missing, `DuplicateUpiRefError` when `upiRef`
+ * is used, and `DuplicateExpectedChargeError` when an expected charge moves to a taken charge date.
  */
 export function patchEntryRow(tx: Tx, id: string, patch: EntryRowPatch, now: string, expected?: EntryStatus): void {
   const status = liveStatus(tx, id);
   if (expected !== undefined && status !== expected) throw new EntryStatusChangedError(id, expected);
   assertUpiRefFree(tx, patch.upiRef, id);
-  tx.update(entries).set({ ...patch, updatedAt: now }).where(eq(entries.id, id)).run();
+  const { subscription, ...row } = patch;
+  if (subscription) {
+    const { source } = tx.select({ source: entries.source }).from(entries).where(eq(entries.id, id)).get()!;
+    assertExpectedFree(tx, { id, source: source as Entry['source'], subscription });
+  }
+  tx.update(entries).set({ ...row, ...(subscription === undefined ? null : linkColumns(subscription)), updatedAt: now }).where(eq(entries.id, id)).run();
 }

@@ -1,7 +1,7 @@
 import type { Entry, EntryDirection, EntryQuery, EntryStatus, EntryTotal, Page } from '@/types/ledger';
 
 export type EntryPatch = Partial<
-  Pick<Entry, 'walletId' | 'status' | 'resolvedAt' | 'verification' | 'upiRef' | 'smsId' | 'note' | 'overspend'>
+  Pick<Entry, 'walletId' | 'status' | 'resolvedAt' | 'verification' | 'upiRef' | 'smsId' | 'note' | 'overspend' | 'subscription'>
 >;
 
 /** A patch that leaves the status alone. A status change always goes through `updateIf`. */
@@ -49,6 +49,17 @@ export class EntryStatusChangedError extends Error {
   }
 }
 
+/** The subscription already has an expected charge for this charge date (one may be soft-deleted). */
+export class DuplicateExpectedChargeError extends Error {
+  constructor(
+    readonly subscriptionId: string,
+    readonly chargeOn: string,
+  ) {
+    super(`Subscription ${subscriptionId} already has an expected charge for ${chargeOn}`);
+    this.name = 'DuplicateExpectedChargeError';
+  }
+}
+
 /**
  * Storage for ledger entries (SPEC.md section 3). Soft-deleted rows are never returned, but they
  * keep their `upiRef` and their cycle slot, as the unique indexes in SQLite do.
@@ -65,9 +76,12 @@ export interface EntriesRepository {
   listPending(): Promise<Entry[]>;
   /** Sums grouped by wallet, kind, status and period. Services apply the balance rules. */
   totals(filter?: TotalsFilter): Promise<EntryTotal[]>;
+  /** Linked and expected charges, newest first by `occurredAt`, then `id`: one subscription's, or every one. */
+  listCharges(subscriptionId?: string): Promise<Entry[]>;
   /**
-   * Throws `DuplicateUpiRefError` when `upiRef` is used by another entry. Throws when the id exists
-   * or the row would be a second credit or expire for the same wallet and period.
+   * Throws `DuplicateUpiRefError` when `upiRef` is used by another entry, and
+   * `DuplicateExpectedChargeError` for a second expected charge. Throws when the id exists or the row
+   * would be a second credit or expire for the same wallet and period.
    */
   insert(entry: Entry, now: string): Promise<void>;
   /**
@@ -76,14 +90,16 @@ export interface EntriesRepository {
    * Throws, and writes nothing, when a row is not a credit or expire.
    */
   insertCycle(entries: Entry[], now: string): Promise<number>;
-  /** Throws when the id is missing, and `DuplicateUpiRefError` when the new `upiRef` is used by another entry. */
+  /**
+   * Throws `EntryNotFoundError` when the id is missing, `DuplicateUpiRefError` when the new `upiRef` is used
+   * by another entry, and `DuplicateExpectedChargeError` when the new link is another expected charge's.
+   */
   update(id: string, patch: EntryFieldsPatch, now: string): Promise<void>;
   /**
    * Applies `patch` only while the entry's status is `expected`, checked and written in one step.
-   * Returns false, and writes nothing, when the status has changed. Throws when the id is missing,
-   * and `DuplicateUpiRefError` when the new `upiRef` is used by another entry.
+   * Returns false, and writes nothing, when the status has changed. Throws as `update` does.
    */
   updateIf(id: string, expected: EntryStatus, patch: EntryPatch, now: string): Promise<boolean>;
-  /** Throws when the id is missing. */
+  /** Throws `EntryNotFoundError` when the id is missing. */
   softDelete(id: string, now: string): Promise<void>;
 }

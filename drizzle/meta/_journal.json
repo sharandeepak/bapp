@@ -78,6 +78,20 @@
       "when": 1797943995202,
       "tag": "0010_ambiguous_the_professor",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797949441770,
+      "tag": "0011_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797949442505,
+      "tag": "0012_subscription_entries",
+      "breakpoints": true
     }
   ]
 }

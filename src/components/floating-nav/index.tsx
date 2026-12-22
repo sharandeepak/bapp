@@ -1,18 +1,17 @@
 // Floating tab bar from design/WalletsApp.dc.html: an ink pill 64 high, 16 from the bottom,
-// with Home and Review on the left, Activity and Settings on the right, and a 76 circle
+// with Home and Review on the left, Activity and Subs on the right, and a 76 circle
 // Scan button in the centre gap with a 6 pt canvas ring.
 // Built from Pressable, Reanimated and react-native-svg: @expo/ui has no tab bar, and its
 // Button cannot hold the SVG icon, badge and overlapping ring this design needs.
-import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
-import { GearIcon, HomeIcon, InboxIcon, ListIcon, QrIcon } from '@/components/icons';
+import { BottomFade } from '@/components/bottom-fade';
+import { HomeIcon, InboxIcon, ListIcon, QrIcon, RepeatIcon } from '@/components/icons';
 import { CirclePressable } from '@/components/press-scale';
 import { useLayout, useTheme } from '@/theme';
 
-export type NavTab = 'home' | 'review' | 'activity' | 'settings';
+export type NavTab = 'home' | 'review' | 'activity' | 'subscriptions';
 
 type Props = {
   activeTab: NavTab;
@@ -24,24 +23,29 @@ type Props = {
   onScanPress: () => void;
 };
 
+/** `name` is what a screen reader says when the label is short. */
 const TABS = {
-  home: { label: 'Home', Icon: HomeIcon },
-  review: { label: 'Review', Icon: InboxIcon },
-  activity: { label: 'Activity', Icon: ListIcon },
-  settings: { label: 'Settings', Icon: GearIcon },
+  home: { label: 'Home', name: 'Home', Icon: HomeIcon },
+  review: { label: 'Review', name: 'Review', Icon: InboxIcon },
+  activity: { label: 'Activity', name: 'Activity', Icon: ListIcon },
+  subscriptions: { label: 'Subs', name: 'Subscriptions', Icon: RepeatIcon },
 } as const;
 
 /** The fade starts this far above the pill's top edge. */
 const FADE_LEAD = 32;
+/** "Activity" has to fit a tab 46 wide. */
+const NARROW_LABEL_CAP = 1.1;
 
 const LEFT: NavTab[] = ['home', 'review'];
-const RIGHT: NavTab[] = ['activity', 'settings'];
+const RIGHT: NavTab[] = ['activity', 'subscriptions'];
 
 export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, onScanPress }: Props) {
   const { colors, shadows, size } = useTheme();
-  const { columnInset } = useLayout();
+  const { columnInset, sizeClass } = useLayout();
   const nav = size.nav;
   const ringed = nav.scan + nav.scanRing * 2;
+  // Under 360 wide two 56 tabs do not fit beside the Scan button: the gap closes in and the tabs share the rest.
+  const centreGap = sizeClass === 'narrow' ? ringed : nav.centreGap;
   // From 32 above the pill's top to the screen bottom, safe-area inset included.
   const fadeHeight = bottomInset + nav.bottom + nav.height + FADE_LEAD;
   const rootHeight = Math.max(fadeHeight, bottomInset + nav.scanBottom - nav.scanRing + ringed);
@@ -78,7 +82,7 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
         ]}
       >
         <View style={styles.group}>{LEFT.map(renderTab)}</View>
-        <View style={{ width: nav.centreGap }} />
+        <View style={{ width: centreGap }} />
         <View style={styles.group}>{RIGHT.map(renderTab)}</View>
       </View>
       <View
@@ -108,30 +112,12 @@ export function FloatingNav({ activeTab, reviewCount, bottomInset, onTabPress, o
   );
 }
 
-/** Canvas colour from 0 to full opacity, so rows scrolled under the nav dissolve instead of being cut. */
-function BottomFade({ color, height }: { color: string; height: number }) {
-  // Each gradient needs its own id: on web every inline SVG shares one id space.
-  const id = `fade${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  return (
-    <View pointerEvents="none" style={[styles.fade, { height }]}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={color} stopOpacity={0} />
-            <Stop offset="1" stopColor={color} stopOpacity={1} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id})`} />
-      </Svg>
-    </View>
-  );
-}
-
 type TabButtonProps = { tab: NavTab; active: boolean; badge: number; onPress: () => void };
 
 function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
   const { colors, size } = useTheme();
-  const { label, Icon } = TABS[tab];
+  const { sizeClass } = useLayout();
+  const { label, name, Icon } = TABS[tab];
   const foreground = active ? colors.navOnText : colors.navIdleIcon;
   const nav = size.nav;
 
@@ -139,17 +125,18 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
     <CirclePressable
       accessibilityRole="tab"
       aria-selected={active}
-      accessibilityLabel={badge > 0 ? `${label}, ${badge} to review` : label}
+      accessibilityLabel={badge > 0 ? `${name}, ${badge} to review` : name}
       testID={`nav-${tab}`}
       onPress={onPress}
+      containerStyle={[styles.tabSlot, { maxWidth: nav.tabWidth }]}
       style={[
         styles.tab,
-        { width: nav.tabWidth, height: nav.tabHeight, backgroundColor: active ? colors.navOn : 'transparent' },
+        { height: nav.tabHeight, backgroundColor: active ? colors.navOn : 'transparent' },
       ]}
     >
       <Icon color={foreground} size={size.icon} />
       {/* The bar has a fixed 48 pt tab, so the navLabel style stops growing at 1.2x (system tab bars do the same). */}
-      <AppText variant="navLabel" style={{ color: foreground }} numberOfLines={1}>
+      <AppText variant="navLabel" maxFontSizeMultiplier={sizeClass === 'narrow' ? NARROW_LABEL_CAP : undefined} style={{ color: foreground }} numberOfLines={1}>
         {label}
       </AppText>
       {badge > 0 ? (
@@ -176,7 +163,6 @@ function TabButton({ tab, active, badge, onPress }: TabButtonProps) {
 
 const styles = StyleSheet.create({
   root: { position: 'absolute', left: 0, right: 0, bottom: 0, pointerEvents: 'box-none' },
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   bar: {
     position: 'absolute',
     borderRadius: 999,
@@ -184,6 +170,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   group: { flex: 1, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center' },
+  tabSlot: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   tab: { borderRadius: 999, alignItems: 'center', justifyContent: 'center', gap: 2 },
   badge: {
     position: 'absolute',

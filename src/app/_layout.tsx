@@ -1,11 +1,12 @@
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { Platform } from "react-native";
 
 import { StartupError } from "@/components/startup-error";
 import { useSetting } from "@/hooks/use-setting";
 import { AppProvider } from "@/providers/app-provider";
 import { AppLifecycle } from "@/screens/app-lifecycle";
-import { motion, radii, ThemeProvider, useTheme, useThemeFonts } from "@/theme";
+import { motion, radii, SHEET_FULL, ThemeProvider, useTheme, useThemeFonts } from "@/theme";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -45,6 +46,14 @@ function RootStack() {
     sheetCornerRadius: radii.sheet,
   };
 
+  // The Subscriptions sheets draw their own handle. Add holds the service list and then the form, and
+  // an open sheet cannot change its heights on Android, so it opens as tall as the form is drawn. Web
+  // has no native sheet, so there the screen draws the scrim and the panel over the screen under it.
+  const subscriptionSheet = (height: number) =>
+    Platform.OS === "web"
+      ? { presentation: "transparentModal" as const, animation: "none" as const }
+      : { ...sheet, sheetAllowedDetents: [height], sheetGrabberVisible: false };
+
   return (
     <>
       {onboarded && <AppLifecycle />}
@@ -83,6 +92,12 @@ function RootStack() {
           <Stack.Screen name="wallet/new" />
           <Stack.Screen name="entry/[id]" options={sheet} />
           <Stack.Screen name="expense/new" options={sheet} />
+          <Stack.Screen name="subscription/[id]/index" />
+          <Stack.Screen name="subscription/[id]/edit" options={subscriptionSheet(SHEET_FULL)} />
+          <Stack.Screen name="subscription/new" options={subscriptionSheet(SHEET_FULL)} />
+          <Stack.Screen name="subscription/calendar" options={subscriptionSheet(0.72)} />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/reminders" />
           <Stack.Screen name="settings/wallets" />
           <Stack.Screen name="settings/archived" />
           <Stack.Screen name="settings/upi-apps" />

@@ -1,5 +1,7 @@
 # Run background bank email fetches from a periodic job, not a chain of one-shot wakes
 
+Changed by ADR 0003: subscriptions with reminders on also hold the job.
+
 Ticket 15 held one WorkManager one-time request at a time. Each wake's JS booked the next one, for the earliest of the next scheduled fetch, a pending-payment follow-up or a paced wait. On the phone, fetches with bapp closed stopped after the first wake: one wake whose JS never started (in that build, R8 had stripped the reflective constructor expo-task-manager uses to build the task consumer) booked nothing, so nothing ran until bapp was opened again.
 
 The schedule is now one `PeriodicWorkRequest` (`bapp-background-repeat`) with a network constraint, running the same worker and JS task. It repeats every 30 minutes from 07:00 to 23:00 and every 2 hours from 23:00 to 07:00, device local time. Each run sets the interval for the next run (at night, the time left to 07:00 when that is under 2 hours, never under 30 minutes) and switches it with `ExistingPeriodicWorkPolicy.UPDATE` only when it changes. `UPDATE` keeps the job's timing. A failed switch keeps the old interval. The job is registered while a mailbox is connected and cancelled when none is, and by Reset app.

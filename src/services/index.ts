@@ -39,6 +39,7 @@ import { FasterEmailService } from './gmail-trigger';
 import { EmailSignalQueue, MailSyncService } from './mail-sync';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
+import { RepeatingJob } from './repeating-job';
 import { ReviewService } from './review-service';
 import { SettingsService } from './settings-service';
 import { SignalSimulatorService } from './signal-simulator';
@@ -111,6 +112,8 @@ export type Services = {
   review: ReviewService;
   /** Bank email: fetches connected mailboxes and queues debits for the scan. Refresh. */
   mailSync: MailSyncService;
+  /** The repeating background job, held for bank email and for subscription reminders. */
+  repeatingJob: RepeatingJob;
   /** The web dev panels that simulate a bank SMS, a UPI notification or a bank email. */
   simulator: SignalSimulatorService;
   /** Tracked accounts: the first pick, and Track or Ignore in Settings or on the new-account notification. */
@@ -132,7 +135,8 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
   const deps: ServiceDeps = { ...base, settings, haptics, events };
   const emailQueue = new EmailSignalQueue(settings);
   const sms = new SmsService(repos, deps, emailQueue);
-  const mailSync = new MailSyncService(repos, deps, emailQueue, sms);
+  const repeatingJob = new RepeatingJob(repos, deps);
+  const mailSync = new MailSyncService(repos, deps, emailQueue, sms, repeatingJob);
   return {
     events,
     auth: new AuthService(repos.auth),
@@ -146,6 +150,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     sms,
     review: new ReviewService(repos, deps),
     mailSync,
+    repeatingJob,
     simulator: new SignalSimulatorService(repos, deps, sms),
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),

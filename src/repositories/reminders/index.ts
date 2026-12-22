@@ -1,15 +1,18 @@
 import type { PermissionState } from '@/types/device';
 import type { LocalDate, ReminderAnswer } from '@/types/subscriptions';
 
-/** One notification to show at `at`. `alarm`: it rings as an alarm when Android allows exact alarms. */
-export type ReminderNotification = { id: string; chargeOn: LocalDate; at: string; alarm: boolean; title: string; body: string };
+/**
+ * One notification to show at `at`. `alarm`: it rings as an alarm when Android allows exact alarms.
+ * `final`: the last one before the charge, so it has no "Remind me tomorrow".
+ */
+export type ReminderNotification = { id: string; chargeOn: LocalDate; at: string; alarm: boolean; final: boolean; title: string; body: string };
 
 /**
  * Subscription reminders on the phone (SPEC.md section 15). Android keeps them while bapp is
  * closed and after a restart. Web has none (`unavailable`).
  */
 export interface RemindersRepository {
-  /** Whether bapp may post notifications. */
+  /** Whether bapp may post notifications. `undetermined` while Android would still show its prompt. */
   permission(): Promise<PermissionState>;
   /** Shows Android's prompt, when Android still allows it, and returns the answer. */
   requestPermission(): Promise<PermissionState>;
@@ -27,8 +30,8 @@ export interface RemindersRepository {
   /** Removes the reminders showing for the subscription. Scheduled ones stay. */
   dismiss(subscriptionId: string): Promise<void>;
   /**
-   * Of these reminders, whose time has passed, the ids that never showed: the phone was off at the
-   * time, or Android had stopped bapp.
+   * Of these reminders, whose time has passed, the ids that never showed: notifications are off, the
+   * phone was off at the time, or Android had stopped bapp.
    */
   unfired(reminders: { id: string; at: string }[]): Promise<string[]>;
   /**
@@ -38,7 +41,9 @@ export interface RemindersRepository {
   onAnswer(listener: (answer: ReminderAnswer) => void): () => void;
   /**
    * Runs `handler` for "Keep it" and "Remind me tomorrow" tapped while bapp is closed. Call once,
-   * while the JS bundle loads (the root `index.ts`), as `BackgroundJobsRepository.onWake`.
+   * while the JS bundle loads (the root `index.ts`), as `BackgroundJobsRepository.onWake`. A tap goes
+   * to `handler` or to `onAnswer`, never both. When `handler` fails the reminder stays, to tap again,
+   * and the tap is left for `onAnswer`.
    */
   onBackgroundAnswer(handler: (answer: ReminderAnswer) => Promise<void>): void;
 }

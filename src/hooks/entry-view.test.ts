@@ -271,6 +271,7 @@ describe('verifyLine', () => {
     { case: 'pending waits for the SMS', over: { status: 'pending', verification: null, source: 'qr' }, expected: { text: 'Waiting for bank SMS', tone: 'warning' } },
     { case: 'SMS match is verified', over: { verification: 'sms', source: 'qr' }, expected: { text: 'Verified by bank SMS', tone: 'success' } },
     { case: 'bank email match is verified', over: { verification: 'email', source: 'qr', smsId: 'e-mb1-m1' }, expected: { text: 'Verified by bank email', tone: 'success' } },
+    { case: 'an expected subscription charge says why bapp added it', over: { verification: 'auto', source: 'subscription' }, expected: { text: 'Not verified. bapp added this charge because no debit came within 3 days.', tone: 'warning' } },
     { case: 'auto confirm is not verified', over: { verification: 'auto', source: 'qr' }, expected: { text: 'Not verified. No bank SMS came within 30 minutes.', tone: 'warning' } },
     { case: 'manual has none', over: { verification: 'manual', source: 'manual' }, expected: null },
     { case: 'payment you marked as paid says so', over: { verification: 'manual', source: 'qr' }, expected: { text: 'Marked as paid by you', tone: 'muted' } },

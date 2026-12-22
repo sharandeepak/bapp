@@ -562,3 +562,15 @@ describe('PaymentService scan sources', () => {
     expect(await services.payments.requestCameraPermission()).toBe(state);
   });
 });
+
+describe('PaymentService.openApp', () => {
+  it.each([{ case: 'opens', opens: true }, { case: 'is not installed', opens: false }])('the app $case', async ({ opens }) => {
+    const { services, repos } = testServices();
+    const asked: string[] = [];
+    repos.upiApps.open = async (app) => {
+      asked.push(app);
+      return opens;
+    };
+    expect([await services.payments.openApp('paytm'), asked]).toEqual([opens, ['paytm']]);
+  });
+});

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import { entries } from '@/repositories/db/schema';
 import type { Db } from '@/repositories/db/types';
@@ -119,8 +119,10 @@ export class SqliteEntriesRepository implements EntriesRepository {
     const rows = this.db
       .select()
       .from(entries)
-      .where(and(live, subscriptionId === undefined ? isNotNull(entries.subscriptionId) : eq(entries.subscriptionId, subscriptionId)))
-      .orderBy(desc(entries.occurredAt), desc(entries.id))
+      // `> ''` is every linked entry. With `is not null`, or a plain `occurred_at` order, SQLite walks the
+      // whole ledger. This reads only the linked rows, through `entries_subscription`.
+      .where(and(live, subscriptionId === undefined ? gt(entries.subscriptionId, '') : eq(entries.subscriptionId, subscriptionId)))
+      .orderBy(sql`+${entries.occurredAt} desc`, desc(entries.id))
       .all();
     return rows.map(toEntry);
   }

@@ -1,6 +1,6 @@
 import type { Entry, EntryQuery, EntryStatus, EntryTotal, Page } from '@/types/ledger';
 
-import { DuplicateExpectedChargeError, DuplicateUpiRefError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
+import { DuplicateExpectedChargeError, DuplicateUpiRefError, EntryNotFoundError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
 
 const isIn = (e: Entry) => e.kind === 'credit' || (e.kind === 'adjust' && e.amount > 0);
 const isOut = (e: Entry) => e.kind === 'debit' || e.kind === 'expire' || (e.kind === 'adjust' && e.amount < 0);
@@ -123,18 +123,20 @@ export class MemoryEntriesRepository implements EntriesRepository {
 
   private mustGet(id: string): Entry {
     const row = this.rows.get(id);
-    if (!row || this.deleted.has(id)) throw new Error(`Entry ${id} not found`);
+    if (!row || this.deleted.has(id)) throw new EntryNotFoundError(id);
     return row;
   }
 
   private patch(id: string, patch: EntryPatch): void {
-    const next = { ...this.mustGet(id), ...patch };
+    // An undefined field is left alone, as Drizzle does.
+    const set = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    const next: Entry = { ...this.mustGet(id), ...set };
     this.assertUnique(next);
     this.rows.set(id, clean(next));
   }
 
   async softDelete(id: string, _now: string): Promise<void> {
-    if (!this.rows.has(id) || this.deleted.has(id)) throw new Error(`Entry ${id} not found`);
+    this.mustGet(id);
     this.deleted.add(id);
   }
 }

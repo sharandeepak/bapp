@@ -1,11 +1,12 @@
 // The words of a reminder and of a calendar event (SPEC.md section 15).
 import { daysBetween } from '@/lib/days';
-import { shortDay } from '@/lib/labels';
+import { clockTime, shortDay, weekdayDay } from '@/lib/labels';
 import { formatINR } from '@/lib/money';
 import { dayKeyOf } from '@/lib/period';
 import type { BillingCycle, ChargeEvent, LocalDate, PlannedReminder, ReminderOffset, Subscription } from '@/types/subscriptions';
 
 import { UPI_APP_NAMES } from './payment-service';
+import type { SubscriptionItem } from './subscription-view';
 
 const PER: Record<BillingCycle, string> = { weekly: 'a week', monthly: 'a month', quarterly: 'a quarter', half_yearly: 'every 6 months', yearly: 'a year' };
 
@@ -51,4 +52,53 @@ export function chargeEvent(subscription: Subscription, day: LocalDate, { trialE
     day,
     alertMinutes: quiet ? [] : alerts(subscription.reminders),
   };
+}
+
+const ADJECTIVE: Record<BillingCycle, string> = { weekly: 'weekly', monthly: 'monthly', quarterly: 'quarterly', half_yearly: 'half-yearly', yearly: 'yearly' };
+
+/** The words of one plan on the tab and on its screen. */
+export type SubscriptionWords = {
+  /** "6" and "days", or "Today" and nothing. */
+  count: { num: string; unit: string };
+  /** Under the count: "of free trial left. Then ₹119 a month." */
+  line: string;
+  /** Beside a small count: "₹119 a month from 28 Nov". */
+  short: string;
+  /** "Sat 28 Nov". */
+  date: string;
+  /** "In 6 days". */
+  when: string;
+  /** Under the price: "a month", or "after trial". */
+  per: string;
+};
+
+export function subscriptionWords(item: Pick<SubscriptionItem, 'state' | 'price' | 'cycle' | 'chargeOn' | 'daysLeft'>): SubscriptionWords {
+  const { state, price, cycle, chargeOn, daysLeft } = item;
+  const trial = state === 'trial';
+  const today = daysLeft <= 0;
+  const charge = `the ${formatINR(price)} ${ADJECTIVE[cycle]} charge`;
+  return {
+    count: today ? { num: 'Today', unit: '' } : { num: String(daysLeft), unit: daysLeft === 1 ? 'day' : 'days' },
+    line: trial ? `${today ? 'the free trial ends.' : 'of free trial left.'} Then ${pricePerCycle(item)}.` : `${today ? 'is' : 'until'} ${charge}.`,
+    short: trial ? `${pricePerCycle(item)} from ${shortDay(chargeOn)}` : `${formatINR(price)} on ${weekdayDay(chargeOn)}`,
+    date: weekdayDay(chargeOn),
+    when: inDays(daysLeft),
+    per: trial ? 'after trial' : PER[cycle],
+  };
+}
+
+/** "3 days before, 9:00 am". */
+export function offsetText({ daysBefore, time }: ReminderOffset): string {
+  const day = daysBefore === 0 ? 'Same day' : daysBefore === 1 ? '1 day before' : `${daysBefore} days before`;
+  return `${day}, ${clockTime(time)}`;
+}
+
+/** A row's value for its reminders: "3 days and 1 day before", "None". */
+export function remindersText(reminders: ReminderOffset[]): string {
+  const days = [...new Set(reminders.map((r) => r.daysBefore))].sort((a, b) => b - a);
+  if (days.length === 0) return 'None';
+  const before = days.filter((d) => d > 0).map((d) => (d === 1 ? '1 day' : `${d} days`));
+  const parts = [...before.slice(0, -1), ...before.slice(-1).map((d) => `${d} before`), ...(days.includes(0) ? ['same day'] : [])];
+  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+  return text[0].toUpperCase() + text.slice(1);
 }

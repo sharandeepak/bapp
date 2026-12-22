@@ -6,7 +6,7 @@ import * as TaskManager from 'expo-task-manager';
 import type { PermissionState } from '@/types/device';
 import type { ReminderAnswer } from '@/types/subscriptions';
 
-import { CANCELLED_ACTION, KEEP_ACTION, REMINDER_CATEGORY, reminderAnswer, reminderOf, TOMORROW_ACTION, unfiredIds, type ReminderData } from './answer';
+import { CANCELLED_ACTION, FINAL_CATEGORY, KEEP_ACTION, notificationData, REMINDER_CATEGORY, reminderAnswer, reminderOf, TOMORROW_ACTION, unfiredIds, type ReminderData } from './answer';
 import type { ReminderNotification, RemindersRepository } from './index';
 
 /** Android channels. A channel's sound and importance are fixed once it exists, so an alarm has its own. */
@@ -21,12 +21,23 @@ type BootTimeModule = { bootedAtAsync?(): Promise<number> };
 
 const { PermissionStatus, SchedulableTriggerInputTypes } = Notifications;
 
-const toState = (status: Notifications.PermissionStatus): PermissionState =>
-  status === PermissionStatus.GRANTED ? 'granted' : status === PermissionStatus.DENIED ? 'denied' : 'undetermined';
+/** Android 13 has notifications off before you are asked, and the status then says denied. `canAskAgain` tells the two apart. */
+const toState = ({ status, canAskAgain }: Notifications.NotificationPermissionsStatus): PermissionState =>
+  status === PermissionStatus.GRANTED ? 'granted' : canAskAgain ? 'undetermined' : 'denied';
+const toAlarmState = ({ status }: { status: Notifications.PermissionStatus }): PermissionState => (status === PermissionStatus.GRANTED ? 'granted' : 'denied');
+
+/** One tap. It can come as an event, as the last response and to the background task. */
+const keyOf = ({ actionIdentifier, notification }: Notifications.NotificationResponse) => `${notification.request.identifier}:${actionIdentifier}:${notification.date}`;
+
+/** Drops the tap Android keeps for the next open, unless it is another one. */
+function clearLastTap(key: string): void {
+  const last = Notifications.getLastNotificationResponse();
+  if (last && keyOf(last) === key) Notifications.clearLastNotificationResponse();
+}
 
 let ready: Promise<void> | null = null;
 
-/** The two channels and the three buttons, once per JS process. */
+/** The two channels and the buttons, once per JS process. */
 function setUpReminders(): Promise<void> {
   ready ??= (async () => {
     await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, { name: 'Subscription reminders', importance: AndroidImportance.HIGH });
@@ -39,12 +50,13 @@ function setUpReminders(): Promise<void> {
       vibrationPattern: [0, 600, 400, 600, 400, 600],
       enableVibrate: true,
     });
-    await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY, [
+    const answers: Notifications.NotificationAction[] = [
       { identifier: KEEP_ACTION, buttonTitle: 'Keep it', options: { opensAppToForeground: false } },
       // Opens bapp: a UPI AutoPay plan has two steps to tick.
       { identifier: CANCELLED_ACTION, buttonTitle: 'I cancelled it', options: { opensAppToForeground: true } },
-      { identifier: TOMORROW_ACTION, buttonTitle: 'Remind me tomorrow', options: { opensAppToForeground: false } },
-    ]);
+    ];
+    await Notifications.setNotificationCategoryAsync(FINAL_CATEGORY, answers);
+    await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY, [...answers, { identifier: TOMORROW_ACTION, buttonTitle: 'Remind me tomorrow', options: { opensAppToForeground: false } }]);
   })().catch((error: unknown) => {
     ready = null;
     throw error;
@@ -58,34 +70,37 @@ function setUpReminders(): Promise<void> {
  * "Alarms & reminders".
  */
 export class NativeRemindersRepository implements RemindersRepository {
-  /** Taps already answered: the tap that opened bapp may come both as the last response and as an event. */
+  /** Taps already answered in this process (`keyOf`), by bapp or by the background task. */
   private readonly handled = new Set<string>();
 
   constructor(private readonly boot: BootTimeModule | null) {}
 
   async permission(): Promise<PermissionState> {
-    return toState((await Notifications.getPermissionsAsync()).status);
+    return toState(await Notifications.getPermissionsAsync());
   }
 
   async requestPermission(): Promise<PermissionState> {
     // Android 13 shows the prompt only once a channel exists.
     await setUpReminders();
-    return toState((await Notifications.requestPermissionsAsync()).status);
+    return toState(await Notifications.requestPermissionsAsync());
   }
 
   async alarmPermission(): Promise<PermissionState> {
-    return toState((await Notifications.getExactAlarmPermissionsAsync()).status);
+    return toAlarmState(await Notifications.getExactAlarmPermissionsAsync());
   }
 
   async requestAlarmPermission(): Promise<PermissionState> {
-    return toState((await Notifications.requestExactAlarmPermissionsAsync()).status);
+    return toAlarmState(await Notifications.requestExactAlarmPermissionsAsync());
   }
 
   async replace(subscriptionId: string, planned: ReminderNotification[]): Promise<void> {
     await setUpReminders();
+    // Without "Alarms & reminders" the last reminder may come late, so it must not sound like an alarm.
+    const mayRing = planned.some((p) => p.alarm) && (await this.alarmPermission()) === 'granted';
     const keep = new Set(planned.map((p) => p.id));
     for (const id of await this.scheduledIds(subscriptionId)) if (!keep.has(id)) await Notifications.cancelScheduledNotificationAsync(id);
     for (const p of planned) {
+      const rings = p.alarm && mayRing;
       const data: ReminderData = { kind: REMINDER_CATEGORY, subscriptionId, chargeOn: p.chargeOn };
       // The same id replaces the reminder already scheduled.
       await Notifications.scheduleNotificationAsync({
@@ -93,12 +108,12 @@ export class NativeRemindersRepository implements RemindersRepository {
         content: {
           title: p.title,
           body: p.body,
-          categoryIdentifier: REMINDER_CATEGORY,
+          categoryIdentifier: p.final ? FINAL_CATEGORY : REMINDER_CATEGORY,
           data,
-          // An alarm stays until you answer or open it.
+          // The last reminder stays until you answer or open it.
           ...(p.alarm ? { sticky: true, autoDismiss: false, sound: 'default' } : null),
         },
-        trigger: { type: SchedulableTriggerInputTypes.DATE, date: new Date(p.at), channelId: p.alarm ? ALARM_CHANNEL : REMINDER_CHANNEL, delivery: p.alarm ? 'alarmClock' : 'bestEffort' },
+        trigger: { type: SchedulableTriggerInputTypes.DATE, date: new Date(p.at), channelId: rings ? ALARM_CHANNEL : REMINDER_CHANNEL, delivery: rings ? 'alarmClock' : 'bestEffort' },
       });
     }
   }
@@ -116,12 +131,14 @@ export class NativeRemindersRepository implements RemindersRepository {
 
   async unfired(reminders: { id: string; at: string }[]): Promise<string[]> {
     if (reminders.length === 0) return [];
-    const [scheduled, showing, bootedAt] = await Promise.all([
+    const [permission, scheduled, showing, bootedAt] = await Promise.all([
+      this.permission(),
       Notifications.getAllScheduledNotificationsAsync(),
       Notifications.getPresentedNotificationsAsync(),
       this.boot?.bootedAtAsync?.() ?? null,
     ]);
     return unfiredIds(reminders, {
+      allowed: permission === 'granted',
       scheduled: scheduled.map((r) => r.identifier),
       showing: showing.map((n) => n.request.identifier),
       bootedAt: bootedAt === null ? null : new Date(bootedAt).toISOString(),
@@ -130,13 +147,14 @@ export class NativeRemindersRepository implements RemindersRepository {
 
   onAnswer(listener: (answer: ReminderAnswer) => void): () => void {
     const handle = (response: Notifications.NotificationResponse) => {
-      const { request, date } = response.notification;
+      const { request } = response.notification;
       const answer = reminderAnswer(response.actionIdentifier, request.content.data);
-      const key = `${request.identifier}:${response.actionIdentifier}:${date}`;
+      const key = keyOf(response);
       if (!answer || this.handled.has(key)) return;
       this.handled.add(key);
-      Notifications.clearLastNotificationResponse();
-      void Notifications.dismissNotificationAsync(request.identifier);
+      clearLastTap(key);
+      // One left showing is cleared by the answer (`dismiss`), or can be tapped again.
+      Notifications.dismissNotificationAsync(request.identifier).catch(() => undefined);
       listener(answer);
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(handle);
@@ -149,10 +167,21 @@ export class NativeRemindersRepository implements RemindersRepository {
     TaskManager.defineTask<Notifications.NotificationTaskPayload>(ANSWER_TASK, async ({ data }) => {
       if (!data || !('actionIdentifier' in data)) return;
       const { request } = data.notification;
-      const answer = reminderAnswer(data.actionIdentifier, request.content.data);
-      if (!answer) return;
-      await Notifications.dismissNotificationAsync(request.identifier);
-      await handler(answer);
+      const answer = reminderAnswer(data.actionIdentifier, notificationData(request.content));
+      const key = keyOf(data);
+      // "I cancelled it" opens bapp, which answers it and shows its two steps.
+      if (!answer || (answer.answer !== 'keep' && answer.answer !== 'tomorrow') || this.handled.has(key)) return;
+      this.handled.add(key);
+      try {
+        await handler(answer);
+      } catch {
+        // Not thrown: expo-task-manager logs what a task throws, and a database error can hold the plan's
+        // name and price. The reminder stays to tap again, and `onAnswer` can still take this tap.
+        this.handled.delete(key);
+        return;
+      }
+      clearLastTap(key);
+      await Notifications.dismissNotificationAsync(request.identifier).catch(() => undefined);
     });
     // A failure leaves the buttons working once bapp opens (`onAnswer`).
     Notifications.registerTaskAsync(ANSWER_TASK).catch(() => undefined);

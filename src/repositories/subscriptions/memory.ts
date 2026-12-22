@@ -8,6 +8,8 @@ const soonestFirst = (a: Subscription, b: Subscription) =>
 
 export class MemorySubscriptionsRepository implements SubscriptionsRepository {
   private readonly rows = new Map<string, Subscription>();
+  /** Ids of deleted rows. They stay taken, as the primary key does in SQLite. */
+  private readonly deleted = new Set<string>();
 
   constructor(private readonly entries: Pick<EntriesRepository, 'insert' | 'update'>) {}
 
@@ -21,7 +23,7 @@ export class MemorySubscriptionsRepository implements SubscriptionsRepository {
   }
 
   async insert(subscription: Subscription, now: string): Promise<void> {
-    if (this.rows.has(subscription.id)) throw new Error(`Subscription ${subscription.id} already exists`);
+    if (this.rows.has(subscription.id) || this.deleted.has(subscription.id)) throw new Error(`Subscription ${subscription.id} already exists`);
     this.rows.set(subscription.id, structuredClone({ ...subscription, createdAt: now, updatedAt: now }));
   }
 
@@ -39,11 +41,14 @@ export class MemorySubscriptionsRepository implements SubscriptionsRepository {
 
   async softDelete(id: string, _now: string): Promise<void> {
     if (!this.rows.delete(id)) throw new SubscriptionNotFoundError(id);
+    this.deleted.add(id);
   }
 
   private patched(id: string, patch: SubscriptionPatch, now: string): Subscription {
     const row = this.rows.get(id);
     if (!row) throw new SubscriptionNotFoundError(id);
-    return structuredClone({ ...row, ...patch, updatedAt: now });
+    // An undefined field is left alone, as Drizzle does.
+    const set = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    return structuredClone({ ...row, ...set, updatedAt: now });
   }
 }

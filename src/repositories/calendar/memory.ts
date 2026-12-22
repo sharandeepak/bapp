@@ -1,7 +1,7 @@
 import type { PermissionState } from '@/types/device';
 import type { ChargeEvent, DeviceCalendar } from '@/types/subscriptions';
 
-import type { CalendarRepository } from './index';
+import { CalendarGoneError, type CalendarRepository } from './index';
 
 /** A calendar for tests, and for web, where there is none (`unavailable`). */
 export class MemoryCalendarRepository implements CalendarRepository {
@@ -36,6 +36,7 @@ export class MemoryCalendarRepository implements CalendarRepository {
   async upsertEvent(calendarId: string, eventId: string | null, event: ChargeEvent): Promise<string | null> {
     if (this.state !== 'granted') throw new Error('The calendar is not allowed');
     if (eventId !== null && !this.events.has(eventId)) return null;
+    if (eventId === null && !this.calendars.some((c) => c.id === calendarId)) throw new CalendarGoneError();
     const id = eventId ?? `event-${this.nextId++}`;
     this.events.set(id, structuredClone({ ...event, calendarId }));
     this.writes.push(`${eventId === null ? 'add' : 'change'} ${id}`);

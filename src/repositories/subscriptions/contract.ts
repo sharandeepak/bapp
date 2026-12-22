@@ -1,5 +1,5 @@
 // Shared case tables for every SubscriptionsRepository. SPEC.md section 3: subscriptions.
-import { DuplicateExpectedChargeError, type EntriesRepository } from '@/repositories/entries';
+import { DuplicateExpectedChargeError, EntryNotFoundError, type EntriesRepository } from '@/repositories/entries';
 import { entry } from '@/repositories/entries/contract';
 import type { Subscription } from '@/types/subscriptions';
 
@@ -34,10 +34,13 @@ export function describeSubscriptionsContract(name: string, make: () => Promise<
       expect(await repo.get('nope')).toBeNull();
     });
 
-    it('a second row with the same id is refused', async () => {
+    it('a second row with the same id is refused, also when the first was deleted', async () => {
       const { repo } = await make();
       await repo.insert(subscription('a'), T1);
       await expect(repo.insert(subscription('a'), T1)).rejects.toThrow();
+      await repo.softDelete('a', T2);
+      await expect(repo.insert(subscription('a'), T1)).rejects.toThrow();
+      expect([await repo.get('a'), await repo.list()]).toEqual([null, []]);
     });
   });
 
@@ -52,6 +55,13 @@ export function describeSubscriptionsContract(name: string, make: () => Promise<
       await repo.insert(subscription('a'), T1);
       await repo.update('a', patch, T2);
       expect(await repo.get('a')).toEqual({ ...subscription('a'), ...patch, updatedAt: T2 });
+    });
+
+    it('a field that is undefined in a patch is left alone', async () => {
+      const { repo } = await make();
+      await repo.insert(subscription('a'), T1);
+      await repo.update('a', { price: undefined, reminders: undefined, cancelChecks: undefined, name: 'b' }, T2);
+      expect(await repo.get('a')).toEqual(subscription('a', { name: 'b', updatedAt: T2 }));
     });
 
     it('a missing or deleted id throws', async () => {
@@ -93,7 +103,7 @@ export function describeSubscriptionsContract(name: string, make: () => Promise<
 
     it.each<{ case: string; id: string; write: (repo: SubscriptionsRepository) => Promise<void>; error: unknown }>([
       { case: 'a second expected charge', id: 'a', write: (r) => r.recordCharge('a', ADVANCE, { kind: 'insert', entry: { ...expected, id: 'x2' } }, T2), error: DuplicateExpectedChargeError },
-      { case: 'a missing entry', id: 'a', write: (r) => r.recordCharge('a', ADVANCE, { kind: 'link', entryId: 'nope', patch: { subscription: link } }, T2), error: Error },
+      { case: 'a missing entry', id: 'a', write: (r) => r.recordCharge('a', ADVANCE, { kind: 'link', entryId: 'nope', patch: { subscription: link } }, T2), error: EntryNotFoundError },
       { case: 'a missing subscription', id: 'nope', write: (r) => r.recordCharge('nope', ADVANCE, { kind: 'link', entryId: 'debit', patch: { subscription: link } }, T2), error: SubscriptionNotFoundError },
     ])('$case throws and writes neither', async ({ write, error }) => {
       const { repo, entries } = await seeded();

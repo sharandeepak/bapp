@@ -330,3 +330,48 @@ describe('wallet category migration on existing data', () => {
     expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 });
+
+// SPEC.md section 3: `0011_subscriptions` adds two columns and `0012_subscription_entries` rebuilds `entries` for a CHECK.
+describe('subscription migrations on existing data', () => {
+  const OLD_ENTRY = {
+    id: 'e1', wallet_id: 'food', kind: 'debit', status: 'confirmed', amount: 14900, period_key: '2026-12', occurred_at: '2026-12-01T01:00:00.000Z',
+    resolved_at: '2026-12-01T02:00:00.000Z', source: 'sms', verification: 'manual', merchant_upi_id: 'tea@ybl', merchant_name: 'Sharma Tea', merchant_mcc: '5411',
+    upi_ref: '612345678901', sms_id: 's1', note: 'chai', overspend: 1, created_at: '2026-12-01T03:00:00.000Z', updated_at: '2026-12-01T04:00:00.000Z', deleted_at: '2026-12-01T05:00:00.000Z',
+  };
+
+  function upgraded() {
+    const { sqlite, db } = migratedUpTo('0011');
+    sqlite.exec(`insert into wallets (id, name, icon, color_key, monthly_amount, unused_money, sort_order, created_at, updated_at) values ('food', 'Food', '*', 'lavender', 100, 'expire', 0, '${NOW}', '${NOW}');`);
+    const insert = (row: Record<string, unknown>) =>
+      sqlite.prepare(`insert into entries (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row);
+    insert(OLD_ENTRY);
+    const indexes = () => sqlite.prepare("select name, sql from sqlite_master where type = 'index' and tbl_name = 'entries' and sql is not null order by name").all() as { name: string }[];
+    const before = indexes();
+    upgrade(sqlite, db);
+    return { sqlite, insert, before, indexes };
+  }
+
+  it('every column keeps its own value, a deleted row included', () => {
+    const { sqlite } = upgraded();
+    expect(sqlite.prepare('select * from entries').all()).toEqual([{ ...OLD_ENTRY, subscription_id: null, subscription_charge_on: null }]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('entries keeps every index it had', () => {
+    const { before, indexes } = upgraded();
+    expect(indexes()).toEqual(expect.arrayContaining(before));
+    expect(indexes().map((i) => i.name)).toEqual(['entries_cycle_once', 'entries_expected_once', 'entries_occurred', 'entries_status_created', 'entries_subscription', 'entries_upi_ref', 'entries_wallet_occurred']);
+  });
+
+  it.each<{ case: string; row: Record<string, unknown>; throws: RegExp | null }>([
+    { case: 'an expected charge', row: { source: 'subscription' }, throws: null },
+    { case: 'an unknown source still fails', row: { source: 'fax' }, throws: /CHECK/ },
+    { case: 'the UPI reference of the deleted row is still taken', row: { upi_ref: OLD_ENTRY.upi_ref }, throws: /UNIQUE/ },
+    { case: 'a missing wallet still fails', row: { wallet_id: 'nope' }, throws: /FOREIGN KEY/ },
+  ])('$case', ({ row, throws }) => {
+    const { insert } = upgraded();
+    const run = () => insert({ ...OLD_ENTRY, id: 'e2', upi_ref: null, ...row });
+    if (throws) expect(run).toThrow(throws);
+    else expect(run).not.toThrow();
+  });
+});

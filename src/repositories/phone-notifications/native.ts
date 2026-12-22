@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 
 import type { AccountKey } from '@/types/accounts';
+import { reminderOf } from '@/repositories/reminders/answer';
 import type { PermissionState } from '@/types/device';
 
 import { ACCOUNT_QUESTION_CATEGORY, accountQuestionId, answerFromTap, IGNORE_ACTION, TRACK_ACTION, type AccountQuestionData } from './answer';
@@ -81,8 +82,9 @@ export class NativePhoneNotificationsRepository implements PhoneNotificationsRep
   /** The channels, the Track and Ignore buttons, and showing the question while bapp is open. Once. */
   private setUp(): Promise<void> {
     this.ready ??= (async () => {
+      // One handler for every notification of bapp: a subscription reminder keeps its sound, or its alarm would be silent.
       Notifications.setNotificationHandler({
-        handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+        handleNotification: async ({ request }) => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: reminderOf(request.content.data) !== null, shouldSetBadge: false }),
       });
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'New accounts', importance: AndroidImportance.DEFAULT });

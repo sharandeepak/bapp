@@ -149,6 +149,43 @@ export function reminderTrack(subscription: Subscription, alarmThreshold: Paise,
   const next = stops.findIndex((s) => !s.past);
   if (next <= 0) return { stops, progress: 0 };
   const [from, to] = [Date.parse(stops[next - 1].at), Date.parse(stops[next].at)];
-  return { stops, progress: (next - 1 + (Date.parse(now) - from) / (to - from)) / (stops.length - 1) };
+  // The charge stop is at 23:59, so the day's last minute is past it.
+  return { stops, progress: Math.min(1, (next - 1 + (Date.parse(now) - from) / (to - from)) / (stops.length - 1)) };
 }
 
+
+/** One day with charges on the month dial. */
+export type DialDay = {
+  day: number;
+  on: LocalDate;
+  charges: ChargeOnDay[];
+  total: Paise;
+  /** trial: a free trial ends. due: at least one is still to come. */
+  state: 'paid' | 'due' | 'trial';
+  /** Neighbouring days sit on two rings by turns, so their beads do not overlap. */
+  inner: boolean;
+};
+
+export function dialDays(charges: ChargeOnDay[]): DialDay[] {
+  const days: DialDay[] = [];
+  for (const on of [...new Set(charges.map((c) => c.on))].sort()) {
+    const rows = charges.filter((c) => c.on === on);
+    const day = Number(on.slice(8));
+    const before = days.at(-1);
+    days.push({
+      day, on, charges: rows,
+      total: rows.reduce((sum, c) => sum + c.amount, 0),
+      state: rows.some((c) => c.state === 'trial') ? 'trial' : rows.some((c) => c.state === 'due') ? 'due' : 'paid',
+      inner: before !== undefined && day - before.day === 1 && !before.inner,
+    });
+  }
+  // The dial closes on itself, so the last day of the month sits next to the 1st. The neighbours that
+  // end on it swap rings. A 31-day month with a charge every day has no such swap, and keeps one overlap.
+  const last = days.at(-1);
+  if (days[0]?.day === 1 && last && !last.inner && addDays(last.on, 1).endsWith('-01')) {
+    let start = days.length - 1;
+    while (start > 0 && days[start].day - days[start - 1].day === 1) start--;
+    if (start > 0) for (const day of days.slice(start)) day.inner = !day.inner;
+  }
+  return days;
+}

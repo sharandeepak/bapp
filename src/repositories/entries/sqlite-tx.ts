@@ -55,12 +55,17 @@ export function liveStatus(tx: Tx, id: string): EntryStatus {
 
 /**
  * Patches a live entry. With `expected`, throws `EntryStatusChangedError`, before writing, when its
- * status differs. Throws `EntryNotFoundError` when the id is missing and `DuplicateUpiRefError` when `upiRef` is used.
+ * status differs. Throws `EntryNotFoundError` when the id is missing, `DuplicateUpiRefError` when `upiRef`
+ * is used, and `DuplicateExpectedChargeError` when an expected charge moves to a taken charge date.
  */
 export function patchEntryRow(tx: Tx, id: string, patch: EntryRowPatch, now: string, expected?: EntryStatus): void {
   const status = liveStatus(tx, id);
   if (expected !== undefined && status !== expected) throw new EntryStatusChangedError(id, expected);
   assertUpiRefFree(tx, patch.upiRef, id);
   const { subscription, ...row } = patch;
+  if (subscription) {
+    const { source } = tx.select({ source: entries.source }).from(entries).where(eq(entries.id, id)).get()!;
+    assertExpectedFree(tx, { id, source: source as Entry['source'], subscription });
+  }
   tx.update(entries).set({ ...row, ...(subscription === undefined ? null : linkColumns(subscription)), updatedAt: now }).where(eq(entries.id, id)).run();
 }

@@ -1,6 +1,7 @@
 // Keeps this phone's reminders and calendar events equal to the plan (SPEC.md section 15, ADR 0003).
 // `subscription_device` holds what was last set, so a run with nothing new sets and writes nothing.
 import { dayKeyOf } from '@/lib/period';
+import { CalendarGoneError } from '@/repositories/calendar';
 import type { ReminderNotification } from '@/repositories/reminders';
 import type { ChargeOnDevice, LocalDate, ScheduledReminder, Subscription } from '@/types/subscriptions';
 
@@ -31,8 +32,9 @@ export class SubscriptionDevice {
     const checked = await this.checkMissed(saved, now, (on) => subscription !== null && charges.some((c) => c.on === on) && !isKept(subscription, on));
 
     const planned = subscription ? this.withText(subscription, await this.plan(subscription, now), charges) : [];
-    // The charge date changed: the new date takes the old one's event, which then moves in place.
-    const spare = checked.filter((row) => row.chargeOn >= today && !charges.some((c) => c.on === row.chargeOn));
+    // The charge date changed: the new date takes the old one's event, which then moves in place. An
+    // event you deleted says nothing about another date.
+    const spare = checked.filter((row) => row.eventId !== null && row.chargeOn >= today && !charges.some((c) => c.on === row.chargeOn));
     const rows = charges.map(({ on }): ChargeOnDevice => {
       const row = checked.find((r) => r.chargeOn === on) ?? moved(spare.shift(), on) ?? emptyRow(id, on);
       const past = row.reminders.filter((r) => r.at <= now);
@@ -46,7 +48,7 @@ export class SubscriptionDevice {
     const changed = rows.filter((row) => !saved.some((s) => same(s, row)));
     if (changed.length > 0) await this.repos.subscriptionDevice.save(changed, now);
     if (subscription) await this.syncEvents(subscription, rows, charges, now);
-    await this.dropRows(id, saved.filter((s) => !rows.some((r) => r.chargeOn === s.chargeOn)), rows, today);
+    await this.dropRows(id, saved.filter((s) => !rows.some((r) => r.chargeOn === s.chargeOn)), rows, now);
   }
 
   private async plan(subscription: Subscription, now: string) {
@@ -59,6 +61,7 @@ export class SubscriptionDevice {
       chargeOn: p.chargeOn,
       at: p.at,
       alarm: p.alarm,
+      final: p.final,
       ...reminderText(subscription, p, charges.some((c) => c.on === p.chargeOn && c.trialEnd)),
     }));
   }
@@ -74,8 +77,22 @@ export class SubscriptionDevice {
     });
   }
 
-  /** Adds, changes and removes the events of the planned charges. Each write is saved at once, so none is added twice. */
+  /**
+   * `writeEvents`, for a calendar still on the phone. One that was removed took its events with it:
+   * the backup turns off, so Settings shows Off, and the next runs clear what the rows held.
+   */
   private async syncEvents(subscription: Subscription, rows: ChargeOnDevice[], charges: { on: LocalDate; trialEnd: boolean }[], now: string): Promise<void> {
+    try {
+      await this.writeEvents(subscription, rows, charges, now);
+    } catch (error) {
+      if (!(error instanceof CalendarGoneError)) throw error;
+      await this.deps.settings.set('calendarBackup', false);
+      await this.deps.settings.set('calendarId', null);
+    }
+  }
+
+  /** Adds, changes and removes the events of the planned charges. Each write is saved at once, so none is added twice. */
+  private async writeEvents(subscription: Subscription, rows: ChargeOnDevice[], charges: { on: LocalDate; trialEnd: boolean }[], now: string): Promise<void> {
     const { calendar, subscriptionDevice } = this.repos;
     const [backup, calendarId] = await Promise.all([this.deps.settings.get('calendarBackup'), this.deps.settings.get('calendarId')]);
     if (!backup && rows.every((r) => r.eventId === null && !r.eventGone)) return;
@@ -97,14 +114,20 @@ export class SubscriptionDevice {
 
   /**
    * Charges no longer planned. One still to come loses its event, unless another charge took it. The
-   * event of a charge that passed stays in the calendar as history.
+   * event of a charge that passed stays in the calendar as history. While calendar access is taken
+   * back, the row stays with its event id, so a later run can still remove the event.
    */
-  private async dropRows(id: string, gone: ChargeOnDevice[], rows: ChargeOnDevice[], today: LocalDate): Promise<void> {
+  private async dropRows(id: string, gone: ChargeOnDevice[], rows: ChargeOnDevice[], now: string): Promise<void> {
     if (gone.length === 0) return;
+    const { calendar, subscriptionDevice } = this.repos;
     const taken = new Set(rows.map((r) => r.eventId));
-    const events = gone.filter((r) => r.chargeOn >= today && r.eventId !== null && !taken.has(r.eventId)).map((r) => r.eventId!);
-    if (events.length > 0 && (await this.repos.calendar.permission()) === 'granted') for (const event of events) await this.repos.calendar.deleteEvent(event);
-    await this.repos.subscriptionDevice.remove(id, gone.map((r) => r.chargeOn));
+    const withEvent = gone.filter((r) => r.chargeOn >= dayKeyOf(now) && r.eventId !== null && !taken.has(r.eventId));
+    const allowed = withEvent.length === 0 || (await calendar.permission()) === 'granted';
+    if (allowed) for (const { eventId } of withEvent) await calendar.deleteEvent(eventId!);
+    const waiting = allowed ? [] : withEvent;
+    const stale = waiting.filter((r) => r.reminders.length > 0 || r.missedAt !== null).map((r) => ({ ...r, reminders: [], missedAt: null }));
+    if (stale.length > 0) await subscriptionDevice.save(stale, now);
+    await subscriptionDevice.remove(id, gone.filter((r) => !waiting.includes(r)).map((r) => r.chargeOn));
   }
 }
 

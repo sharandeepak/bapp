@@ -66,6 +66,8 @@ describe('upgradableBy', () => {
   const REF = '612345678901';
   it.each<{ case: string; entry: Entry; verification: Verification; upiRef: string | null; expected: boolean }>([
     { case: 'auto-confirmed, by an SMS', entry: autoConfirmed('p'), verification: 'sms', upiRef: REF, expected: true },
+    // SPEC.md section 15: its noon time is made up, so amount and time prove nothing. Catch-up replaces it by name.
+    { case: 'an expected subscription charge', entry: autoConfirmed('p', { source: 'subscription' }), verification: 'sms', upiRef: REF, expected: false },
     { case: 'auto-confirmed, by a notification', entry: autoConfirmed('p'), verification: 'notification', upiRef: null, expected: true },
     { case: 'marked paid QR payment, by a notification', entry: hold('p', { status: 'confirmed', verification: 'manual' }), verification: 'notification', upiRef: null, expected: true },
     { case: 'confirmed by a notification, by an SMS', entry: hold('p', { status: 'confirmed', verification: 'notification', smsId: 'n-1' }), verification: 'sms', upiRef: REF, expected: true },

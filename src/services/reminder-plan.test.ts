@@ -36,6 +36,7 @@ describe('planReminders', () => {
     { case: '"Keep it" on this charge leaves the next', over: { keptChargeOn: '2026-12-16' }, expected: JAN },
     { case: '"Keep it" on an old charge changes nothing', over: { keptChargeOn: '2026-11-16' }, expected: [...DEC, ...JAN] },
     { case: '"Keep it" on the second charge covers the first too', over: { keptChargeOn: '2027-01-16' }, expected: [] },
+    { case: 'a weekly plan reminded over a week ahead: at one time, only the nearer charge reminds', over: { reminders: [{ daysBefore: 8, time: '09:00' }], cycle: 'weekly', price: 500 * RUPEE }, now: ist('2026-12-14', '10:00'), expected: ['12-15 09:00 repeat final alarm', '12-16 09:00 repeat', '12-17 09:00 repeat', '12-18 09:00 repeat', '12-19 09:00 repeat', '12-20 09:00 repeat', '12-21 09:00 repeat', '12-22 09:00 repeat final alarm'] },
     { case: 'reminders off: none', over: { remindersOn: false }, expected: [] },
     { case: 'no reminder set: none', over: { reminders: [] }, expected: [] },
     { case: 'cancelled: none', over: { state: 'cancelled' }, expected: [] },

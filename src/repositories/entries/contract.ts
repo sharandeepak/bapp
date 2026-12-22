@@ -3,7 +3,7 @@
 // SPEC.md section 3: wallet entries query, cycle idempotency, one SMS one entry.
 import type { Entry, EntryQuery, Wallet } from '@/types/ledger';
 
-import { DuplicateExpectedChargeError, DuplicateUpiRefError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
+import { DuplicateExpectedChargeError, DuplicateUpiRefError, EntryNotFoundError, type EntriesRepository, type EntryPatch, type TotalsFilter } from './index';
 
 const NOW = '2026-12-20T04:30:00.000Z';
 
@@ -319,6 +319,31 @@ export function describeEntriesContract(name: string, make: () => Promise<Entrie
       if (deleteFirst) await repo.softDelete('x1', NOW);
       if (throws) await expect(repo.insert(second, NOW)).rejects.toBeInstanceOf(DuplicateExpectedChargeError);
       else await expect(repo.insert(second, NOW)).resolves.toBeUndefined();
+    });
+
+    it('a patch that moves an expected charge to a taken date is refused, and changes nothing', async () => {
+      const repo = await seeded();
+      await repo.insert(expected('x1', '2026-12-16'), NOW);
+      await repo.insert(expected('x2', '2027-01-16'), NOW);
+      await expect(repo.update('x2', link('2026-12-16'), NOW)).rejects.toBeInstanceOf(DuplicateExpectedChargeError);
+      expect(await repo.get('x2')).toEqual(expected('x2', '2027-01-16'));
+    });
+
+    it('a field that is undefined in a patch is left alone', async () => {
+      const repo = await seeded();
+      await repo.insert(expected('x1', '2026-12-16', { note: 'plan' }), NOW);
+      await repo.update('x1', { subscription: undefined, note: undefined, overspend: true }, NOW);
+      expect(await repo.get('x1')).toEqual(expected('x1', '2026-12-16', { note: 'plan', overspend: true }));
+    });
+
+    it('a write to a missing or deleted entry throws EntryNotFoundError', async () => {
+      const repo = await seeded();
+      await repo.softDelete('d1', NOW);
+      for (const id of ['d1', 'nope']) {
+        await expect(repo.update(id, { note: 'x' }, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+        await expect(repo.updateIf(id, 'confirmed', { note: 'x' }, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+        await expect(repo.softDelete(id, NOW)).rejects.toBeInstanceOf(EntryNotFoundError);
+      }
     });
   });
 }

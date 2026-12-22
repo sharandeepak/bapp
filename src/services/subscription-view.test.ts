@@ -3,7 +3,7 @@ import { subscription } from '@/repositories/subscriptions/contract';
 import type { Entry } from '@/types/ledger';
 import type { BillingCycle, Subscription } from '@/types/subscriptions';
 
-import { chargesBetween, monthCharges, monthlyCost, reminderTrack, runway, sortItems, subscriptionItem, subscriptionSpendSeries } from './subscription-view';
+import { chargesBetween, dialDays, monthCharges, monthlyCost, reminderTrack, runway, sortItems, subscriptionItem, subscriptionSpendSeries } from './subscription-view';
 
 const RUPEE = 100;
 const TODAY = '2026-12-10';
@@ -113,5 +113,23 @@ describe('reminderTrack', () => {
     { case: 'no reminders', over: { reminders: [] } },
   ])('none: $case', ({ over }) => {
     expect(track(over, ist('2026-12-10', '09:00'))).toBeNull();
+  });
+});
+
+// design/README.md, "Month dial": one bead for each day with a charge.
+describe('dialDays', () => {
+  const charge = (on: string, state: 'paid' | 'due' | 'trial' = 'due') => ({ subscriptionId: on, name: 'A', initials: 'A', accent: 'teal' as const, on, amount: 100, state });
+  it.each<{ case: string; charges: ReturnType<typeof charge>[]; expected: [number, string, number, boolean][] }>([
+    { case: 'no charges', charges: [], expected: [] },
+    { case: 'days apart stay on the ring', charges: [charge('2026-12-14'), charge('2026-12-02', 'paid')], expected: [[2, 'paid', 100, false], [14, 'due', 100, false]] },
+    { case: 'neighbours take turns', charges: [charge('2026-12-02'), charge('2026-12-03'), charge('2026-12-04')], expected: [[2, 'due', 100, false], [3, 'due', 100, true], [4, 'due', 100, false]] },
+    { case: 'the last day and the 1st are neighbours on the dial', charges: [charge('2026-12-01'), charge('2026-12-31')], expected: [[1, 'due', 100, false], [31, 'due', 100, true]] },
+    { case: 'the 1st and the last day, with neighbours earlier in the month', charges: ['01', '20', '21', '31'].map((d) => charge(`2026-12-${d}`)), expected: [[1, 'due', 100, false], [20, 'due', 100, false], [21, 'due', 100, true], [31, 'due', 100, true]] },
+    { case: 'the 1st and the last three days take turns', charges: ['01', '29', '30', '31'].map((d) => charge(`2026-12-${d}`)), expected: [[1, 'due', 100, false], [29, 'due', 100, true], [30, 'due', 100, false], [31, 'due', 100, true]] },
+    { case: 'the 30th of a 31-day month and the 1st are not', charges: [charge('2026-12-01'), charge('2026-12-30')], expected: [[1, 'due', 100, false], [30, 'due', 100, false]] },
+    { case: 'two on one day are one bead, due before paid', charges: [charge('2026-12-02', 'paid'), charge('2026-12-02')], expected: [[2, 'due', 200, false]] },
+    { case: 'a trial that ends comes first', charges: [charge('2026-12-02'), charge('2026-12-02', 'trial')], expected: [[2, 'trial', 200, false]] },
+  ])('$case', ({ charges, expected }) => {
+    expect(dialDays(charges).map((d) => [d.day, d.state, d.total, d.inner])).toEqual(expected);
   });
 });

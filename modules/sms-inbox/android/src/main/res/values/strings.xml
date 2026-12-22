@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="bapp_scan_widget_label" translatable="false">Scan &amp; pay</string>
+  <string name="bapp_scan_widget_description" translatable="false">Opens the QR scanner in one tap</string>
+</resources>

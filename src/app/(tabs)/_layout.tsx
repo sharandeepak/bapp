@@ -8,7 +8,7 @@ const ROUTE_FOR_TAB: Record<NavTab, string> = {
   home: 'index',
   review: 'review',
   activity: 'activity',
-  settings: 'settings',
+  subscriptions: 'subscriptions',
 };
 
 export default function TabsLayout() {
@@ -17,7 +17,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" />
       <Tabs.Screen name="review" />
       <Tabs.Screen name="activity" />
-      <Tabs.Screen name="settings" />
+      <Tabs.Screen name="subscriptions" />
     </Tabs>
   );
 }

@@ -67,11 +67,11 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('onboarding-welcome-screen')).toHaveCount(0);
 
     // Settings.
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
     await expect(page.getByTestId('settings-screen')).toBeVisible();
     await expect(page.getByTestId('settings-footer')).toContainText('Your transactions stay on this phone.');
-    // Read bank SMS says so on web.
-    await expect(page.getByText('Android app only')).toHaveCount(1);
+    // The calendar backup, reminder health and Read bank SMS say so on web.
+    await expect(page.getByText('Android app only')).toHaveCount(3);
 
     // Payment detection: every source needs the Android app on web.
     await page.getByTestId('payment-detection-row').click();
@@ -88,7 +88,7 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('theme-button')).toHaveAccessibleName('Theme, Dark');
 
     // All wallets, from Home: archive Travel.
-    await page.getByTestId('nav-home').click();
+    await page.getByTestId('settings-back').click();
     await page.getByTestId('home-all-wallets').click();
     await expect(page.getByTestId('manage-wallets-screen')).toBeVisible();
     await expect(page.getByTestId('archived-row')).toContainText('None');
@@ -105,7 +105,7 @@ test.describe('Onboarding and Settings', () => {
     await expect(page.getByTestId('archived-empty')).toBeVisible();
     await page.getByTestId('archived-wallets-screen').getByTestId('back-button').click();
     await page.getByTestId('manage-wallets-screen').getByTestId('back-button').click();
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('home-settings').click();
 
     // UPI apps: the onboarding pick was saved; make CRED the default.
     await page.getByTestId('upi-apps-row').click();

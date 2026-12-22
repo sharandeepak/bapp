@@ -18,6 +18,8 @@ type Props = {
   /** Shown under the digits in danger ink, such as "Enter an amount". */
   error?: string;
   autoFocus?: boolean;
+  /** Large and centred, for a price that leads a form. */
+  centred?: boolean;
   accessibilityLabel: string;
   testID?: string;
 };
@@ -25,17 +27,17 @@ type Props = {
 const CARET_BLINK_MS = 500;
 const RUPEE = '₹';
 
-export function AmountInput({ text, onChangeText, error, autoFocus, accessibilityLabel, testID }: Props) {
+export function AmountInput({ text, onChangeText, error, autoFocus, centred, accessibilityLabel, testID }: Props) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const empty = text === '';
 
   return (
     <View>
-      <View style={styles.row}>
+      <View style={[styles.row, centred && styles.centred]}>
         {/* Empty and focused shows "₹" then the caret, so the first digit lands where the caret is. */}
         <AppText
-          variant="display"
+          variant={centred ? 'priceEntry' : 'display'}
           style={[styles.digits, { color: empty ? colors.textMuted : colors.text }]}
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -43,7 +45,7 @@ export function AmountInput({ text, onChangeText, error, autoFocus, accessibilit
         >
           {empty && focused ? RUPEE : typedAmountLabel(text)}
         </AppText>
-        {focused ? <Caret /> : null}
+        {focused ? <Caret height={centred ? 48 : undefined} /> : null}
         <TextInput
           value={text}
           onChangeText={onChangeText}
@@ -61,7 +63,7 @@ export function AmountInput({ text, onChangeText, error, autoFocus, accessibilit
         />
       </View>
       {error ? (
-        <AppText variant="label" style={{ color: colors.dangerInk }}>
+        <AppText variant="label" style={[centred && styles.centredText, { color: colors.dangerInk }]}>
           {error}
         </AppText>
       ) : null}
@@ -90,6 +92,8 @@ export function Caret({ height = 36 }: { height?: number }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  centred: { justifyContent: 'center', minHeight: 60 },
+  centredText: { textAlign: 'center' },
   // Lets the digits shrink inside the row instead of pushing the caret off screen.
   digits: { flexShrink: 1 },
   caret: { width: 2, borderRadius: 2, marginLeft: 4 },

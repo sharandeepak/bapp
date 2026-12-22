@@ -48,6 +48,8 @@ type RowProps = {
 
 export function Row({ icon: IconComponent, label, value, status, accessory, control, onPress, destructive, divider = true, accessibilityLabel, testID }: RowProps) {
   const { colors, size } = useTheme();
+  // The row is one element to a screen reader, so its name carries the value and the status line too.
+  const name = accessibilityLabel ?? [label, value, status?.text].filter(Boolean).join(', ');
   const ink = destructive ? colors.dangerInk : colors.text;
   const body = (
     <>
@@ -68,13 +70,13 @@ export function Row({ icon: IconComponent, label, value, status, accessory, cont
 
   if (onPress && !control) {
     return (
-      <PressScale accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (value ? `${label}, ${value}` : label)} onPress={onPress} testID={testID} style={rowStyle}>
+      <PressScale accessibilityRole="button" accessibilityLabel={name} onPress={onPress} testID={testID} style={rowStyle}>
         {body}
       </PressScale>
     );
   }
   return (
-    <View style={rowStyle} testID={testID} accessible={!control} accessibilityLabel={control ? undefined : accessibilityLabel ?? (value ? `${label}, ${value}` : label)}>
+    <View style={rowStyle} testID={testID} accessible={!control} accessibilityLabel={control ? undefined : name}>
       {body}
     </View>
   );

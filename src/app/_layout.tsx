@@ -83,6 +83,12 @@ function RootStack() {
           <Stack.Screen name="wallet/new" />
           <Stack.Screen name="entry/[id]" options={sheet} />
           <Stack.Screen name="expense/new" options={sheet} />
+          <Stack.Screen name="subscription/[id]/index" />
+          <Stack.Screen name="subscription/[id]/edit" options={sheet} />
+          <Stack.Screen name="subscription/new" options={sheet} />
+          <Stack.Screen name="subscription/calendar" options={sheet} />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/reminders" />
           <Stack.Screen name="settings/wallets" />
           <Stack.Screen name="settings/archived" />
           <Stack.Screen name="settings/upi-apps" />

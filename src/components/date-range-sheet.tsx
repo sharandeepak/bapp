@@ -22,7 +22,7 @@ const PRESETS: { value: DateRangePreset; label: string }[] = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+export const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const BAND_ALPHA = 0.1;
 const DAY = 40;
 /** Day cell side: the available width divided by seven, capped here. */
@@ -219,7 +219,7 @@ export function DateRangeSheet({ isPresented, onDismiss, view, preset, onPresetP
 }
 
 /** Day cells for a month, with leading blanks so the 1st falls on its weekday (Monday first). */
-function monthCells(monthKey: string): ({ day: number; key: string } | null)[] {
+export function monthCells(monthKey: string): ({ day: number; key: string } | null)[] {
   const [year, month] = monthKey.split('-').map(Number);
   const firstWeekday = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate();

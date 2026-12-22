@@ -39,13 +39,13 @@ function DayGrid({ trial, value, onPick }: Pick<Props, 'trial' | 'value' | 'onPi
       {trial ? (
         <View style={styles.chips}>
           {picker.trials.map((t) => (
-            <WalletChip key={t.day} name={t.label} surface="card" selected={t.day === value} onPress={() => onPick(t.day)} testID={`trial-${t.label}`} />
+            <WalletChip large key={t.day} name={t.label} surface="card" selected={t.day === value} onPress={() => onPick(t.day)} testID={`trial-${t.label}`} />
           ))}
         </View>
       ) : null}
       <View style={styles.head}>
         <IconButton icon={BackIcon} accessibilityLabel="Previous month" surface="card" compact disabled={!picker.back} onPress={() => picker.back?.()} />
-        <AppText variant="cardTitle" accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: colors.text }}>
+        <AppText variant="subsTextStrong" accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: colors.text }}>
           {picker.title}
         </AppText>
         <IconButton icon={ChevronRightIcon} accessibilityLabel="Next month" surface="card" compact disabled={!picker.next} onPress={() => picker.next?.()} testID="day-next-month" />
@@ -54,7 +54,7 @@ function DayGrid({ trial, value, onPick }: Pick<Props, 'trial' | 'value' | 'onPi
         <View style={[styles.grid, { width: cell * 7 }]}>
           {/* Single letters read badly aloud; each day's own label names the date. */}
           {WEEKDAYS.map((weekday, i) => (
-            <AppText key={`${weekday}${i}`} variant="label" accessibilityElementsHidden importantForAccessibility="no" style={[styles.weekday, { width: cell, color: colors.textDetail }]}>
+            <AppText key={`${weekday}${i}`} variant="subsCaption" accessibilityElementsHidden importantForAccessibility="no" style={[styles.weekday, { width: cell, color: colors.textMuted }]}>
               {weekday}
             </AppText>
           ))}
@@ -74,7 +74,7 @@ function DayGrid({ trial, value, onPick }: Pick<Props, 'trial' | 'value' | 'onPi
                 testID={`day-${date.key}`}
                 style={[styles.day, { width: cell, height: cell, backgroundColor: picked ? colors.ink : 'transparent' }]}
               >
-                <AppText variant="body" maxFontSizeMultiplier={1} style={{ fontFamily: picked || date.key === picker.first ? fontFamily.semiBold : fontFamily.regular, color: picked ? colors.onInk : past ? colors.textMuted : colors.text }}>
+                <AppText variant="subsText" maxFontSizeMultiplier={1} style={{ fontFamily: picked || date.key === picker.first ? fontFamily.semiBold : fontFamily.regular, color: picked ? colors.onInk : past ? colors.textMuted : colors.text }}>
                   {date.day}
                 </AppText>
               </CirclePressable>
@@ -88,7 +88,7 @@ function DayGrid({ trial, value, onPick }: Pick<Props, 'trial' | 'value' | 'onPi
 
 const styles = StyleSheet.create({
   root: { gap: 12 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
   weekday: { textAlign: 'center', lineHeight: 28 },

@@ -11,7 +11,7 @@ import { remindersText } from '@/hooks/subscription-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import { calendarPreview } from '@/hooks/use-subscription-editor';
 import { useCalendarBackup, useSubscriptions, useSubscriptionSettings } from '@/hooks/use-subscriptions';
-import { fontFamily, radii, tint, useTheme } from '@/theme';
+import { radii, tint, useTheme } from '@/theme';
 import type { DeviceCalendar } from '@/types/subscriptions';
 
 import { BellIcon } from '../settings/icons';
@@ -60,38 +60,43 @@ export function AddToCalendar() {
   };
 
   return (
-    <SheetScreen title="Back up reminders in your calendar?" testID="calendar-screen" onClose={notNow}>
+    <SheetScreen testID="calendar-screen" onClose={notNow}>
       <View style={styles.root}>
-        <AppText variant="body" style={{ color: colors.textDetail }}>
-          Your calendar app still reminds you if Android stops bapp. Event titles like this one sync to the account that calendar belongs to.
-        </AppText>
         {plans.state.status === 'loading' || settings.state.status === 'loading' ? (
           <LoadingState bare rows={1} />
         ) : (
           <View accessible accessibilityLabel={`Example event: ${event.title}, ${event.weekday} ${event.day}. ${event.reminders}`} style={[styles.preview, { backgroundColor: colors.cardAlt }]}>
             <View style={[styles.date, { backgroundColor: colors.sheet }]}>
-              <AppText variant="micro" style={{ color: colors.dangerInk }}>
+              <AppText variant="micro" style={[styles.weekday, { color: colors.dangerInk }]}>
                 {event.weekday.toUpperCase()}
               </AppText>
-              <AppText variant="greeting" style={{ color: colors.text }}>
+              <AppText variant="greeting" style={[styles.day, { color: colors.text }]}>
                 {event.day}
               </AppText>
             </View>
             <View style={styles.event}>
               <View style={[styles.bar, { borderLeftColor: colors.wallet.teal, backgroundColor: tint(colors.wallet.teal, 0.22) }]}>
-                <AppText variant="body" style={{ fontFamily: fontFamily.medium, color: colors.text }}>
+                <AppText variant="subsDetailStrong" style={{ color: colors.text }}>
                   {event.title}
                 </AppText>
               </View>
               <View style={styles.alert}>
-                <BellIcon color={colors.textDetail} size={14} />
-                <AppText variant="label" style={[styles.grow, { color: colors.textDetail }]}>
+                <BellIcon color={colors.textMuted} size={14} />
+                <AppText variant="label" style={[styles.grow, { color: colors.textMuted }]}>
                   {event.reminders}
                 </AppText>
               </View>
             </View>
           </View>
         )}
+        <View style={styles.words}>
+          <AppText variant="sheetTitle" accessibilityRole="header" style={{ color: colors.text }}>
+            Back up reminders in your calendar?
+          </AppText>
+          <AppText variant="subsText" style={{ color: colors.textMuted }}>
+            Your calendar app still reminds you if Android stops bapp. Event titles like this one sync to your calendar account.
+          </AppText>
+        </View>
         {calendars && calendars.length > 0 ? (
           <View accessibilityRole="radiogroup" accessibilityLabel="Calendar" style={[styles.group, { backgroundColor: colors.cardAlt }]}>
             {calendars.map((calendar, i) => {
@@ -109,11 +114,11 @@ export function AddToCalendar() {
                   style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: colors.hairline }]}
                 >
                   <View style={styles.grow}>
-                    <AppText variant="body" style={{ color: colors.text }}>
+                    <AppText variant="subsText" style={{ color: colors.text }}>
                       {calendar.name}
                     </AppText>
-                    <AppText variant="label" style={{ color: colors.textDetail }}>
-                      {calendar.syncs ? 'Syncs to its account' : 'On this phone only'}
+                    <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
+                      {calendar.syncs ? 'Syncs to its account' : 'Not synced'}
                     </AppText>
                   </View>
                   <View style={[styles.radio, { borderColor: on ? colors.ink : colors.textMuted }]}>{on ? <View style={[styles.radioDot, { backgroundColor: colors.ink }]} /> : null}</View>
@@ -123,17 +128,19 @@ export function AddToCalendar() {
           </View>
         ) : null}
         {calendars?.length === 0 ? (
-          <AppText variant="body" style={{ color: colors.text }}>
+          <AppText variant="subsText" style={{ color: colors.text }}>
             No calendar on this phone takes events. Add an account in your calendar app, then try again.
           </AppText>
         ) : null}
         {failed?.status === 'error' ? (
-          <AppText variant="body" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
+          <AppText variant="subsDetail" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
             {failed.error.message}
           </AppText>
         ) : null}
-        <PrimaryPill label={calendars === null ? 'Choose a calendar' : 'Add to calendar'} onPress={() => void next()} disabled={busy || calendars?.length === 0} testID="calendar-add" />
-        <TextLink label="Not now" onPress={notNow} testID="calendar-skip" />
+        <PrimaryPill large label={calendars === null ? 'Choose a calendar' : 'Add to calendar'} onPress={() => void next()} disabled={busy || calendars?.length === 0} testID="calendar-add" />
+        <View style={styles.skip}>
+          <TextLink large label="Not now" onPress={notNow} testID="calendar-skip" />
+        </View>
       </View>
     </SheetScreen>
   );
@@ -141,6 +148,11 @@ export function AddToCalendar() {
 
 const styles = StyleSheet.create({
   root: { gap: 16 },
+  words: { gap: 6 },
+  // Drawn 44 high here, and the large link is 48.
+  skip: { marginVertical: -2 },
+  weekday: { letterSpacing: 1 },
+  day: { lineHeight: 28, letterSpacing: 0 },
   grow: { flex: 1, minWidth: 0 },
   preview: { flexDirection: 'row', gap: 14, padding: 14, borderRadius: radii.card },
   date: { width: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
@@ -148,7 +160,7 @@ const styles = StyleSheet.create({
   bar: { borderRadius: 10, borderLeftWidth: 4, paddingVertical: 8, paddingHorizontal: 10 },
   alert: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   group: { borderRadius: radii.card, paddingHorizontal: 16, paddingVertical: 4 },
-  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 12, height: 12, borderRadius: 6 },
 });

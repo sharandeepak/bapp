@@ -32,6 +32,8 @@ type RowProps = {
   label: string;
   /** Muted text on the right, such as "30 min" or "None". */
   value?: string;
+  /** For a value that warns. */
+  valueColor?: string;
   /** A second line under the label, such as the SMS permission state. */
   status?: { text: string; color: string };
   /** Shown before the chevron, such as the UPI app logos. */
@@ -46,7 +48,7 @@ type RowProps = {
   testID?: string;
 };
 
-export function Row({ icon: IconComponent, label, value, status, accessory, control, onPress, destructive, divider = true, accessibilityLabel, testID }: RowProps) {
+export function Row({ icon: IconComponent, label, value, valueColor, status, accessory, control, onPress, destructive, divider = true, accessibilityLabel, testID }: RowProps) {
   const { colors, size } = useTheme();
   // The row is one element to a screen reader, so its name carries the value and the status line too.
   const name = accessibilityLabel ?? [label, value, status?.text].filter(Boolean).join(', ');
@@ -60,7 +62,7 @@ export function Row({ icon: IconComponent, label, value, status, accessory, cont
         <AppText variant="body" style={{ color: ink }}>{label}</AppText>
         {status ? <AppText variant="label" style={{ color: status.color }}>{status.text}</AppText> : null}
       </View>
-      {value ? <AppText variant="body" style={[styles.value, { color: colors.textMuted }]} numberOfLines={1}>{value}</AppText> : null}
+      {value ? <AppText variant="body" style={[styles.value, { color: valueColor ?? colors.textMuted }]} numberOfLines={1}>{value}</AppText> : null}
       {accessory}
       {control}
       {onPress && !destructive && !control ? <ChevronRightIcon color={colors.textMuted} size={18} /> : null}

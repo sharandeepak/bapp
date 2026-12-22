@@ -29,7 +29,7 @@ test('adds a trial, keeps it, then stops it in two steps', async ({ page }) => {
   await expect(page.getByTestId('month-dial')).toBeVisible();
   await page.getByTestId('lens-spend').click();
   await expect(page.getByTestId('spend-months')).toBeVisible();
-  await expect(page.getByTestId('spend-next')).toBeEnabled();
+  await expect(page.getByTestId('spend-chart')).toBeVisible();
   await page.getByTestId('lens-runway').click();
   await expect(page.getByTestId('runway-empty')).toHaveText('Nothing else is coming up.');
 

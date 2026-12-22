@@ -17,6 +17,7 @@ import { useCalendarBackup, useReminderDefaults, useSubscriptionSettings } from 
 import { useTheme } from '@/theme';
 
 import { RemindersSheet } from '../subscription-form/reminders-sheet';
+import { useNameLines } from '../subscriptions/countdown';
 import { BellIcon } from './icons';
 import { Row, Section } from './rows';
 
@@ -27,6 +28,7 @@ export function SubscriptionsSection({ state, retry, onOpen }: Pick<SettingsStat
   const { colors } = useTheme();
   const haptics = useHaptics();
   const calendar = useCalendarBackup();
+  const narrow = useNameLines() > 1;
 
   if (state.status === 'loading') {
     return (
@@ -64,7 +66,15 @@ export function SubscriptionsSection({ state, retry, onOpen }: Pick<SettingsStat
         status={calendar.saveState.status === 'error' ? { text: "Couldn't change the calendar. Try again.", color: colors.dangerInk } : { text: words.calendar, color: colors.textMuted }}
         control={<Toggle value={state.data.calendar.name !== null} onValueChange={setCalendar} disabled={!state.data.calendar.available || calendar.saveState.status === 'running'} accessibilityLabel="Add to calendar" testID="calendar-toggle" />}
       />
-      <Row icon={ShieldIcon} label="Reminder health" status={{ text: words.health, color: words.healthy ? colors.textMuted : colors.warningInk }} onPress={() => router.navigate('/settings/reminders')} divider={false} testID="reminder-health-row" />
+      <Row
+        icon={ShieldIcon}
+        label="Reminder health"
+        // "Notifications off" leaves no room for the label on a narrow window or with large text.
+        {...(narrow ? { status: { text: words.health, color: words.healthy ? colors.textMuted : colors.warningInk } } : { value: words.health, valueColor: words.healthy ? undefined : colors.warningInk })}
+        onPress={() => router.navigate('/settings/reminders')}
+        divider={false}
+        testID="reminder-health-row"
+      />
     </Section>
   );
 }
@@ -116,7 +126,7 @@ function ThresholdForm({ start, onDone }: { start: string; onDone: () => void })
           {defaults.thresholdState.error.message}
         </AppText>
       ) : null}
-      <PrimaryPill label="Save" onPress={() => void save()} disabled={status === 'running'} testID="alarm-threshold-save" />
+      <PrimaryPill large label="Save" onPress={() => void save()} disabled={status === 'running'} testID="alarm-threshold-save" />
     </>
   );
 }

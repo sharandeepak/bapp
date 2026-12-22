@@ -17,18 +17,13 @@ export { AddToCalendar } from './calendar';
 export function AddSubscription() {
   const [start, setStart] = useState<EditorStart | null>(null);
   // Two screens, not one with new content: the form starts at its top, however far the list was scrolled.
+  // Both keep the sheet heights of the route. Android reads them once, when the sheet opens, and
+  // crashes on the next drag if they change to fewer.
   if (start) {
-    return (
-      <SubscriptionForm
-        title="New subscription"
-        testID="add-subscription-screen"
-        start={start}
-        onSaved={({ askCalendar }) => (askCalendar ? router.replace('/subscription/calendar') : closeSheet())}
-      />
-    );
+    return <SubscriptionForm testID="add-subscription-screen" start={start} onSaved={({ askCalendar }) => (askCalendar ? router.replace('/subscription/calendar') : closeSheet())} />;
   }
   return (
-    <SheetScreen title="What do you pay for?" testID="add-subscription-screen">
+    <SheetScreen testID="add-subscription-screen">
       <ServiceGrid onPick={(service) => setStart({ service })} onCustom={(name) => setStart({ name })} />
     </SheetScreen>
   );
@@ -36,9 +31,9 @@ export function AddSubscription() {
 
 export function EditSubscription({ subscriptionId }: { subscriptionId: string }) {
   const { state, retry } = useSubscription(subscriptionId);
-  if (state.status === 'ready') return <SubscriptionForm title="Edit subscription" testID="edit-subscription-screen" start={{ saved: state.data.subscription }} onSaved={closeSheet} />;
+  if (state.status === 'ready') return <SubscriptionForm testID="edit-subscription-screen" start={{ saved: state.data.subscription }} onSaved={closeSheet} />;
   return (
-    <SheetScreen title="Edit subscription" testID="edit-subscription-screen">
+    <SheetScreen testID="edit-subscription-screen">
       {state.status === 'loading' ? <LoadingState bare rows={5} /> : null}
       {state.status === 'error' ? <ErrorState bare title="Couldn't load this subscription" line={state.error.message} onRetry={retry} /> : null}
     </SheetScreen>

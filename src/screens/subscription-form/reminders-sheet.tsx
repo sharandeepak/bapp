@@ -38,21 +38,21 @@ export function RemindersSheet({ isPresented, onDismiss, title = 'Reminders', va
       <SheetScroll>
         <View style={[styles.group, { backgroundColor: colors.cardAlt }]}>
           {picker.rows.length === 0 ? (
-            <AppText variant="body" style={[styles.none, { color: colors.textDetail }]}>
+            <AppText variant="subsText" style={[styles.none, { color: colors.textMuted }]}>
               No reminders. bapp stays silent before the charge.
             </AppText>
           ) : null}
           {picker.rows.map((row, i) => (
             <View key={row.key} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: colors.hairline }]}>
-              <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
+              <AppText variant="subsText" style={[styles.grow, { color: colors.text }]}>
                 {row.label}
               </AppText>
-              <IconButton icon={CloseIcon} compact surface="canvas" accessibilityLabel={`Remove ${row.label}`} onPress={row.remove} disabled={busy} />
+              <IconButton icon={CloseIcon} compact surface="canvas" iconSize={18} accessibilityLabel={`Remove ${row.label}`} onPress={row.remove} disabled={busy} />
             </View>
           ))}
         </View>
         {picker.full ? (
-          <AppText variant="body" style={{ color: colors.textDetail }}>
+          <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
             {picker.limitText}
           </AppText>
         ) : (
@@ -64,11 +64,11 @@ export function RemindersSheet({ isPresented, onDismiss, title = 'Reminders', va
         )}
       </SheetScroll>
       {error ? (
-        <AppText variant="body" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
+        <AppText variant="subsDetail" accessibilityRole="alert" style={{ color: colors.dangerInk }}>
           {error}
         </AppText>
       ) : null}
-      <PrimaryPill label="Done" onPress={onDismiss} testID="reminders-done" />
+      <PrimaryPill large label="Done" onPress={onDismiss} testID="reminders-done" />
     </Sheet>
   );
 }
@@ -80,13 +80,14 @@ function ChipRow<T extends string | number>({ label, options, value, onPick }: C
   const haptics = useHaptics();
   return (
     <View style={styles.pick}>
-      <AppText variant="label" style={{ color: colors.textDetail }}>
+      <AppText variant="subsDetail" style={[styles.pickLabel, { color: colors.textMuted }]}>
         {label}
       </AppText>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
           {options.map((o) => (
             <WalletChip
+              large
               key={o.value}
               name={o.label}
               surface="card"
@@ -108,8 +109,9 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   group: { borderRadius: radii.card, paddingLeft: 16, paddingRight: 8, paddingVertical: 4 },
   none: { paddingVertical: 14, paddingRight: 8 },
-  row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  pick: { gap: 6 },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  pick: { gap: 8 },
+  pickLabel: { paddingLeft: 4 },
   add: { maxWidth: '100%' },
-  chips: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  chips: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
 });

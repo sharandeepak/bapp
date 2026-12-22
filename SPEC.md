@@ -1079,7 +1079,7 @@ You add each paid plan or free trial by hand. bapp reminds you before every char
 
 ### Add and edit
 
-1. "What do you pay for?": a search box, a grid of common services, and "Something else", which takes the typed name along.
+1. "What do you pay for?": a search box, eight common services, "Something else", which takes the typed name along, and the rest of the services below.
 2. The form: name, price and cycle (weekly, monthly, quarterly, half-yearly, yearly), free trial, next charge or trial end date, how it is paid (UPI AutoPay, Card, App store, Other), the UPI app that holds the AutoPay, wallet, reminders.
 
 - A service fills in its name, a usual price and its cycle. Check the price before you save.
@@ -1114,7 +1114,7 @@ You add each paid plan or free trial by hand. bapp reminds you before every char
 
 - Header: "₹650 a month across 5 plans". Yearly and other cycles are spread over months.
 - Up next: the soonest plan that needs an answer, with days left and both answers.
-- Runway: one line of charges by date, then the stopped plans. Month: the charges of one month on a dial. Spend: 11 months back and 3 ahead, charges to come hatched.
+- Runway: one line of charges by date, then the stopped plans. A plan whose last charge was more than the one before it has a "Price up" tag. Month: the charges of one month on a dial. Spend: 11 months back and 3 ahead, charges to come hatched. Tap a month, or slide along the chart, to see its plans.
 
 ### Calendar backup
 

@@ -111,7 +111,8 @@ export function entryTags(entry: Entry): EntryTag[] {
 }
 
 /**
- * SPEC.md F5: pending can be cancelled; a confirmed debit moved or refunded; a manual entry deleted.
+ * SPEC.md F5: pending can be cancelled; a confirmed debit moved or refunded; a manual entry, or an expected
+ * subscription charge, deleted.
  * A pending or cancelled debit can be marked as paid, for a payment that went through without a
  * matching bank SMS, or one cancelled by mistake.
  */
@@ -123,7 +124,8 @@ export function entryActions(entry: Entry): EntryActions {
     canMarkPaid: debit && (entry.status === 'pending' || entry.status === 'cancelled'),
     canRefund: confirmed,
     canMove: confirmed,
-    canDelete: entry.source === 'manual',
+    // An expected charge is bapp's guess from the plan, so you can remove one that never happened.
+    canDelete: entry.source === 'manual' || entry.source === 'subscription',
   };
 }
 

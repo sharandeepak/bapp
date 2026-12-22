@@ -69,6 +69,7 @@ describe('entryActions', () => {
     { case: 'confirmed payment can be moved or refunded', e: { source: 'qr', verification: 'sms' }, expected: { canCancel: false, canMarkPaid: false, canRefund: true, canMove: true, canDelete: false } },
     { case: 'manual expense can also be deleted', e: { source: 'manual' }, expected: { canCancel: false, canMarkPaid: false, canRefund: true, canMove: true, canDelete: true } },
     { case: 'cancelled manual expense can be deleted or marked paid again', e: { source: 'manual', status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: true, canRefund: false, canMove: false, canDelete: true } },
+    { case: 'expected subscription charge can be deleted', e: { source: 'subscription', verification: 'auto' }, expected: { canCancel: false, canMarkPaid: false, canRefund: true, canMove: true, canDelete: true } },
     { case: 'cancelled payment can be marked paid', e: { source: 'qr', status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: true, canRefund: false, canMove: false, canDelete: false } },
     { case: 'cycle credit offers nothing', e: { kind: 'credit', source: 'cycle', verification: null }, expected: { canCancel: false, canMarkPaid: false, canRefund: false, canMove: false, canDelete: false } },
     { case: 'cancelled credit offers nothing', e: { kind: 'credit', source: 'cycle', verification: null, status: 'cancelled' }, expected: { canCancel: false, canMarkPaid: false, canRefund: false, canMove: false, canDelete: false } },

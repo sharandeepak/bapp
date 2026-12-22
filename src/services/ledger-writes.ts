@@ -4,7 +4,9 @@
 import type { AttachPatch, PaymentSignalPatch, PairEntry } from '@/repositories/payment-signals';
 import { DuplicateUpiRefError, EntryNotFoundError, EntryStatusChangedError, type EntryPatch } from '@/repositories/entries';
 import type { Entry, EntryStatus, Paise, PeriodKey, Wallet } from '@/types/ledger';
+import type { SubscriptionPatch } from '@/repositories/subscriptions';
 import type { PaymentSignal } from '@/types/payments';
+import type { LocalDate } from '@/types/subscriptions';
 
 import { isOverspend, walletBalance } from './balance';
 import type { CycleDraft } from './cycle-service';
@@ -27,7 +29,7 @@ export function spendCheck(wallet: Pick<Wallet, 'monthlyAmount'>, available: Pai
 
 /** A debit to write. Optional fields the caller leaves out are saved as null. */
 export type DebitDraft = Pick<Entry, 'walletId' | 'status' | 'amount' | 'periodKey' | 'occurredAt' | 'resolvedAt' | 'source' | 'verification' | 'overspend'> &
-  Partial<Pick<Entry, 'merchantUpiId' | 'merchantName' | 'merchantMcc' | 'upiRef' | 'smsId' | 'note'>>;
+  Partial<Pick<Entry, 'merchantUpiId' | 'merchantName' | 'merchantMcc' | 'upiRef' | 'smsId' | 'note' | 'subscription'>>;
 
 /**
  * How a signal write ended. `seen`: the signal was saved before, by id or UPI reference.
@@ -38,7 +40,7 @@ export type SignalWrite = 'saved' | 'seen' | 'changed';
 /** The one module that writes ledger entries. Stateless: each service builds its own. */
 export class LedgerWrites {
   constructor(
-    private readonly repos: Pick<Repositories, 'entries' | 'paymentSignals'>,
+    private readonly repos: Pick<Repositories, 'entries' | 'paymentSignals' | 'subscriptions'>,
     private readonly deps: Pick<ServiceDeps, 'clock' | 'ids'>,
   ) {}
 
@@ -127,6 +129,21 @@ export class LedgerWrites {
    */
   updateIf(id: string, expected: EntryStatus, patch: EntryPatch): Promise<boolean> {
     return this.repos.entries.updateIf(id, expected, patch, this.deps.clock.now());
+  }
+
+  /**
+   * SPEC.md section 15: an expected charge, written with its subscription's `patch` in one step.
+   * Throws `DuplicateExpectedChargeError` when that charge date has one.
+   */
+  async addExpectedCharge(subscriptionId: string, patch: SubscriptionPatch, draft: DebitDraft): Promise<Entry> {
+    const entry = this.newDebit(draft);
+    await this.repos.subscriptions.recordCharge(subscriptionId, patch, { kind: 'insert', entry }, this.deps.clock.now());
+    return entry;
+  }
+
+  /** SPEC.md section 15: marks a debit already in a wallet as the charge of `chargeOn`, with the subscription's `patch` in one step. */
+  linkCharge(subscriptionId: string, patch: SubscriptionPatch, entryId: string, chargeOn: LocalDate): Promise<void> {
+    return this.repos.subscriptions.recordCharge(subscriptionId, patch, { kind: 'link', entryId, patch: { subscription: { id: subscriptionId, chargeOn } } }, this.deps.clock.now());
   }
 
   /** Soft-deletes an entry. */

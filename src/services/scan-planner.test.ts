@@ -3,7 +3,7 @@ import type { Entry, Wallet } from '@/types/ledger';
 import { NO_ORIGIN, type PaymentSignal, type CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
-import { planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type WriteOutcome } from './scan-planner';
+import { planRelease, planScan, scanWindows, type ScanInput, type ScanSummary, type ScanWrite, type WriteOutcome } from './scan-planner';
 
 const T0 = Date.parse('2026-12-20T04:30:00.000Z');
 const MIN = 60_000;
@@ -1054,6 +1054,110 @@ describe('planScan: tracked accounts', () => {
     expect(ids(summary.held)).toEqual(held);
     expect(ids(summary.dropped)).toEqual(dropped);
     expect(ids(summary.confirmed)).toEqual(confirmedIds);
+  });
+});
+
+// SPEC.md section 5, beta banks: a beta bank's email confirms a payment you started in bapp. It
+// never puts an outside payment in a wallet by itself: that waits in To review.
+describe('planScan: beta bank email', () => {
+  /** A Canara email, ₹200 to uber@okaxis (a travel brand). */
+  const canara = (id: string, ms: number, over: Partial<ReadSignal> = {}) => signal(id, ms, { sender: 'Canara Bank', bankId: 'canara', payeeUpiId: 'uber@okaxis', ...over });
+  /** The same as a saved row. */
+  const savedCanara = (id: string, ms: number, over: Partial<PaymentSignal> = {}) => saved(id, ms, { sender: 'Canara Bank', bankId: 'canara', payeeUpiId: 'uber@okaxis', ...over });
+  const uberPay = debit('pay', { merchantUpiId: 'uber@okaxis' });
+  const TRACKED: TrackedAccount = { bankId: 'canara', last4: '1234', state: 'tracked', firstSeenAt: at(-60 * MIN) };
+  it.each<{ case: string; scan: Partial<ScanInput>; writes: string[]; added?: string[] }>([
+    { case: 'a brand payee: To review, not its wallet', scan: { signals: [canara('e-1', 0)] }, writes: ['save e-1 unassigned'] },
+    { case: 'a brand payee from a tracked account: still To review', scan: { picked: true, accounts: [TRACKED], signals: [canara('e-1', 0, { accountLast4: '1234' })] }, writes: ['save e-1 unassigned'] },
+    { case: 'the same email from HDFC goes to its brand', scan: { signals: [canara('e-1', 0, { bankId: 'hdfc' })] }, writes: ['save e-1 unassigned', 'assign e-1 -> travel'], added: ['e-e-1'] },
+    { case: 'a Canara SMS goes to its brand: only its emails are in beta', scan: { signals: [canara('s1', 0)] }, writes: ['save s1 unassigned', 'assign s1 -> travel'], added: ['e-s1'] },
+    { case: 'confirms a pending payment', scan: { pending: [uberPay], signals: [canara('e-1', MIN)] }, writes: ['match e-1 -> pay confirmed email'] },
+    { case: 'raises a payment confirmed by the 30-minute rule', scan: { confirmed: [{ ...uberPay, status: 'confirmed', verification: 'auto' }], signals: [canara('e-1', MIN)] }, writes: ['match e-1 -> pay email'] },
+    { case: 'a card choice you made still counts', scan: { signals: [canara('e-1', 0)], choices: [choice('c1', 0, 'food')] }, writes: ['save e-1 unassigned', 'assign e-1 -> food', 'drop c1'], added: ['e-e-1'] },
+    {
+      case: 'its SMS comes later and names the brand: the SMS places the payment',
+      scan: { saved: [savedCanara('e-1', 0)], signals: [canara('s1', MIN)] },
+      writes: ['pair s1 ~ e-1', 'assign e-1 -> travel'], added: ['e-e-1'],
+    },
+    {
+      case: 'its SMS comes later and names no payee: the email\'s payee does not place it',
+      scan: { saved: [savedCanara('e-1', 0)], signals: [canara('s1', MIN, { payeeUpiId: null, payeeName: null })] },
+      writes: ['pair s1 ~ e-1'],
+    },
+    {
+      case: 'it joins an SMS waiting in To review: its payee does not place it',
+      scan: { saved: [saved('s1', 0, { bankId: 'canara', payeeName: null })], signals: [canara('e-1', MIN)] },
+      writes: ['pair e-1 ~ s1'],
+    },
+    {
+      case: 'a third signal with no payee joins the two: the email\'s payee still does not place it',
+      scan: { saved: [saved('s1', 0, { bankId: 'canara', payeeName: null, payeeUpiId: 'uber@okaxis', pairedId: 'e-1' }), savedCanara('e-1', MIN, { status: 'matched', pairedId: 's1' })], signals: [signal('n-1', 2 * MIN, { payeeName: null })] },
+      writes: ['pair n-1 ~ s1'],
+    },
+    {
+      case: 'a brand the card added by itself for another payment does not place it; that payment keeps the choice',
+      scan: { signals: [canara('e-1', 0, { payeeUpiId: 'friend@okaxis' }), signal('s1', MIN, { bankId: 'hdfc', payeeUpiId: 'uber@okaxis' })], choices: [choice('c1', MIN, 'travel', { by: 'auto' })] },
+      writes: ['save e-1 unassigned', 'save s1 unassigned', 'assign s1 -> travel', 'drop c1'], added: ['e-s1'],
+    },
+    {
+      case: 'waiting in To review, it takes no brand choice the card made by itself',
+      scan: { waiting: [savedCanara('e-1', 0)], choices: [choice('c1', 0, 'travel', { by: 'auto' })] },
+      writes: [],
+    },
+    {
+      case: 'its SMS opened the card, which added the brand: the SMS places the payment',
+      scan: { signals: [canara('e-1', 0), canara('s1', MIN)], choices: [choice('c1', MIN, 'travel', { by: 'auto' })] },
+      writes: ['save e-1 unassigned', 'pair s1 ~ e-1', 'assign e-1 -> travel', 'drop c1'], added: ['e-e-1'],
+    },
+    { case: 'it joins a payment already in a wallet', scan: { saved: [saved('s1', 0, { bankId: 'canara', payeeUpiId: 'uber@okaxis', status: 'assigned', entryId: 'x' })], entries: [confirmed('x', { source: 'sms', verification: 'sms', smsId: 's1' })], signals: [canara('e-1', MIN)] }, writes: ['pair e-1 ~ s1 -> x sms'] },
+  ])('$case', ({ scan, writes, added = [] }) => {
+    const { writes: got, summary } = run(input(scan));
+    expect(got).toEqual(writes);
+    expect(ids(summary.added)).toEqual(added);
+  });
+
+  it('Track on its account sends the held debit to To review, not its brand', () => {
+    const held = savedCanara('e-1', 0, { accountLast4: '1234', status: 'held' });
+    expect(release([held])).toEqual(['save e-1 unassigned']);
+  });
+
+  /** Track, with `held` as the rows it releases. */
+  function release(held: PaymentSignal[]): string[] {
+    const signals = held.map(({ status: _s, entryId: _e, pairedId: _p, ...read }): ReadSignal => read);
+    const plan = planRelease(input({ picked: true, accounts: [TRACKED], saved: held, signals }));
+    const writes: string[] = [];
+    for (let step = plan.next(); !step.done; ) {
+      writes.push(label(step.value));
+      step = plan.next(step.value.kind === 'assign' ? { kind: 'assigned', entry: assignedEntry(step.value) } : { kind: 'saved' });
+    }
+    return writes;
+  }
+
+  // The email joined a held SMS (or a notification held with it) and filled in its missing payee.
+  // Track must not read that payee as the SMS's own.
+  const UBER = { payeeName: null, payeeUpiId: 'uber@okaxis', status: 'held' } as const;
+  it.each<{ case: string; held: PaymentSignal[]; writes: string[] }>([
+    {
+      case: 'a held SMS whose payee came from the email: To review',
+      held: [saved('s1', 0, { ...UBER, bankId: 'canara', accountLast4: '1234', pairedId: 'e-1' }), savedCanara('e-1', MIN, { ...UBER, pairedId: 's1' })],
+      writes: ['save s1 unassigned', 'pair e-1 ~ s1'],
+    },
+    {
+      case: 'a notification whose payee came from the email, held with the SMS: To review',
+      held: [
+        saved('n-1', 0, { ...UBER, pairedId: 'e-1' }),
+        savedCanara('e-1', MIN, { ...UBER, pairedId: 'n-1' }),
+        saved('s1', 2 * MIN, { bankId: 'canara', accountLast4: '1234', payeeName: null, status: 'held', pairedId: 'n-1' }),
+      ],
+      writes: ['save n-1 unassigned', 'pair e-1 ~ n-1', 'pair s1 ~ n-1'],
+    },
+    {
+      case: 'a held SMS that names the brand itself: its wallet',
+      held: [saved('s1', 0, { ...UBER, payeeName: 'UBER INDIA', bankId: 'canara', accountLast4: '1234', pairedId: 'e-1' }), savedCanara('e-1', MIN, { ...UBER, pairedId: 's1' })],
+      writes: ['save s1 unassigned', 'assign s1 -> travel', 'pair e-1 ~ s1 -> e-s1 sms'],
+    },
+  ])('Track, $case', ({ held, writes }) => {
+    expect(release(held)).toEqual(writes);
   });
 });
 

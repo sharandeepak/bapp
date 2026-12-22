@@ -15,7 +15,9 @@ import type { Entry, Wallet } from '@/types/ledger';
 import type { Mailbox, MailMessage } from '@/types/mail';
 import type { PermissionState } from '@/types/device';
 
+import { BANK_PROFILES } from './bank-profiles';
 import { movableClock } from './clock';
+import { gmailSenderNames } from './gmail-trigger';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
 
@@ -448,7 +450,7 @@ describe('Faster email detection: what the listener is told', () => {
   ])('$case', async ({ on, mailboxes, expected }) => {
     const s = await setup({ on, mailboxes });
     await s.services.mailSync.opened();
-    expect(s.listener.gmailConfig).toEqual({ enabled: expected, senderNames: ['hdfc bank'] });
+    expect(s.listener.gmailConfig).toEqual({ enabled: expected, senderNames: gmailSenderNames(BANK_PROFILES) });
   });
 
   it.each<{ case: string; act: (s: Setup) => Promise<unknown>; expected: boolean }>([

@@ -9,7 +9,7 @@ import { useServices } from './use-services';
 export type { UnsupportedBankView } from '@/services/payment-detection-service';
 
 /**
- * Settings > Payment detection, banks bapp cannot read yet (ticket 19): "Found alerts from Canara
+ * Settings > Payment detection, banks bapp cannot read yet (ticket 19): "Found alerts from UCO
  * Bank. Not supported yet", one row per bank, and Share sample, which reads and shares that bank's
  * newest alert with digits masked, only when tapped. Re-reads after every fetch that counts one.
  */

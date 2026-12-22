@@ -191,23 +191,23 @@ describe('Bank email privacy: errors', () => {
 // cannot read is counted from its sender alone. Its subject and body are never read during a fetch,
 // so they can reach nothing; Share sample reads it on the tap and sends it with digits masked.
 describe('Bank email privacy: a bank bapp cannot read yet', () => {
-  const CANARA_MARKER = 'Zqcanaramarker';
-  const canara: MailMessage = {
+  const UCO_MARKER = 'Zqucomarker';
+  const uco: MailMessage = {
     id: 'c1',
-    from: 'Canara Bank <alerts@canarabank.bank.in>',
-    subject: `Debit alert ${CANARA_MARKER}`,
-    body: `Dear ${CANARA_MARKER}, A/c XX1234 debited Rs 50.00. Customer ID ${SECRET_DIGITS}.`,
+    from: 'UCO Bank <alerts@uco.bank.in>',
+    subject: `Debit alert ${UCO_MARKER}`,
+    body: `Dear ${UCO_MARKER}, A/c XX1234 debited Rs 50.00. Customer ID ${SECRET_DIGITS}.`,
     receivedAt: SENT,
     sentAt: SENT,
   };
   /** The tap's file: the only place the masked alert may go. */
   const SHARED = (call: Call) => call.repo === 'files' && call.method === 'writeText';
-  const canaraLeaks = (texts: string[]) => texts.filter((t) => t.includes(CANARA_MARKER) || t.includes(SECRET_DIGITS));
+  const ucoLeaks = (texts: string[]) => texts.filter((t) => t.includes(UCO_MARKER) || t.includes(SECRET_DIGITS));
 
   it('a Refresh counts it without reading it; only Share reads it, and sends no digit', async () => {
     const clock = movableClock(NOW);
     const mail = new MemoryMailRepository([MAILBOX], () => clock.now());
-    mail.deliver('mb1', canara);
+    mail.deliver('mb1', uco);
     const base = { ...memoryRepositories(), mail };
     await base.settings.set('onboardedAt', MAILBOX.connectedAt, NOW);
     const calls: Call[] = [];
@@ -219,14 +219,14 @@ describe('Bank email privacy: a bank bapp cannot read yet', () => {
       const refresh = await services.mailSync.refresh();
       const view = await services.paymentDetection.unsupportedBanks();
       expect(mail.calls.map((c) => c.kind)).toEqual(['search', 'search', 'sender']);
-      expect(view.map((v) => v.line)).toEqual(['Found alerts from Canara Bank. Not supported yet']);
+      expect(view.map((v) => v.line)).toEqual(['Found alerts from UCO Bank. Not supported yet']);
 
-      const share = await services.paymentDetection.shareUnsupportedSample('canara');
+      const share = await services.paymentDetection.shareUnsupportedSample('uco');
       expect(share).toMatchObject({ count: 1, shared: true });
       expect(mail.calls.map((c) => c.kind)).toEqual(['search', 'search', 'sender', 'read']);
 
-      expect(canaraLeaks([...logged, JSON.stringify(refresh), JSON.stringify(view), JSON.stringify(share)])).toEqual([]);
-      expect(canaraLeaks(calls.filter((c) => !SHARED(c)).map((c) => `${c.repo}.${c.method} ${c.args}`))).toEqual([]);
+      expect(ucoLeaks([...logged, JSON.stringify(refresh), JSON.stringify(view), JSON.stringify(share)])).toEqual([]);
+      expect(ucoLeaks(calls.filter((c) => !SHARED(c)).map((c) => `${c.repo}.${c.method} ${c.args}`))).toEqual([]);
       const sent = calls.filter(SHARED).map((c) => c.args);
       expect(sent).toHaveLength(1);
       expect(sent[0]).not.toContain(SECRET_DIGITS);

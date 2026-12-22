@@ -120,6 +120,20 @@ describe('mailStatusView: disconnected rows and Add Gmail account', () => {
 // .scratch/bank-email/spec.md, onboarding, and SPEC.md section 8: what the Connect Gmail step and
 // the Connect row show. Onboarding lists every connected address and offers "Add another Gmail"
 // while one more fits. A disconnected mailbox is offered Reconnect.
+describe('mailStatusView: beta banks', () => {
+  it.each<{ case: string; banks: { name: string; beta?: true }[]; expected: Pick<MailStatusView, 'supportedBanks' | 'supportedBanksText' | 'betaBanksText' | 'connectHint'> }>([
+    { case: 'none in beta', banks: [{ name: 'HDFC Bank' }], expected: { supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: null, connectHint: 'Read-only. Supported: HDFC Bank' } },
+    {
+      case: 'listed apart from supported banks',
+      banks: [{ name: 'SBI', beta: true }, { name: 'HDFC Bank' }, { name: 'Canara Bank', beta: true }],
+      expected: { supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: 'SBI, Canara Bank', connectHint: 'Read-only. Supported: HDFC Bank. In beta: SBI, Canara Bank' },
+    },
+    { case: 'only beta', banks: [{ name: 'SBI', beta: true }], expected: { supportedBanks: [], supportedBanksText: null, betaBanksText: 'SBI', connectHint: 'Read-only. In beta: SBI' } },
+  ])('$case', ({ banks, expected }) => {
+    expect(mailStatusView([], { mailboxes: {}, day: null }, NOW, banks)).toMatchObject(expected);
+  });
+});
+
 describe('mailStatusView: onboarding step and Connect row text', () => {
   type Shown = Pick<MailStatusView, 'connectedAddresses' | 'reconnectId' | 'supportedBanksText' | 'connectHint'>;
   const banks = { supportedBanksText: 'HDFC Bank', connectHint: 'Read-only. Supported: HDFC Bank' };

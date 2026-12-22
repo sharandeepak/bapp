@@ -33,6 +33,11 @@ export type MailboxFetchState = {
    * the first one, and in fetch state saved before discovery existed.
    */
   discoveredAt?: string;
+  /**
+   * Banks whose debit alert in this mailbox named no account (Canara and ICICI print three digits).
+   * No account can be tracked for them, so regular fetches search them by bank. Missing when none.
+   */
+  unnamedBanks?: string[];
 };
 
 /** Every mailbox's fetch state, and the device's units today for the daily fuse. */

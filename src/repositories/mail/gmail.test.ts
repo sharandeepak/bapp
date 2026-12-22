@@ -201,16 +201,18 @@ const qOf = (url: string) => new URL(url).searchParams.get('q');
 // Spec, mail access interface: searches with the neutral query, split at 25 sender terms, and
 // returns message ids with the units the calls cost (5 per list call).
 describe('GmailMailRepository.search', () => {
-  it.each<{ case: string; query?: Partial<MailQuery>; pages: string[][]; expected: { messageIds: string[]; units: number }; calls: number }>([
+  it.each<{ case: string; query?: Partial<MailQuery>; pages: string[][]; expected: { messageIds: string[]; byDomain?: string[]; units: number }; calls: number }>([
     { case: 'one bank: one list call', pages: [['m2', 'm1']], expected: { messageIds: ['m2', 'm1'], units: 5 }, calls: 1 },
     { case: 'nothing found', pages: [[]], expected: { messageIds: [], units: 5 }, calls: 1 },
     { case: '26 senders: two searches, ids merged, each once', query: { senders: senders(26) }, pages: [['m3', 'm1'], ['m2', 'm1']], expected: { messageIds: ['m3', 'm1', 'm2'], units: 10 }, calls: 2 },
     { case: 'a second page: two calls', pages: [['m3', '…'], ['m2']], expected: { messageIds: ['m3', 'm2'], units: 10 }, calls: 2 },
     { case: 'no senders: no call, no units', query: { senders: [] }, pages: [], expected: { messageIds: [], units: 0 }, calls: 0 },
+    { case: 'senders and a domain: searched apart, and an id both found is not by domain alone', query: { senderDomains: ['canarabank.bank.in'] }, pages: [['m2', 'm1'], ['m3', 'm1']], expected: { messageIds: ['m2', 'm1', 'm3'], byDomain: ['m3'], units: 10 }, calls: 2 },
+    { case: 'a domain alone: one list call, every id by domain', query: { senders: [], senderDomains: ['canarabank.bank.in'] }, pages: [['m1']], expected: { messageIds: ['m1'], byDomain: ['m1'], units: 5 }, calls: 1 },
   ])('$case', async ({ query, pages, expected, calls }) => {
     const { google, mail } = setup();
     google.pages = pages;
-    await expect(mail.search('g1', { ...QUERY, ...query })).resolves.toEqual(expected);
+    await expect(mail.search('g1', { ...QUERY, ...query })).resolves.toEqual({ byDomain: [], ...expected });
     expect(google.gets).toHaveLength(calls);
   });
 
@@ -242,7 +244,7 @@ describe('GmailMailRepository.search', () => {
     const { google, mail } = setup(mailboxes);
     arrange(google);
     const search = mail.search('g1', QUERY);
-    if (result) await expect(search).resolves.toEqual({ messageIds: result, units: 10 });
+    if (result) await expect(search).resolves.toEqual({ messageIds: result, byDomain: [], units: 10 });
     else await expect(search).rejects.toBeInstanceOf(expected);
     expect((await mail.listMailboxes())[0].state).toBe(state);
     expect(google.cleared).toEqual(cleared);

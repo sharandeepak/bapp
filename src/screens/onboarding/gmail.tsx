@@ -1,7 +1,7 @@
 // Onboarding step 8: Connect Gmail (.scratch/bank-email/spec.md, onboarding; SPEC.md F1 and
 // section 5, bank email). Optional. Shows a sample bank alert email, what bapp reads, and the
-// supported banks before you connect. "Connect Gmail" opens Google's account picker and consent;
-// once connected, the address crossfades in. While one more mailbox fits (up to two), "Add Gmail
+// supported and beta banks before you connect. "Connect Gmail" opens Google's account picker and
+// consent; once connected, the address crossfades in. While one more mailbox fits (up to two), "Add Gmail
 // account" connects a second account; a disconnected one is offered Reconnect instead. Once one is
 // connected, the optional "Faster email detection" card follows (ticket 17).
 import { StyleSheet, View } from 'react-native';
@@ -49,6 +49,9 @@ export function OnboardingGmail() {
   };
   const bold = { fontFamily: fontFamily.semiBold, color: colors.text };
   const banks = data?.supportedBanksText ?? null;
+  const betaBanks = data?.betaBanksText ?? null;
+  // The privacy line points at the bank list only when the list is on screen.
+  const opensLine = status.state.status === 'error' ? 'Opens only payment emails from supported and beta banks' : 'Opens only payment emails from the banks listed below';
   const idleLabel = reconnectId ? 'Reconnect Gmail' : 'Connect Gmail';
 
   return (
@@ -106,17 +109,23 @@ export function OnboardingGmail() {
       {view === 'allowed' ? <FasterEmailCard /> : null}
       <Card notch>
         <CheckLine ok text="Read-only: bapp can't send, delete or change email" />
-        <CheckLine ok text="Opens only alert emails from supported banks" />
+        <CheckLine ok text={opensLine} />
         <CheckLine ok text="Keeps the amount, payee and time, never the email" />
         <CheckLine ok={false} text="Never your other email, and nothing leaves this phone" />
       </Card>
-      {banks ? (
+      {banks || betaBanks ? (
         <Card testID="gmail-supported-banks">
-          <AppText variant="label" accessibilityRole="header" style={{ fontFamily: fontFamily.semiBold, color: colors.text }}>
-            Supported banks
-          </AppText>
+          {banks ? <BankList title="Supported banks" text={`${banks}.`} /> : null}
+          {betaBanks ? (
+            <BankList
+              title="In beta"
+              text={`${betaBanks}. Their emails can confirm a payment you started in bapp. Any other debit waits in To review.`}
+              testID="gmail-beta-banks"
+            />
+          ) : null}
+          {/* After both lists, so a beta bank never reads as unsupported. */}
           <AppText variant="label" style={{ color: colors.textMuted }}>
-            {`${banks}. More banks arrive without an app update. If your bank isn't listed, its emails aren't supported yet.`}
+            {"If your bank isn't listed, its emails aren't supported yet. bapp only counts its alerts, and opens one only when you tap Share sample. More banks arrive without an app update."}
           </AppText>
         </Card>
       ) : null}
@@ -124,7 +133,23 @@ export function OnboardingGmail() {
   );
 }
 
+/** A heading over the names of the banks it covers. */
+function BankList({ title, text, testID }: { title: string; text: string; testID?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.bankList}>
+      <AppText variant="label" accessibilityRole="header" style={{ fontFamily: fontFamily.semiBold, color: colors.text }}>
+        {title}
+      </AppText>
+      <AppText variant="label" style={{ color: colors.textMuted }} testID={testID}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  bankList: { gap: 4 },
   sample: { borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, gap: 4 },
   center: { alignItems: 'center', gap: 4 },
 });

@@ -15,7 +15,7 @@ const QUERY: MailQuery = { senders: ['alerts@hdfcbank.bank.in', 'alerts@hdfcbank
 // .scratch/bank-email/spec.md, testing seam 1: the memory mailbox answers a provider-neutral search
 // and records each call with its units.
 describe('MemoryMailRepository.search', () => {
-  it.each<{ case: string; messages: MailMessage[]; query?: Partial<MailQuery>; expected: string[] }>([
+  it.each<{ case: string; messages: MailMessage[]; query?: Partial<MailQuery>; expected: string[]; byDomain?: string[] }>([
     { case: 'a bank alert received after the time', messages: [msg('m1')], expected: ['m1'] },
     { case: 'the old sender address, any case', messages: [msg('m1', { from: 'Alerts@HDFCBank.net' })], expected: ['m1'] },
     { case: 'another sender is not found', messages: [msg('m1', { from: 'friend@example.com' })], expected: [] },
@@ -26,14 +26,14 @@ describe('MemoryMailRepository.search', () => {
     { case: 'newest first', messages: [msg('m1'), msg('m2', { receivedAt: '2026-12-14T05:20:00.000Z' })], expected: ['m2', 'm1'] },
     { case: 'an empty mailbox', messages: [], expected: [] },
     // .scratch/bank-email/spec.md, finding banks with unknown senders: a sender domain matches the domain and any subdomain.
-    { case: 'a sender domain: an address under it', messages: [msg('m1', { from: 'Canara <alerts@canarabank.bank.in>' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'] },
-    { case: 'a sender domain: the bare domain', messages: [msg('m1', { from: 'alerts@bank.in' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'] },
+    { case: 'a sender domain: an address under it', messages: [msg('m1', { from: 'Canara <alerts@canarabank.bank.in>' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'], byDomain: ['m1'] },
+    { case: 'a sender domain: the bare domain', messages: [msg('m1', { from: 'alerts@bank.in' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: ['m1'], byDomain: ['m1'] },
     { case: 'a sender domain: a lookalike is not under it', messages: [msg('m1', { from: 'alerts@canara-bank.in' })], query: { senders: [], senderDomains: ['bank.in'] }, expected: [] },
-    { case: 'senders and a sender domain: either matches', messages: [msg('m1'), msg('m2', { from: 'x@sbi.co.in' }), msg('m3', { from: 'x@pnb.bank.in' })], query: { senderDomains: ['bank.in'] }, expected: ['m1', 'm3'] },
-  ])('$case', async ({ messages, query, expected }) => {
+    { case: 'senders and a sender domain: either matches', messages: [msg('m1'), msg('m2', { from: 'x@sbi.co.in' }), msg('m3', { from: 'x@pnb.bank.in' })], query: { senderDomains: ['bank.in'] }, expected: ['m1', 'm3'], byDomain: ['m3'] },
+  ])('$case', async ({ messages, query, expected, byDomain = [] }) => {
     const mail = new MemoryMailRepository([MB]);
     for (const m of messages) mail.deliver('mb1', m);
-    await expect(mail.search('mb1', { ...QUERY, ...query })).resolves.toEqual({ messageIds: expected, units: SEARCH_UNITS });
+    await expect(mail.search('mb1', { ...QUERY, ...query })).resolves.toEqual({ messageIds: expected, byDomain, units: SEARCH_UNITS });
   });
 });
 
@@ -68,7 +68,7 @@ describe('MemoryMailRepository calls, consent and limits', () => {
     await expect(mail.authorize('mb1')).resolves.toBe(authorization);
     const search = mail.search('mb1', QUERY);
     if (error) await expect(search).rejects.toBeInstanceOf(error);
-    else await expect(search).resolves.toEqual({ messageIds: [], units: SEARCH_UNITS });
+    else await expect(search).resolves.toEqual({ messageIds: [], byDomain: [], units: SEARCH_UNITS });
   });
 
   it('connect adds a connected mailbox at the current time', async () => {
@@ -98,7 +98,7 @@ describe('MemoryMailRepository.disconnectAll', () => {
     await mail.disconnectAll();
     const fresh = await mail.connect();
     await expect(mail.authorize(fresh.id)).resolves.toBe('ready');
-    await expect(mail.search(fresh.id, QUERY)).resolves.toEqual({ messageIds: [], units: SEARCH_UNITS });
+    await expect(mail.search(fresh.id, QUERY)).resolves.toEqual({ messageIds: [], byDomain: [], units: SEARCH_UNITS });
   });
 });
 

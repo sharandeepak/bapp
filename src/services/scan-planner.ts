@@ -6,6 +6,7 @@ import type { Entry, EntryStatus, Wallet } from '@/types/ledger';
 import type { PaymentSignal, CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
+import { isBetaEmail } from './bank-profiles';
 import { bappHolds, CARD_RULES, choiceForSms, isOwnChoice, isStaleChoice, nearHold } from './outside-card';
 import { suggest } from './payee';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
@@ -209,6 +210,20 @@ const dryEntry = (signal: PaymentSignal, walletId: string): Entry => ({
   upiRef: signal.upiRef, smsId: signal.id, note: null, overspend: false,
 });
 
+type Payee = Pick<PaymentSignal, 'payeeName' | 'payeeUpiId'>;
+
+/**
+ * The payee of `signal` without what a beta bank's email in the same payment (`linked`) may have
+ * filled in, or null when that changes nothing. A saved row does not say where its payee came from,
+ * so a name or UPI ID equal to the email's counts as the email's.
+ */
+function withoutBetaPayee(signal: ReadSignal, linked: PaymentSignal[]): Payee | null {
+  const beta = linked.filter((s) => s.id !== signal.id && isBetaEmail(s));
+  const own = <K extends keyof Payee>(key: K) => (beta.some((s) => s[key] === signal[key]) ? null : signal[key]);
+  const payee = { payeeName: own('payeeName'), payeeUpiId: own('payeeUpiId') };
+  return payee.payeeName === signal.payeeName && payee.payeeUpiId === signal.payeeUpiId ? null : payee;
+}
+
 const isBankVerified = (e: Entry) => e.verification !== null && VERIFICATION_STRENGTH[e.verification] >= BANK_VERIFIED;
 
 const byOccurred = (a: Entry, b: Entry) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -244,6 +259,12 @@ class ScanPlan {
    * keeps the signals they link to, but nothing pairs with them until each is placed.
    */
   private readonly unplaced = new Set<string>();
+  /**
+   * `planRelease`: released signals whose held row carries a beta bank email's payee, by id, with
+   * the payee that is left without it (SPEC.md section 5, beta banks: only the signal's own payee
+   * can name the shop).
+   */
+  private readonly ownPayees = new Map<string, Payee>();
 
   constructor(
     private readonly input: ScanInput,
@@ -293,7 +314,13 @@ class ScanPlan {
   /** `planRelease`: each released signal counts, oldest first. Nothing else runs. */
   *release(): Steps<ScanSummary> {
     const signals = [...this.input.signals].sort(byArrival);
-    for (const signal of signals) this.unplaced.add(signal.id);
+    // Read from the held links before any write replaces them.
+    const links = this.backLinks();
+    for (const signal of signals) {
+      this.unplaced.add(signal.id);
+      const own = withoutBetaPayee(signal, this.linked(signal.id, links) ?? []);
+      if (own) this.ownPayees.set(signal.id, own);
+    }
     for (const signal of signals) {
       const saved = yield* this.place(signal, false);
       this.unplaced.delete(signal.id);
@@ -346,7 +373,7 @@ class ScanPlan {
     return saved;
   }
 
-  /** One fresh signal that counts. `review`: no brand. Returns the row as saved, or null when it was a duplicate. */
+  /** One fresh signal that counts. `review`: no brand (`placeOutside` adds beta bank emails). Returns the row as saved, or null when it was a duplicate. */
   private *place(signal: ReadSignal, review: boolean): Steps<PaymentSignal | null> {
     const row: PaymentSignal = { ...signal, status: 'unassigned', entryId: null, pairedId: null };
     const key = toKey(row);
@@ -401,9 +428,12 @@ class ScanPlan {
    * saved `matched` and linked to the partner, fills the partner's missing reference and payee, and
    * raises the verification of the partner's entry while that entry is still confirmed. A partner
    * still in To review is placed now: by its card choice or this signal's, else by brand
-   * with the merged details.
+   * with the merged details. With a beta bank's email among the payment's signals, only the
+   * new signal's own payee can name the shop, and not when it is that email.
    */
   private *pair(row: PaymentSignal, partner: PaymentSignal): Steps<PaymentSignal | null> {
+    // The partner may hold a payee an earlier beta email filled in, so its other signals count too.
+    const withBeta = this.ownPayees.has(partner.id) || [row, partner, ...(this.linked(partner.id, this.backLinks()) ?? [])].some(isBetaEmail);
     const partnerPatch: PaymentSignalPatch = {};
     if (partner.upiRef === null && row.upiRef !== null) partnerPatch.upiRef = row.upiRef;
     if (partner.payeeUpiId === null && row.payeeUpiId !== null) partnerPatch.payeeUpiId = row.payeeUpiId;
@@ -458,7 +488,7 @@ class ScanPlan {
       this.summary.skipped.push(ignored);
       return paired;
     }
-    const added = yield* this.placeSaved(merged, choice, this.unclaimed);
+    const added = yield* this.placeSaved(merged, choice, this.unclaimed, isBetaEmail(row), withBeta ? this.ownPayee(row) : merged);
     if (!added) return paired;
     this.handled.set(partner.id, { ...merged, status: 'assigned', entryId: added.id });
     this.summary.added.push(added);
@@ -469,6 +499,7 @@ class ScanPlan {
    * SPEC.md section 5, payments made outside bapp: a signal that matches no bapp payment. A card
    * choice, then brand, then To review. Brand is skipped while a bapp payment
    * near the signal is still pending (rule 4): that signal goes to To review, as in SPEC.md section 12.
+   * It is skipped for a beta bank's email too: only you place it.
    */
   private *placeOutside(row: PaymentSignal, review: boolean): Steps<PaymentSignal | null> {
     const choice = this.take(row);
@@ -485,7 +516,7 @@ class ScanPlan {
       this.summary.duplicates += 1;
       return null;
     }
-    const entry = yield* this.placeSaved(row, choice, this.unclaimed, review);
+    const entry = yield* this.placeSaved(row, choice, this.unclaimed, review || isBetaEmail(row), this.ownPayee(row));
     if (!entry) {
       this.summary.unassigned.push(row);
       return row;
@@ -496,13 +527,14 @@ class ScanPlan {
 
   /**
    * A saved signal: the card choice's wallet, else its brand's wallet (skipped when it may be a bapp
-   * payment, rule 4, or with `review`: the account is unclear), else it stays in To review (null).
+   * payment, rule 4, or with `review`: the account is unclear, or a beta bank's email), else it stays
+   * in To review (null). `payee`: the signal whose payee names the shop.
    */
-  private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review = false): Steps<Entry | null> {
+  private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review: boolean, payee: Payee): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
     if (!wallet && !review && !nearHold(bappHolds(pending, [...this.input.confirmed, ...this.paid], null), { ...row, at: row.receivedAt }, CARD_RULES)) {
       // Only a shop known by name is added on its own. A guess waits in To review for a tap.
-      const known = suggest({ name: row.payeeName, upiId: row.payeeUpiId, code: null }, this.input.wallets);
+      const known = suggest({ name: payee.payeeName, upiId: payee.payeeUpiId, code: null }, this.input.wallets);
       wallet = known.confidence === 'sure' && known.walletId !== null ? this.activeWallet(known.walletId) : null;
     }
     return wallet ? yield* this.assign(row, wallet) : null;
@@ -596,9 +628,17 @@ class ScanPlan {
     }
   }
 
-  /** Takes the best free choice for `sms`. */
+  /** The payee `row` names itself. */
+  private ownPayee(row: PaymentSignal): Payee {
+    return this.ownPayees.get(row.id) ?? row;
+  }
+
+  /**
+   * Takes the best free choice for `sms`. A beta bank's email takes only one you made: it opens no
+   * card, so a shop the card added by itself is another signal's.
+   */
   private take(sms: PaymentSignal): CardChoice | null {
-    const choice = choiceForSms(this.free, sms);
+    const choice = choiceForSms(isBetaEmail(sms) ? this.free.filter((c) => c.by === 'user') : this.free, sms);
     if (choice) {
       this.free = this.free.filter((c) => c.id !== choice.id);
       this.used.add(choice.id);

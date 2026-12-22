@@ -39,6 +39,7 @@ const input = (over: Partial<SearchPlanInput> = {}): SearchPlanInput => ({
   profiles: [HDFC, AXIS],
   directory: DIRECTORY,
   senderDomainSearch: true,
+  unnamedBanks: [],
   ...over,
 });
 
@@ -171,7 +172,27 @@ describe('planSearch', () => {
     const unsupported = BANK_DIRECTORY.filter((b) => !BANK_PROFILES.some((p) => p.id === b.id)).flatMap((b) => b.senders);
     expect(plan.count?.senders).toEqual(unsupported);
     expect(plan.count?.senders.some((s) => supported.has(s))).toBe(false);
-    expect(plan.count?.senders).toContain('cbsalerts.sbi@alerts.sbi.bank.in');
+    expect(plan.count?.senders).toContain('alerts@rbl.bank.in');
+  });
+});
+
+// SPEC.md section 5, beta banks: one with no known address is searched by its domain, and one whose
+// alerts name no account (three digits) keeps being searched between discoveries.
+describe('planSearch: beta banks', () => {
+  const CANARA: BankProfile = { id: 'canara', name: 'Canara Bank', senders: [], senderDomains: ['canarabank.bank.in'], subjectWords: ['debited'], beta: true };
+  const both = (receivedAfter: string): MailQuery => ({ ...read([HDFC, CANARA], receivedAfter), senderDomains: ['canarabank.bank.in'] });
+  it.each<{ case: string; input: Partial<SearchPlanInput>; expected: MailQuery | null }>([
+    { case: 'Canara tracked: its domain alone', input: { accounts: [account('canara', 'tracked')] }, expected: { ...read([CANARA], REGULAR), senderDomains: ['canarabank.bank.in'] } },
+    { case: 'HDFC tracked only: no domain in the search', input: {}, expected: read([HDFC], REGULAR) },
+    { case: 'no accounts: both banks', input: { accounts: [] }, expected: both(REGULAR) },
+    { case: 'HDFC tracked, Canara alerts that named no account: both banks', input: { unnamedBanks: ['canara'] }, expected: both(REGULAR) },
+    { case: 'Canara alerts that named no account, no account known at any bank: still both banks', input: { accounts: [], unnamedBanks: ['canara'] }, expected: both(REGULAR) },
+    { case: 'every known Canara account ignored: not searched, though an alert named no account', input: { accounts: [account('hdfc', 'tracked'), account('canara', 'ignored')], unnamedBanks: ['canara'] }, expected: read([HDFC], REGULAR) },
+    { case: 'an unnamed bank with no profile is not searched', input: { unnamedBanks: ['uco'] }, expected: read([HDFC], REGULAR) },
+    { case: 'the provider cannot search by domain: known addresses only', input: { accounts: [], senderDomainSearch: false }, expected: read([HDFC, CANARA], REGULAR) },
+    { case: 'only a domain bank, no domain search: no search', input: { accounts: [account('canara', 'tracked')], senderDomainSearch: false }, expected: null },
+  ])('$case', ({ input: over, expected }) => {
+    expect(planSearch(input({ profiles: [HDFC, CANARA], ...over })).read).toEqual(expected);
   });
 });
 

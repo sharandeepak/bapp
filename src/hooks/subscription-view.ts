@@ -8,7 +8,7 @@ import { amountInputOf, formatINR } from '@/lib/money';
 import { nextPeriodKey, previousPeriodKey } from '@/lib/period';
 import { UPI_APP_NAMES } from '@/services/payment-service';
 import type { SubscriptionDetail, SubscriptionSettings, SubscriptionsOverview } from '@/services/subscription-service';
-import { paysWith, remindersText, subscriptionWords } from '@/services/subscription-text';
+import { paysWith, remindersLine, subscriptionWords } from '@/services/subscription-text';
 import { dialDays, monthCharges, runway, subscriptionSpendSeries, type DialDay, type SpendMonth, type SubscriptionItem } from '@/services/subscription-view';
 import type { WalletColorKey } from '@/types/ledger';
 import type { ReminderHealth, ReminderHealthFix } from '@/types/subscriptions';
@@ -24,6 +24,8 @@ export type SubscriptionCard = {
   accent: WalletColorKey;
   trial: boolean;
   kept: boolean;
+  /** Its last charge was more than the one before it. */
+  priceUp: boolean;
   /** Pays by UPI AutoPay, so cancelling has two steps. */
   twoSteps: boolean;
   amount: string;
@@ -36,6 +38,7 @@ export const cardOf = (item: SubscriptionItem): SubscriptionCard => ({
   accent: item.accent,
   trial: item.state === 'trial',
   kept: item.kept,
+  priceUp: item.priceUp,
   twoSteps: item.payMethod === 'upi_autopay',
   amount: formatINR(item.price),
   ...subscriptionWords(item),
@@ -60,6 +63,9 @@ export type SubscriptionsView = {
   stopped: StoppedView[];
 };
 
+/** Paise. The header rounds the monthly cost to whole rupees. */
+const RUPEE = 100;
+
 const WARNINGS = { notifications: "Notifications are off, so reminders can't show.", alarms: "Alarms are off, so evening reminders can't ring." };
 const appOf = (item: Pick<SubscriptionItem, 'upiApp'>) => (item.upiApp ? UPI_APP_NAMES[item.upiApp] : 'your UPI app');
 const missedText = (at: string, warning: SubscriptionsOverview['warning']) => `Missed the ${timeMeta(at).split(',')[0]} reminder. ${warning === 'notifications' ? 'Notifications are off.' : 'Your phone may have been off.'}`;
@@ -70,7 +76,7 @@ export function subscriptionsView(data: SubscriptionsOverview): SubscriptionsVie
   let index = 0;
   return {
     empty: live.length + stopped.length === 0,
-    headline: live.length === 0 ? (stopped.length > 0 ? 'Nothing coming up' : 'Nothing tracked yet') : `${formatINR(monthlyCost)} a month across ${live.length} ${live.length === 1 ? 'plan' : 'plans'}`,
+    headline: live.length === 0 ? (stopped.length > 0 ? 'Nothing coming up' : 'Nothing tracked yet') : `${formatINR(Math.round(monthlyCost / RUPEE) * RUPEE)} a month across ${live.length} ${live.length === 1 ? 'plan' : 'plans'}`,
     upNext: upNext ? cardOf(upNext) : null,
     missed: missedAt ? missedText(missedAt, warning) : null,
     warning: warning ? WARNINGS[warning] : null,
@@ -180,7 +186,7 @@ export type SubscriptionDetailView = {
   wallet: string;
   calendar: string;
   total: string;
-  charges: { id: string; date: string; amount: string; tag: 'notVerified' | 'cancelled' | null; up: string | null }[];
+  charges: { id: string; date: string; amount: string; tag: 'verified' | 'notVerified' | 'cancelled' | null; up: string | null }[];
 };
 
 export function detailView({ subscription, item, wallet, track, charges, total, calendarName }: SubscriptionDetail): SubscriptionDetailView {
@@ -211,7 +217,7 @@ export function detailView({ subscription, item, wallet, track, charges, total, 
       id: c.entryId,
       date: c.on.slice(0, 4) === thisYear ? shortDay(c.on) : `${shortDay(c.on)} ${c.on.slice(0, 4)}`,
       amount: formatINR(c.amount),
-      tag: c.refunded ? 'cancelled' : c.verification === 'auto' ? 'notVerified' : null,
+      tag: c.refunded ? 'cancelled' : c.verification === 'auto' ? 'notVerified' : c.verification === 'sms' || c.verification === 'email' ? 'verified' : null,
       up: c.up > 0 ? `+${formatINR(c.up)}` : null,
     })),
   };
@@ -223,8 +229,8 @@ const ANDROID_ONLY = 'Android app only';
 export function settingsWords({ reminders, alarmThreshold, calendar, health }: SubscriptionSettings) {
   const off = health.notifications === 'off' ? 'Notifications off' : health.alarms === 'off' ? 'Alarms off' : null;
   return {
-    reminders: remindersText(reminders),
-    alarm: `${formatINR(alarmThreshold)} and more, and free trials`,
+    reminders: remindersLine(reminders),
+    alarm: `Trials, and charges of ${formatINR(alarmThreshold)} or more`,
     threshold: amountInputOf(alarmThreshold),
     calendar: calendar.available ? (calendar.name ?? 'Off') : ANDROID_ONLY,
     health: health.notifications === 'unavailable' ? ANDROID_ONLY : (off ?? 'All on'),

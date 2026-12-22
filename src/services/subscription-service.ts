@@ -100,7 +100,7 @@ export class SubscriptionService {
   async overview(): Promise<SubscriptionsOverview> {
     const today = this.today();
     const [subscriptions, charges] = await Promise.all([this.repos.subscriptions.list(), this.repos.entries.listCharges()]);
-    const { live, stopped } = sortItems(subscriptions, today);
+    const { live, stopped } = sortItems(subscriptions, today, charges);
     const upNext = live.find((i) => !i.kept) ?? null;
     const rows = upNext ? await this.repos.subscriptionDevice.list(upNext.id) : [];
     return {
@@ -127,7 +127,7 @@ export class SubscriptionService {
       .map((charge, i, all): SubscriptionCharge => ({ ...charge, up: i + 1 < all.length ? Math.max(0, charge.amount - all[i + 1].amount) : 0 }));
     return {
       subscription,
-      item: subscriptionItem(subscription, this.today()),
+      item: subscriptionItem(subscription, this.today(), entries),
       wallet, charges, calendarName,
       track: reminderTrack(subscription, alarmThreshold, this.deps.clock.now()),
       total: charges.filter((c) => !c.refunded).reduce((sum, c) => sum + c.amount, 0),

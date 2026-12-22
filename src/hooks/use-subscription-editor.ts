@@ -5,7 +5,7 @@ import { monthYear, shortDay, weekdayDay } from '@/lib/labels';
 import { amountInputOf, formatINR, parseAmountInput } from '@/lib/money';
 import { dayKeyOf, nextPeriodKey, previousPeriodKey } from '@/lib/period';
 import { UPI_APP_NAMES } from '@/services/payment-service';
-import { badgeOf, QUICK_ADD_SERVICES } from '@/services/subscription-catalog';
+import { badgeOf, POPULAR_SERVICES, QUICK_ADD_SERVICES } from '@/services/subscription-catalog';
 import { addReminder, formStart, NAME_LIMIT, REMINDER_LIMIT, removeReminder } from '@/services/subscription-form';
 import { offsetText, remindersText } from '@/services/subscription-text';
 import { UPI_APP_SHORT } from '@/services/upi-app-choice';
@@ -33,10 +33,11 @@ export const PAY_OPTIONS: { value: PayMethod; label: string }[] = [
 ];
 export const UPI_APP_OPTIONS = UPI_APP_IDS.map((id) => ({ id, name: UPI_APP_NAMES[id], short: UPI_APP_SHORT[id] }));
 
-/** The quick-add services whose name holds what you typed. */
-export function findServices(query: string): readonly QuickAddService[] {
+/** The quick-add services whose name holds what you typed. With nothing typed, the common ones lead and `more` holds the rest. */
+export function findServices(query: string): { first: readonly QuickAddService[]; more: readonly QuickAddService[] } {
   const text = query.trim().toLowerCase();
-  return text === '' ? QUICK_ADD_SERVICES : QUICK_ADD_SERVICES.filter((s) => s.name.toLowerCase().includes(text));
+  if (text === '') return { first: QUICK_ADD_SERVICES.slice(0, POPULAR_SERVICES), more: QUICK_ADD_SERVICES.slice(POPULAR_SERVICES) };
+  return { first: QUICK_ADD_SERVICES.filter((s) => s.name.toLowerCase().includes(text)), more: [] };
 }
 
 const today = () => dayKeyOf(new Date().toISOString());
@@ -103,7 +104,7 @@ export function useSubscriptionEditor(start: EditorStart) {
     cycle, setCycle: change(setCycle),
     trial, setTrial: change(setTrial),
     day, setDay: change(setDay),
-    dayLabel: day ? weekdayDay(day) : 'Pick a day',
+    dayLabel: day ? shortDay(day) : 'Pick a day',
     payMethod, setPayMethod: change(setPayMethod),
     upiApp, setUpiApp: change(setPickedApp),
     upiAppLabel: upiApp ? UPI_APP_NAMES[upiApp] : 'Pick an app',

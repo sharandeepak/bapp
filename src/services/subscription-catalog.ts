@@ -9,20 +9,23 @@ const service = (key: string, name: string, initials: string, accent: WalletColo
   key, name, initials, accent, cycle, price: rupees * RUPEE,
 });
 
+/** The first services of the list, shown before the rest. */
+export const POPULAR_SERVICES = 8;
+
 export const QUICK_ADD_SERVICES: readonly QuickAddService[] = [
   service('netflix', 'Netflix', 'N', 'coral', 199),
+  service('spotify', 'Spotify', 'S', 'teal', 119),
+  service('youtube', 'YouTube Premium', 'YP', 'rose', 149),
   service('jiohotstar', 'JioHotstar', 'JH', 'sky', 299, 'quarterly'),
-  service('prime', 'Amazon Prime', 'AP', 'teal', 1499, 'yearly'),
-  service('spotify', 'Spotify', 'S', 'lime', 119),
-  service('youtube', 'YouTube Premium', 'YT', 'rose', 149),
+  service('prime', 'Amazon Prime', 'AP', 'sky', 1499, 'yearly'),
+  service('swiggy-one', 'Swiggy One', 'SO', 'apricot', 299, 'quarterly'),
+  service('zomato-gold', 'Zomato Gold', 'ZG', 'coral', 149, 'quarterly'),
+  service('google-one', 'Google One', 'G1', 'lime', 130),
   service('zee5', 'ZEE5', 'Z5', 'lavender', 799, 'yearly'),
   service('sonyliv', 'Sony LIV', 'SL', 'sand', 399),
   service('apple-music', 'Apple Music', 'AM', 'rose', 119),
   service('appletv', 'Apple TV', 'TV', 'sky', 99),
   service('icloud', 'iCloud+', 'iC', 'sky', 75),
-  service('google-one', 'Google One', 'G1', 'lime', 130),
-  service('swiggy-one', 'Swiggy One', 'SO', 'apricot', 299, 'quarterly'),
-  service('zomato-gold', 'Zomato Gold', 'ZG', 'coral', 149, 'quarterly'),
   service('blinkit', 'Blinkit', 'B', 'apricot', 99),
   service('chatgpt', 'ChatGPT', 'CG', 'teal', 399),
   service('claude', 'Claude', 'C', 'apricot', 1999),

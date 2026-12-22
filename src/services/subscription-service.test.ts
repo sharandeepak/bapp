@@ -797,7 +797,8 @@ describe('SubscriptionService: settings and screens', () => {
     for (const [on, rupees, over] of rows) await s.repos.entries.insert(debit(on, on, { amount: rupees * RUPEE, subscription: { id, chargeOn: on }, ...over }), START);
     const detail = await s.subs.get(id);
     expect(detail.charges.map((c) => [c.on, c.amount / RUPEE, c.up / RUPEE, c.refunded])).toEqual([['2026-11-16', 199, 50, false], ['2026-10-16', 149, 0, false], ['2026-09-16', 149, 0, true]]);
-    expect(detail).toMatchObject({ total: 348 * RUPEE, wallet: { id: 'fun' }, calendarName: null, item: { daysLeft: 15 } });
+    expect(detail).toMatchObject({ total: 348 * RUPEE, wallet: { id: 'fun' }, calendarName: null, item: { daysLeft: 15, priceUp: true } });
+    expect((await s.subs.overview()).live.map((i) => i.priceUp)).toEqual([true]);
     await s.subs.setCalendar('cal-google');
     expect((await s.subs.get(id)).calendarName).toBe('Google');
     await expect(s.subs.get('nope')).rejects.toThrow("This subscription doesn't exist any more.");

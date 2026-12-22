@@ -93,12 +93,31 @@ export function offsetText({ daysBefore, time }: ReminderOffset): string {
   return `${day}, ${clockTime(time)}`;
 }
 
-/** A row's value for its reminders: "3 days and 1 day before", "None". */
+/** The day before at this time or later reads "evening". */
+const EVENING = '17:00';
+
+/** The days that have a reminder, furthest first. The day before can count twice: by day and in the evening. */
+function reminderDays(reminders: ReminderOffset[]): (number | 'evening')[] {
+  const sorted = [...reminders].sort((a, b) => b.daysBefore - a.daysBefore || (a.time < b.time ? -1 : 1));
+  return [...new Set(sorted.map((r) => (r.daysBefore === 1 && r.time >= EVENING ? 'evening' : r.daysBefore)))];
+}
+
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** A row's value for its reminders: "3 days and evening before", "None". */
 export function remindersText(reminders: ReminderOffset[]): string {
-  const days = [...new Set(reminders.map((r) => r.daysBefore))].sort((a, b) => b - a);
+  const days = reminderDays(reminders);
   if (days.length === 0) return 'None';
-  const before = days.filter((d) => d > 0).map((d) => (d === 1 ? '1 day' : `${d} days`));
+  const before = days.filter((d) => d !== 0).map((d) => (d === 'evening' ? d : d === 1 ? '1 day' : `${d} days`));
   const parts = [...before.slice(0, -1), ...before.slice(-1).map((d) => `${d} before`), ...(days.includes(0) ? ['same day'] : [])];
-  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
-  return text[0].toUpperCase() + text.slice(1);
+  return capital(parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+}
+
+/** The same with room for a full line: "3 days before, and the evening before". */
+export function remindersLine(reminders: ReminderOffset[]): string {
+  const days = reminderDays(reminders);
+  if (days.length === 0) return 'None';
+  if (days.length === 1 && days[0] === 0) return 'Same day';
+  const parts = days.map((d) => (d === 'evening' ? 'the evening before' : d === 0 ? 'the same day' : d === 1 ? '1 day before' : `${d} days before`));
+  return capital(parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`);
 }

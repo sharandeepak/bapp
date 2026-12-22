@@ -1,6 +1,6 @@
 import type { BillingCycle, ReminderOffset } from '@/types/subscriptions';
 
-import { offsetText, remindersText, subscriptionWords } from './subscription-text';
+import { offsetText, remindersLine, remindersText, subscriptionWords } from './subscription-text';
 
 // design/README.md, "Up next card" and "Countdown hero".
 describe('subscriptionWords', () => {
@@ -27,15 +27,23 @@ describe('offsetText', () => {
   });
 });
 
-describe('remindersText', () => {
-  it.each<{ days: number[]; expected: string }>([
-    { days: [], expected: 'None' },
-    { days: [1], expected: '1 day before' },
-    { days: [1, 3], expected: '3 days and 1 day before' },
-    { days: [3, 3], expected: '3 days before' },
-    { days: [0], expected: 'Same day' },
-    { days: [7, 1, 0], expected: '7 days, 1 day before and same day' },
-  ])('$expected', ({ days, expected }) => {
-    expect(remindersText(days.map((daysBefore) => ({ daysBefore, time: '09:00' })))).toBe(expected);
+// design `subs-form` and `settings-subs`: the day before at 17:00 or later is "evening".
+describe('remindersText and remindersLine', () => {
+  const at = (daysBefore: number, time = '09:00') => ({ daysBefore, time });
+  it.each<{ reminders: ReminderOffset[]; text: string; line: string }>([
+    { reminders: [], text: 'None', line: 'None' },
+    { reminders: [at(1)], text: '1 day before', line: '1 day before' },
+    { reminders: [at(1, '16:59')], text: '1 day before', line: '1 day before' },
+    { reminders: [at(1, '17:00')], text: 'Evening before', line: 'The evening before' },
+    { reminders: [at(1, '17:00'), at(1, '20:00')], text: 'Evening before', line: 'The evening before' },
+    { reminders: [at(0), at(1, '20:00')], text: 'Evening before and same day', line: 'The evening before, and the same day' },
+    { reminders: [at(1, '20:00'), at(3)], text: '3 days and evening before', line: '3 days before, and the evening before' },
+    { reminders: [at(1), at(3)], text: '3 days and 1 day before', line: '3 days before, and 1 day before' },
+    { reminders: [at(1), at(1, '20:00')], text: '1 day and evening before', line: '1 day before, and the evening before' },
+    { reminders: [at(3), at(3, '20:00')], text: '3 days before', line: '3 days before' },
+    { reminders: [at(0)], text: 'Same day', line: 'Same day' },
+    { reminders: [at(7), at(1), at(0)], text: '7 days, 1 day before and same day', line: '7 days before, 1 day before, and the same day' },
+  ])('$text', ({ reminders, text, line }) => {
+    expect([remindersText(reminders), remindersLine(reminders)]).toEqual([text, line]);
   });
 });

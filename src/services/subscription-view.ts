@@ -25,9 +25,16 @@ export type SubscriptionItem = Pick<Subscription, 'id' | 'name' | 'state' | 'pri
   kept: boolean;
   /** Cancelled, but the UPI AutoPay was not ticked as revoked. */
   autopayOpen: boolean;
+  /** Its last charge was more than the one before it. Never for a trial or a cancelled plan. */
+  priceUp: boolean;
 };
 
-export function subscriptionItem(s: Subscription, today: LocalDate): SubscriptionItem {
+function wentUp(id: string, charges: Entry[]): boolean {
+  const mine = charges.filter((e) => e.subscription?.id === id && e.status !== 'cancelled').sort((a, b) => (a.subscription!.chargeOn > b.subscription!.chargeOn ? -1 : 1));
+  return mine.length > 1 && mine[0].amount > mine[1].amount;
+}
+
+export function subscriptionItem(s: Subscription, today: LocalDate, charges: Entry[]): SubscriptionItem {
   const chargeOn = upcomingCharges(s, today, 1)[0]?.on ?? s.nextChargeOn;
   const { id, name, state, price, cycle, payMethod, upiApp, cancelledAt } = s;
   return {
@@ -37,12 +44,13 @@ export function subscriptionItem(s: Subscription, today: LocalDate): Subscriptio
     daysLeft: daysBetween(today, chargeOn),
     kept: state !== 'cancelled' && s.keptChargeOn !== null && s.keptChargeOn >= chargeOn,
     autopayOpen: state === 'cancelled' && payMethod === 'upi_autopay' && !s.cancelChecks?.autopay,
+    priceUp: state === 'active' && wentUp(id, charges),
   };
 }
 
 /** Live plans, soonest charge first, and stopped ones, latest first. */
-export function sortItems(subscriptions: Subscription[], today: LocalDate): { live: SubscriptionItem[]; stopped: SubscriptionItem[] } {
-  const items = subscriptions.map((s) => subscriptionItem(s, today));
+export function sortItems(subscriptions: Subscription[], today: LocalDate, charges: Entry[]): { live: SubscriptionItem[]; stopped: SubscriptionItem[] } {
+  const items = subscriptions.map((s) => subscriptionItem(s, today, charges));
   const byCharge = (a: SubscriptionItem, b: SubscriptionItem) => (a.chargeOn === b.chargeOn ? a.name.localeCompare(b.name) : a.chargeOn < b.chargeOn ? -1 : 1);
   return {
     live: items.filter((i) => i.state !== 'cancelled').sort(byCharge),

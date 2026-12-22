@@ -40,23 +40,44 @@ describe('subscriptionItem', () => {
     { case: 'a service from the list', over: { serviceKey: 'netflix', name: 'Family TV' }, expected: { initials: 'N', accent: 'coral' } },
     { case: 'its own name', over: { name: 'my gym plan' }, expected: { initials: 'MG' } },
   ])('$case', ({ over, expected }) => {
-    expect(subscriptionItem(plan('a', over), TODAY)).toMatchObject(expected);
+    expect(subscriptionItem(plan('a', over), TODAY, [])).toMatchObject(expected);
   });
 
   it('sorts live plans by charge and stopped ones by when they stopped', () => {
-    const { live, stopped } = sortItems([plan('late', { nextChargeOn: '2027-01-02' }), plan('b'), plan('a'), plan('old', { state: 'cancelled', cancelledAt: ist('2026-10-01', '09:00') }), plan('new', { state: 'cancelled', cancelledAt: ist('2026-12-01', '09:00') })], TODAY);
+    const { live, stopped } = sortItems([plan('late', { nextChargeOn: '2027-01-02' }), plan('b'), plan('a'), plan('old', { state: 'cancelled', cancelledAt: ist('2026-10-01', '09:00') }), plan('new', { state: 'cancelled', cancelledAt: ist('2026-12-01', '09:00') })], TODAY, []);
     expect([live.map((i) => i.id), stopped.map((i) => i.id)]).toEqual([['a', 'b', 'late'], ['new', 'old']]);
+  });
+});
+
+// design/README.md, "Price up": the last charge was more than the one before it.
+describe('priceUp', () => {
+  const cost = (on: string, rupees: number, over: Partial<Entry> = {}) => paid(on, 'a', on, { amount: rupees * RUPEE, ...over });
+  it.each<{ case: string; over?: Partial<Subscription>; entries: Entry[]; expected: boolean }>([
+    { case: 'no charges', entries: [], expected: false },
+    { case: 'one charge', entries: [cost('2026-11-16', 199)], expected: false },
+    { case: 'more than before', entries: [cost('2026-10-16', 149), cost('2026-11-16', 199)], expected: true },
+    { case: 'any order', entries: [cost('2026-11-16', 199), cost('2026-10-16', 149)], expected: true },
+    { case: 'the same', entries: [cost('2026-10-16', 149), cost('2026-11-16', 149)], expected: false },
+    { case: 'less than before', entries: [cost('2026-10-16', 199), cost('2026-11-16', 149)], expected: false },
+    { case: 'a rise two charges ago', entries: [cost('2026-09-16', 149), cost('2026-10-16', 199), cost('2026-11-16', 199)], expected: false },
+    { case: 'the higher charge was refunded', entries: [cost('2026-10-16', 149), cost('2026-11-16', 199, { status: 'cancelled' })], expected: false },
+    { case: 'another plan', entries: [cost('2026-10-16', 149), cost('2026-11-16', 199, { subscription: { id: 'b', chargeOn: '2026-11-16' } })], expected: false },
+    { case: 'a trial', over: { state: 'trial', trialEndsOn: '2026-12-16' }, entries: [cost('2026-10-16', 149), cost('2026-11-16', 199)], expected: false },
+    { case: 'a stopped plan', over: { state: 'cancelled' }, entries: [cost('2026-10-16', 149), cost('2026-11-16', 199)], expected: false },
+  ])('$case', ({ over = {}, entries, expected }) => {
+    expect(subscriptionItem(plan('a', over), TODAY, entries).priceUp).toBe(expected);
+    expect(sortItems([plan('a', over)], TODAY, entries).live[0]?.priceUp ?? false).toBe(expected);
   });
 });
 
 // design/README.md, Runway: 3 px a day, 8 to 24 px, and a break over 14 days.
 describe('runway', () => {
   it('leaves out Up next, marks months and scales gaps', () => {
-    const { live } = sortItems([plan('up', { nextChargeOn: '2026-12-11' }), plan('a', { nextChargeOn: '2026-12-12' }), plan('b', { nextChargeOn: '2026-12-13' }), plan('c', { nextChargeOn: '2026-12-18' }), plan('d', { nextChargeOn: '2027-01-01' }), plan('e', { nextChargeOn: '2027-01-16' })], TODAY);
+    const { live } = sortItems([plan('up', { nextChargeOn: '2026-12-11' }), plan('a', { nextChargeOn: '2026-12-12' }), plan('b', { nextChargeOn: '2026-12-13' }), plan('c', { nextChargeOn: '2026-12-18' }), plan('d', { nextChargeOn: '2027-01-01' }), plan('e', { nextChargeOn: '2027-01-16' })], TODAY, []);
     expect(runway(live, 'up').map((r) => (r.kind === 'month' ? r.month : r.kind === 'gap' ? [r.height, r.later] : r.item.id))).toEqual(['2026-12', 'a', [8, null], 'b', [15, null], 'c', [24, null], '2027-01', 'd', [44, 15], 'e']);
   });
   it('is empty with one plan', () => {
-    expect(runway(sortItems([plan('a')], TODAY).live, 'a')).toEqual([]);
+    expect(runway(sortItems([plan('a')], TODAY, []).live, 'a')).toEqual([]);
   });
 });
 

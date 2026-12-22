@@ -1,22 +1,24 @@
 // Subscription spend (design `subs-bar`): 12 months and the next 3 in columns stacked by plan, then
-// the picked month's plans. A column is thinner than a fingertip, so the arrows step one month at a
-// time as well. Paid is solid. Expected is striped with an outline, so the difference
-// does not rest on colour.
-import { useId } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+// the picked month's plans. A column is thinner than a fingertip, so sliding along the chart picks the
+// month under the finger as well. Paid is solid. Expected is striped with an outline, so the
+// difference does not rest on colour.
+import { type ComponentRef, useId, useRef } from 'react';
+import { type GestureResponderEvent, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
-import { IconButton } from '@/components/button';
-import { BackIcon, ChevronRightIcon } from '@/components/icons';
 import { PressScale } from '@/components/press-scale';
 import { useSpendMonths } from '@/hooks/subscription-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import type { SubscriptionsOverview } from '@/hooks/use-subscriptions';
 import { fontFamily, tint, useTheme } from '@/theme';
 
+import { useNameLines } from './countdown';
+
 const COLUMN = 118;
 const CHART = 148;
+/** The letter under a column, with the space over it. */
+const LETTER = 22;
 const MIN_PART = 3;
 const PART_GAP = 2;
 const COLUMN_GAP = 4;
@@ -26,21 +28,35 @@ export function SpendMonths({ data, onOpen }: { data: SubscriptionsOverview; onO
   const { colors } = useTheme();
   const haptics = useHaptics();
   const spend = useSpendMonths(data);
+  const lines = useNameLines();
   const at = spend.columns.findIndex((column) => column.picked);
   const pick = (index: number) => {
     if (index === at) return;
     haptics.selection();
     spend.pick(spend.columns[index].month);
   };
+  const chart = useRef<ComponentRef<typeof View>>(null);
+  const frame = useRef({ x: 0, width: 0 });
+  const measure = () =>
+    chart.current?.measureInWindow((x, _y, width) => {
+      frame.current = { x, width };
+    });
+  const from = useRef({ x: 0, y: 0 });
+  const pickAt = (pageX: number) => {
+    const { x, width } = frame.current;
+    const index = Math.floor(((pageX - x) / width) * spend.columns.length);
+    if (width > 0) pick(Math.max(0, Math.min(spend.columns.length - 1, index)));
+  };
+  /** Sideways only: a vertical drag still scrolls the screen, and a tap still goes to its column. */
+  const slides = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+    const dx = Math.abs(pageX - from.current.x);
+    return dx > SLIDE_START && dx > Math.abs(pageY - from.current.y);
+  };
   return (
     <View testID="spend-months" style={[styles.card, { backgroundColor: colors.card }]}>
-      <View style={styles.head}>
-        <AppText variant="body" style={[styles.grow, { color: colors.textDetail }]}>
-          {spend.title}
-        </AppText>
-        <IconButton compact surface="card" icon={BackIcon} accessibilityLabel="Previous month" onPress={() => pick(at - 1)} disabled={at <= 0} testID="spend-back" />
-        <IconButton compact surface="card" icon={ChevronRightIcon} accessibilityLabel="Next month" onPress={() => pick(at + 1)} disabled={at === spend.columns.length - 1} testID="spend-next" />
-      </View>
+      <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
+        {spend.title}
+      </AppText>
       <AppText
         variant="figure"
         accessibilityLiveRegion="polite"
@@ -53,7 +69,22 @@ export function SpendMonths({ data, onOpen }: { data: SubscriptionsOverview; onO
       >
         {spend.total}
       </AppText>
-      <View style={styles.chart}>
+      <View
+        ref={chart}
+        onLayout={measure}
+        // Notes where the finger landed and leaves the touch to the column under it.
+        onStartShouldSetResponderCapture={({ nativeEvent: { pageX, pageY } }) => {
+          from.current = { x: pageX, y: pageY };
+          return false;
+        }}
+        onMoveShouldSetResponder={slides}
+        // True keeps the scrolling screen from taking the slide back.
+        onResponderGrant={() => true}
+        onResponderMove={(event) => pickAt(event.nativeEvent.pageX)}
+        onResponderTerminationRequest={() => false}
+        style={styles.chart}
+        testID="spend-chart"
+      >
         {spend.columns.map((column, i) => (
           <Pressable
             key={column.month}
@@ -65,14 +96,14 @@ export function SpendMonths({ data, onOpen }: { data: SubscriptionsOverview; onO
             onPress={() => pick(i)}
             hitSlop={COLUMN_SLOP}
             testID={`spend-${column.month}`}
-            style={styles.column}
+            style={[styles.column, { opacity: column.picked ? 1 : IDLE }]}
           >
-            <View style={[styles.parts, { opacity: column.picked ? 1 : IDLE }]}>
+            <View style={styles.parts}>
               {column.parts.map((part) => (
-                <Swatch key={part.key} color={colors.wallet[part.accent]} paid={part.paid} style={{ height: Math.max(MIN_PART, Math.round(part.share * COLUMN) - PART_GAP) }} />
+                <Swatch key={part.key} color={colors.wallet[part.accent]} paid={part.paid} style={{ flexShrink: 1, height: Math.max(MIN_PART, Math.round(part.share * COLUMN)) }} />
               ))}
             </View>
-            <AppText variant="micro" maxFontSizeMultiplier={1} style={[styles.letter, { color: column.picked ? colors.text : colors.textDetail, fontFamily: column.picked ? fontFamily.semiBold : fontFamily.regular }]}>
+            <AppText variant="subsCaption" maxFontSizeMultiplier={1} style={[styles.letter, { color: column.picked ? colors.text : colors.textMuted, fontFamily: column.picked ? fontFamily.semiBold : fontFamily.regular }]}>
               {column.letter}
             </AppText>
           </Pressable>
@@ -80,22 +111,22 @@ export function SpendMonths({ data, onOpen }: { data: SubscriptionsOverview; onO
       </View>
       <View style={[styles.rows, { borderTopColor: colors.hairline }]}>
         {spend.rows.length === 0 ? (
-          <AppText variant="body" style={[styles.none, { color: colors.textDetail }]}>
+          <AppText variant="subsText" style={[styles.none, { color: colors.textMuted }]}>
             No charges this month.
           </AppText>
         ) : null}
         {spend.rows.map((row) => (
-          <PressScale key={row.key} accessibilityRole="button" accessibilityLabel={`${row.name}, ${row.state ? `${row.state}, ` : ''}${row.amount}`} onPress={() => onOpen(row.id)} style={styles.row}>
+          <PressScale key={row.key} accessibilityRole="button" accessibilityLabel={`${row.name}, ${row.state ? `${row.state}, ` : ''}${row.amount}`} onPress={() => onOpen(row.id)} hitSlop={ROW_SLOP} style={styles.row}>
             <Swatch color={colors.wallet[row.accent]} paid={row.paid} style={styles.swatch} />
-            <AppText variant="body" style={[styles.grow, { color: colors.text }]} numberOfLines={1}>
+            <AppText variant="subsText" style={[styles.grow, { color: colors.text }]} numberOfLines={lines}>
               {row.name}
             </AppText>
             {row.state ? (
-              <AppText variant="label" style={{ color: colors.textDetail }}>
+              <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
                 {row.state}
               </AppText>
             ) : null}
-            <AppText variant="amount" style={[styles.amount, { color: colors.text }]}>
+            <AppText variant="subsTextStrong" style={[styles.amount, { color: colors.text }]}>
               {row.amount}
             </AppText>
           </PressScale>
@@ -106,7 +137,7 @@ export function SpendMonths({ data, onOpen }: { data: SubscriptionsOverview; onO
 }
 
 /** Solid when paid, diagonal stripes with an outline when expected. */
-function Swatch({ color, paid, style }: { color: string; paid: boolean; style: { height?: number; width?: number } }) {
+function Swatch({ color, paid, style }: { color: string; paid: boolean; style: { height?: number; width?: number; flexShrink?: number } }) {
   // Each pattern needs its own id: on web every inline SVG shares one id space.
   const id = `stripe${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   if (paid) return <View style={[styles.part, style, { backgroundColor: color }]} />;
@@ -125,22 +156,26 @@ function Swatch({ color, paid, style }: { color: string; paid: boolean; style: {
   );
 }
 
+/** Rows are 40 high, as drawn. The first and last targets grow by 2, and the ones between share their edges. */
+const ROW_SLOP = { top: 2, bottom: 2 };
+/** How far a finger moves sideways before it slides along the chart. */
+const SLIDE_START = 6;
 /** The gap between two columns belongs to both. */
 const COLUMN_SLOP = { left: COLUMN_GAP / 2, right: COLUMN_GAP / 2 };
 
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   card: { borderRadius: 32, padding: 20 },
   chart: { flexDirection: 'row', gap: COLUMN_GAP, height: CHART, marginTop: 16 },
   column: { flex: 1, height: CHART, justifyContent: 'flex-end' },
-  parts: { gap: PART_GAP },
+  // More than five plans in the top month: the parts shrink to fit, and stay under the total.
+  parts: { gap: PART_GAP, maxHeight: CHART - LETTER },
   part: { borderRadius: 4, overflow: 'hidden' },
   outline: { borderWidth: 1.5, borderRadius: 4 },
-  letter: { textAlign: 'center', letterSpacing: 0, marginTop: 4 },
+  letter: { textAlign: 'center', marginTop: 8 },
   rows: { marginTop: 14, paddingTop: 4, borderTopWidth: 1 },
   none: { paddingVertical: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
   swatch: { width: 14, height: 14 },
   amount: { minWidth: 64, textAlign: 'right' },
 });

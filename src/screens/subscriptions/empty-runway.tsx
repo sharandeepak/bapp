@@ -5,15 +5,16 @@ import Svg, { Line } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
 import { PrimaryPill } from '@/components/button';
+import { PlusIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 
-const STAGE = 260;
+const STAGE = 244;
 const RAIL = 2;
 const RAIL_TOP = 12;
-const GHOSTS = [
+const GHOSTS: { top: number; right: number; opacity: number; cut?: boolean }[] = [
   { top: 56, right: 0, opacity: 0.9 },
   { top: 132, right: 48, opacity: 0.6 },
-  { top: 208, right: 110, opacity: 0.3 },
+  { top: 208, right: 110, opacity: 0.3, cut: true },
 ];
 
 export function EmptyRunway({ onAdd }: { onAdd: () => void }) {
@@ -27,13 +28,16 @@ export function EmptyRunway({ onAdd }: { onAdd: () => void }) {
           <Line x1={RAIL / 2} y1={0} x2={RAIL / 2} y2={STAGE - RAIL_TOP} stroke={colors.dash} strokeWidth={RAIL} strokeDasharray="6 5" />
         </Svg>
         <View style={[styles.today, { backgroundColor: colors.ink, borderColor: colors.canvas }]} />
-        <AppText variant="overline" style={[styles.todayLabel, { color: colors.textDetail }]}>
+        <AppText variant="overline" style={[styles.todayLabel, { color: colors.textMuted }]}>
           TODAY
         </AppText>
-        {GHOSTS.map((ghost) => (
+        {GHOSTS.map(({ cut, ...ghost }) => (
           <View key={ghost.top} style={[styles.ghost, ghost]}>
             <View style={[styles.node, dashed, { backgroundColor: colors.canvas }]} />
-            <View style={[styles.stop, dashed]} />
+            {/* The last one runs off the stage. It is drawn whole and the stage cuts it. */}
+            <View style={cut ? styles.cut : styles.grow}>
+              <View style={[styles.stop, dashed]} />
+            </View>
           </View>
         ))}
       </View>
@@ -41,23 +45,26 @@ export function EmptyRunway({ onAdd }: { onAdd: () => void }) {
         <AppText variant="sheetTitle" accessibilityRole="header" style={{ color: colors.text }}>
           Nothing on the runway
         </AppText>
-        <AppText variant="body" style={{ color: colors.textDetail }}>
+        <AppText variant="subsText" style={{ color: colors.textMuted }}>
           Add a subscription or a free trial. bapp reminds you before each charge until you answer.
         </AppText>
+        <PrimaryPill large icon={PlusIcon} label="Add subscription" onPress={onAdd} testID="subscriptions-empty-add" style={styles.add} />
       </View>
-      <PrimaryPill label="Add subscription" onPress={onAdd} testID="subscriptions-empty-add" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 20 },
+  root: { gap: 24 },
   stage: { height: STAGE, overflow: 'hidden' },
   rail: { position: 'absolute', left: 61, top: RAIL_TOP },
   today: { position: 'absolute', left: 51, top: 2, width: 22, height: 22, borderRadius: 11, borderWidth: 4 },
   todayLabel: { position: 'absolute', left: 84, top: 6 },
   ghost: { position: 'absolute', left: 55, flexDirection: 'row', alignItems: 'center', gap: 15 },
   node: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderStyle: 'dashed' },
-  stop: { flex: 1, height: 64, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed' },
+  grow: { flex: 1 },
+  cut: { flex: 1, height: 36, overflow: 'hidden' },
+  add: { alignSelf: 'flex-start', marginTop: 14 },
+  stop: { height: 64, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed' },
   text: { gap: 6, paddingHorizontal: 4 },
 });

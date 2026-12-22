@@ -6,13 +6,14 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
-import { IconButton } from '@/components/button';
-import { BackIcon, ChevronRightIcon } from '@/components/icons';
-import { PressScale } from '@/components/press-scale';
+import { BackIcon, ChevronRightIcon, type IconProps } from '@/components/icons';
+import { CirclePressable, PressScale } from '@/components/press-scale';
 import { type DialDay, type MonthDialView, useMonthDial } from '@/hooks/subscription-view';
 import { useHaptics } from '@/hooks/use-haptics';
 import type { SubscriptionsOverview } from '@/hooks/use-subscriptions';
 import { fontFamily, motion, radii, tint, useTheme } from '@/theme';
+
+import { useNameLines } from './countdown';
 
 const DIAL = 300;
 const BEAD = 44;
@@ -23,6 +24,7 @@ const CENTRE = 168;
 const TODAY_DOT = 12;
 const DOT = 5;
 const WEEK_MARKS = [1, 8, 15, 22, 29];
+const PAGE_OFF = 0.35;
 const PICKED_SCALE = 1.14;
 /** The disc in the middle keeps its size, so its small text stops growing sooner. */
 const MIDDLE_CAP = 1.2;
@@ -31,30 +33,31 @@ export function MonthDial({ data, onOpen }: { data: SubscriptionsOverview; onOpe
   const { colors } = useTheme();
   const haptics = useHaptics();
   const dial = useMonthDial(data);
-  const page = (go: (() => void) | null) => () => {
+  const lines = useNameLines();
+  const page = (go: () => void) => () => {
     haptics.selection();
-    go?.();
+    go();
   };
   return (
     <View testID="month-dial" style={[styles.card, { backgroundColor: colors.card }]}>
       <View style={styles.head}>
-        <IconButton compact surface="card" icon={BackIcon} accessibilityLabel="Previous month" onPress={page(dial.back)} disabled={!dial.back} testID="dial-back" />
-        <AppText variant="cardTitle" accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: colors.text }}>
+        <PageButton icon={BackIcon} label="Previous month" onPress={dial.back && page(dial.back)} testID="dial-back" />
+        <AppText variant="subsTextStrong" accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: colors.text }}>
           {dial.title}
         </AppText>
-        <IconButton compact surface="card" icon={ChevronRightIcon} accessibilityLabel="Next month" onPress={page(dial.next)} disabled={!dial.next} testID="dial-next" />
+        <PageButton icon={ChevronRightIcon} label="Next month" onPress={dial.next && page(dial.next)} testID="dial-next" />
       </View>
       <Ring dial={dial} onOpen={onOpen} />
       {dial.rows.map((row) => (
         <PressScale key={row.id} accessibilityRole="button" accessibilityLabel={`${row.name}, ${row.state}, ${row.amount}`} onPress={() => onOpen(row.id)} style={[styles.row, { borderTopColor: colors.hairline }]}>
           <View style={[styles.swatch, { backgroundColor: colors.wallet[row.accent] }]} />
-          <AppText variant="body" style={[styles.grow, { color: colors.text }]} numberOfLines={1}>
+          <AppText variant="subsText" style={[styles.grow, { color: colors.text }]} numberOfLines={lines}>
             {row.name}
           </AppText>
-          <AppText variant="label" style={{ color: colors.textDetail }}>
+          <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
             {row.state}
           </AppText>
-          <AppText variant="amount" style={{ color: colors.text }}>
+          <AppText variant="subsTextStrong" style={{ color: colors.text }}>
             {row.amount}
           </AppText>
         </PressScale>
@@ -76,12 +79,29 @@ export function MonthDial({ data, onOpen }: { data: SubscriptionsOverview; onOpe
   );
 }
 
+function PageButton({ icon: Icon, label, onPress, testID }: { icon: (props: IconProps) => ReactNode; label: string; /** Null at the last month there is. */ onPress: (() => void) | null; testID: string }) {
+  const { colors } = useTheme();
+  return (
+    <CirclePressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      aria-disabled={!onPress}
+      disabled={!onPress}
+      onPress={onPress ?? undefined}
+      testID={testID}
+      style={[styles.page, { backgroundColor: colors.cardAlt, opacity: onPress ? 1 : PAGE_OFF }]}
+    >
+      <Icon color={colors.text} size={18} />
+    </CirclePressable>
+  );
+}
+
 function KeyItem({ label, children }: { label: string; children: ReactNode }) {
   const { colors } = useTheme();
   return (
     <View style={styles.keyItem}>
       {children}
-      <AppText variant="micro" style={{ color: colors.textDetail }}>
+      <AppText variant="subsCaption" style={{ color: colors.textMuted }}>
         {label}
       </AppText>
     </View>
@@ -109,17 +129,17 @@ function Ring({ dial, onOpen }: { dial: MonthDialView; onOpen: (id: string) => v
 
   const middleText = (
     <>
-      <AppText variant="label" maxFontSizeMultiplier={MIDDLE_CAP} style={{ color: colors.textDetail }}>
+      <AppText variant="subsDetail" maxFontSizeMultiplier={MIDDLE_CAP} style={{ color: colors.textMuted }}>
         {middle.over}
       </AppText>
       <AppText variant="figureSmall" style={{ color: colors.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {middle.big}
       </AppText>
       <View style={styles.middleLine}>
-        <AppText variant="label" maxFontSizeMultiplier={MIDDLE_CAP} style={[styles.middleText, { color: colors.textDetail }]} numberOfLines={2}>
+        <AppText variant="subsDetail" maxFontSizeMultiplier={MIDDLE_CAP} style={[styles.middleText, { color: colors.textMuted }]} numberOfLines={2}>
           {middle.line}
         </AppText>
-        {single ? <ChevronRightIcon color={colors.textDetail} size={14} /> : null}
+        {single ? <ChevronRightIcon color={colors.textMuted} size={14} /> : null}
       </View>
     </>
   );
@@ -175,7 +195,7 @@ function Mark({ text, x, y, strong }: { text: string; x: number; y: number; stro
   const { colors } = useTheme();
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.dot, { left: x - MARK_W / 2, top: y - MARK_H / 2, width: MARK_W }]}>
-      <AppText variant="micro" maxFontSizeMultiplier={1} style={[styles.mark, { color: strong ? colors.text : colors.textDetail, fontFamily: strong ? fontFamily.semiBold : fontFamily.regular }]}>
+      <AppText variant="subsCaption" maxFontSizeMultiplier={1} style={[styles.mark, { color: strong ? colors.text : colors.textMuted, fontFamily: strong ? fontFamily.semiBold : fontFamily.regular }]}>
         {text}
       </AppText>
     </View>
@@ -219,7 +239,7 @@ function Bead({ day, label, picked, x, y, onPress }: BeadProps) {
           },
         ]}
       >
-        <AppText variant="label" maxFontSizeMultiplier={1} style={{ fontFamily: fontFamily.semiBold, color: paid ? colors.textDetail : colors.onWalletSmall }}>
+        <AppText variant="label" maxFontSizeMultiplier={1} style={{ fontFamily: fontFamily.semiBold, color: paid ? colors.textMuted : colors.onWalletSmall }}>
           {day.charges.length > 1 ? `×${day.charges.length}` : first.initials}
         </AppText>
       </PressScale>
@@ -231,20 +251,22 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   card: { borderRadius: 32, padding: 16, paddingBottom: 20 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  page: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   slot: { alignItems: 'center', marginTop: 8 },
   ring: { position: 'absolute', borderWidth: 1.5 },
   dot: { position: 'absolute' },
   above: { zIndex: 1 },
-  mark: { textAlign: 'center', letterSpacing: 0 },
-  middle: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  mark: { textAlign: 'center' },
+  middle: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   middleLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   middleText: { textAlign: 'center', flexShrink: 1 },
   bead: { width: BEAD, height: BEAD, borderRadius: BEAD / 2, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderTopWidth: 1 },
   swatch: { width: 14, height: 14, borderRadius: 4 },
-  key: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16, marginTop: 10 },
+  key: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16, marginTop: 8 },
   keyItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   keyDot: { width: 10, height: 10, borderRadius: radii.pill },
   keyRing: { borderWidth: 1.5 },
-  keyHalo: { padding: 2, borderWidth: 1.5, borderRadius: radii.pill },
+  // The halo is a ring around the dot, so it takes no room of its own.
+  keyHalo: { padding: 2, borderWidth: 1.5, borderRadius: radii.pill, margin: -3.5 },
 });

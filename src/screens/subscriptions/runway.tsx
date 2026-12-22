@@ -8,13 +8,17 @@ import { InitialsBadge } from '@/components/initials-badge';
 import { PressScale } from '@/components/press-scale';
 import type { RunwayView, StopView, StoppedView } from '@/hooks/subscription-view';
 import { RiseIn } from '@/screens/activity/entry-list';
-import { fontScaleCap, radii, tint, tintAlpha, type, useTheme } from '@/theme';
+import { fontScaleCap, type, useTheme } from '@/theme';
+
+import { PLAN_TAG_LABELS, PlanTag, planTag, useNameLines } from './countdown';
 
 const DATE_WIDTH = 44;
 const NODE_WIDTH = 36;
 const NODE = 14;
 const NODE_RING = 4;
 const RAIL = 2;
+/** Space under the last stop. The rail ends above it. */
+const RUNWAY_END = 24;
 const TEXT_INSET = DATE_WIDTH + NODE_WIDTH + 4;
 /** The least room for a name at font scale 1. With less, the amount moves under it. */
 const NAME_WIDTH = 64;
@@ -24,7 +28,7 @@ export function Runway({ rows, alone, onOpen }: { rows: RunwayView[]; alone: boo
   const { colors } = useTheme();
   if (rows.length === 0) {
     return alone ? (
-      <AppText variant="body" testID="runway-empty" style={[styles.none, { color: colors.textDetail }]}>
+      <AppText variant="subsText" testID="runway-empty" style={[styles.none, { color: colors.textMuted }]}>
         Nothing else is coming up.
       </AppText>
     ) : null;
@@ -42,7 +46,7 @@ export function Runway({ rows, alone, onOpen }: { rows: RunwayView[]; alone: boo
         }
         if (row.kind === 'month') {
           return (
-            <AppText key={row.key} variant="overline" accessibilityRole="header" accessibilityLabel={row.label} style={[styles.month, { color: colors.textDetail }]}>
+            <AppText key={row.key} variant="overline" accessibilityRole="header" accessibilityLabel={row.label} style={[styles.month, { color: colors.textMuted }]}>
               {row.label.toUpperCase()}
             </AppText>
           );
@@ -50,7 +54,7 @@ export function Runway({ rows, alone, onOpen }: { rows: RunwayView[]; alone: boo
         return (
           <View key={row.key} style={[styles.gap, { minHeight: row.height }]}>
             {row.label ? (
-              <AppText variant="body" style={{ color: colors.textDetail }}>
+              <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
                 {row.label}
               </AppText>
             ) : null}
@@ -64,15 +68,16 @@ export function Runway({ rows, alone, onOpen }: { rows: RunwayView[]; alone: boo
 function Stop({ stop, onOpen }: { stop: StopView; onOpen: (id: string) => void }) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const nameWidth = Math.ceil(NAME_WIDTH * fontScaleCap(type.body.maxScale, fontScale));
-  const tag = stop.kept ? { text: 'Kept', bg: tint(colors.success, tintAlpha.successTag), fg: colors.successInk } : stop.trial ? { text: 'Free trial', bg: tint(colors.warning, tintAlpha.warningTag), fg: colors.warningInk } : null;
+  const lines = useNameLines();
+  const nameWidth = Math.ceil(NAME_WIDTH * fontScaleCap(type.subsText.maxScale, fontScale));
+  const tag = planTag(stop);
   return (
     <View style={styles.stop}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.date}>
         <AppText variant="dayNumber" style={{ color: colors.text }}>
           {stop.day}
         </AppText>
-        <AppText variant="micro" style={{ color: colors.textDetail }}>
+        <AppText variant="subsCaption" style={{ color: colors.textMuted }}>
           {stop.weekday}
         </AppText>
       </View>
@@ -81,36 +86,30 @@ function Stop({ stop, onOpen }: { stop: StopView; onOpen: (id: string) => void }
       </View>
       <PressScale
         accessibilityRole="button"
-        accessibilityLabel={`${stop.name}${tag ? `, ${tag.text}` : ''}, ${stop.amount} ${stop.per}, ${stop.date}, ${stop.when}`}
+        accessibilityLabel={`${stop.name}${tag ? `, ${PLAN_TAG_LABELS[tag]}` : ''}, ${stop.amount} ${stop.per}, ${stop.date}, ${stop.when}`}
         onPress={() => onOpen(stop.id)}
         testID={`stop-${stop.name}`}
         containerStyle={styles.grow}
         style={[styles.plan, { backgroundColor: colors.card }]}
       >
         <InitialsBadge initials={stop.initials} accent={stop.accent} />
-        <View style={styles.facts}>
+        <View style={[styles.facts, lines > 1 && styles.wrap]}>
           <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: nameWidth }}>
-            <View style={styles.nameRow}>
-              <AppText variant="cardTitle" style={[styles.name, { color: colors.text }]} numberOfLines={2}>
+            <View style={[styles.nameRow, lines > 1 && styles.wrap]}>
+              <AppText variant="subsText" style={[styles.name, { color: colors.text }]} numberOfLines={lines}>
                 {stop.name}
               </AppText>
-              {tag ? (
-                <View style={[styles.tag, { backgroundColor: tag.bg }]}>
-                  <AppText variant="micro" style={{ color: tag.fg }}>
-                    {tag.text}
-                  </AppText>
-                </View>
-              ) : null}
+              {tag ? <PlanTag kind={tag} /> : null}
             </View>
-            <AppText variant="body" style={{ color: colors.textDetail }}>
+            <AppText variant="subsDetail" style={{ color: colors.textMuted }}>
               {stop.when}
             </AppText>
           </View>
           <View style={styles.amount}>
-            <AppText variant="amount" style={{ color: colors.text }}>
+            <AppText variant="subsName" style={{ color: colors.text }}>
               {stop.amount}
             </AppText>
-            <AppText variant="micro" style={{ color: colors.textDetail }}>
+            <AppText variant="subsCaption" style={{ color: colors.textMuted }}>
               {stop.per}
             </AppText>
           </View>
@@ -122,10 +121,11 @@ function Stop({ stop, onOpen }: { stop: StopView; onOpen: (id: string) => void }
 
 export function StoppedPlans({ plans, onOpen }: { plans: StoppedView[]; onOpen: (id: string) => void }) {
   const { colors } = useTheme();
+  const lines = useNameLines();
   if (plans.length === 0) return null;
   return (
     <View style={styles.stopped} testID="stopped-plans">
-      <AppText variant="overline" accessibilityRole="header" accessibilityLabel="Stopped" style={[styles.stoppedTitle, { color: colors.textDetail }]}>
+      <AppText variant="overline" accessibilityRole="header" accessibilityLabel="Stopped" style={[styles.stoppedTitle, { color: colors.textMuted }]}>
         STOPPED
       </AppText>
       {plans.map((plan) => (
@@ -139,12 +139,12 @@ export function StoppedPlans({ plans, onOpen }: { plans: StoppedView[]; onOpen: 
         >
           <InitialsBadge initials={plan.initials} accent={null} />
           <View style={styles.grow}>
-            <AppText variant="cardTitle" style={{ color: colors.text }} numberOfLines={2}>
+            <AppText variant="subsText" style={{ color: colors.text }} numberOfLines={lines}>
               {plan.name}
             </AppText>
             <View style={styles.meta}>
               {plan.warn ? <AlertIcon color={colors.warningInk} size={14} /> : null}
-              <AppText variant="body" style={[styles.name, { color: plan.warn ? colors.warningInk : colors.textDetail }]}>
+              <AppText variant="subsDetail" style={[styles.name, { color: plan.warn ? colors.warningInk : colors.textMuted }]}>
                 {plan.meta}
               </AppText>
             </View>
@@ -158,8 +158,8 @@ export function StoppedPlans({ plans, onOpen }: { plans: StoppedView[]; onOpen: 
 
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
-  runway: { paddingBottom: 24 },
-  rail: { position: 'absolute', left: DATE_WIDTH + (NODE_WIDTH - RAIL) / 2, top: 0, bottom: 0, width: RAIL, borderRadius: RAIL },
+  runway: { paddingBottom: RUNWAY_END },
+  rail: { position: 'absolute', left: DATE_WIDTH + (NODE_WIDTH - RAIL) / 2, top: 0, bottom: RUNWAY_END, width: RAIL, borderRadius: RAIL },
   month: { paddingTop: 4, paddingBottom: 10, paddingLeft: TEXT_INSET },
   gap: { justifyContent: 'center', paddingLeft: TEXT_INSET },
   stop: { flexDirection: 'row', alignItems: 'center' },
@@ -167,10 +167,10 @@ const styles = StyleSheet.create({
   nodeColumn: { width: NODE_WIDTH, alignItems: 'center' },
   node: { width: NODE + NODE_RING * 2, height: NODE + NODE_RING * 2, borderRadius: NODE, borderWidth: NODE_RING },
   plan: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingLeft: 10, paddingRight: 14, borderRadius: 22 },
-  facts: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
-  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6 },
+  wrap: { flexWrap: 'wrap' },
+  facts: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', columnGap: 6 },
   name: { flexShrink: 1 },
-  tag: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: radii.pill },
   amount: { alignItems: 'flex-end', marginLeft: 'auto' },
   none: { paddingLeft: 4, paddingVertical: 8 },
   stopped: { gap: 8 },

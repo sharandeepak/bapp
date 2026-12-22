@@ -50,19 +50,19 @@ export function Subscriptions() {
   return (
     <View testID="subscriptions-screen" style={[styles.fill, { backgroundColor: colors.canvas }]}>
       <StickyHeader scrolled={scroll.scrolled} style={[column, styles.header, { paddingBottom: spacing.cardGap }]}>
-        <View style={styles.grow}>
+        <View style={styles.heading}>
           <AppText variant="pageTitle" accessibilityRole="header" style={{ color: colors.text }}>
             Subscriptions
           </AppText>
           {view ? (
-            <AppText variant="body" style={{ color: colors.textDetail }} testID="subscriptions-headline">
+            <AppText variant="subsDetail" style={{ color: colors.textMuted }} testID="subscriptions-headline">
               {view.headline}
             </AppText>
           ) : null}
         </View>
         <IconButton icon={PlusIcon} accessibilityLabel="Add subscription" onPress={add} testID="subscription-add" />
       </StickyHeader>
-      <ScrollView {...scroll.scrollProps} contentContainerStyle={[column, { paddingTop: 4, paddingBottom: insets.bottom + navClearance, gap: 16 }]}>
+      <ScrollView {...scroll.scrollProps} contentContainerStyle={[column, { paddingTop: 4, paddingBottom: insets.bottom + navClearance + spacing.sectionGap, gap: 16 }]}>
         {state.status === 'loading' ? <LoadingState rows={5} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your subscriptions" line="Your data is still on this phone." onRetry={retry} /> : null}
         {view?.empty ? <EmptyRunway onAdd={add} /> : null}
@@ -139,7 +139,7 @@ function WarningStrip({ text }: { text: string }) {
   return (
     <View testID="subscriptions-warning" style={[styles.strip, { borderRadius: radii.tile, backgroundColor: tint(colors.warning, tintAlpha.warningTag) }]}>
       <AlertIcon color={colors.warningInk} size={20} />
-      <AppText variant="body" style={[styles.grow, { color: colors.text }]}>
+      <AppText variant="subsDetail" style={[styles.grow, { color: colors.text }]}>
         {fixState.status === 'error' ? `Couldn't open that page. ${fixState.error.message}` : text}
       </AppText>
       <PrimaryPill
@@ -155,9 +155,11 @@ function WarningStrip({ text }: { text: string }) {
   );
 }
 
+/** The tabs are 40 high in a 4 pt frame, so a fingertip gets 48. */
+const LENS_SLOP = { top: 4, bottom: 4 };
 /** The width of the three tabs with their icons: what is fixed, and the labels at font scale 1. */
-const LENS_FIXED = 172;
-const LENS_LABELS = 146;
+const LENS_FIXED = 168;
+const LENS_LABELS = 136;
 
 /** Three tabs with icons that hug their labels. SegmentedControl is full width and has no icons. */
 function LensSwitch({ value, onChange }: { value: Lens; onChange: (value: Lens) => void }) {
@@ -165,7 +167,7 @@ function LensSwitch({ value, onChange }: { value: Lens; onChange: (value: Lens) 
   const { windowWidth, columnInset } = useLayout();
   const { fontScale } = useWindowDimensions();
   // A narrow window or a large font has room for the labels only.
-  const icons = windowWidth - 2 * columnInset >= LENS_FIXED + LENS_LABELS * fontScaleCap(type.secondaryPill.maxScale, fontScale);
+  const icons = windowWidth - 2 * columnInset >= LENS_FIXED + LENS_LABELS * fontScaleCap(type.subsDetailStrong.maxScale, fontScale);
   return (
     <View accessibilityRole="tablist" accessibilityLabel="View" style={[styles.lenses, { backgroundColor: colors.card }]}>
       {LENSES.map(({ value: lens, label, Icon }) => {
@@ -179,10 +181,11 @@ function LensSwitch({ value, onChange }: { value: Lens; onChange: (value: Lens) 
             aria-selected={selected}
             onPress={() => onChange(lens)}
             testID={`lens-${lens}`}
+            hitSlop={LENS_SLOP}
             style={[styles.lensTab, icons && styles.lensTabIcon, { backgroundColor: selected ? colors.ink : 'transparent' }]}
           >
             {icons ? <Icon color={ink} size={18} /> : null}
-            <AppText variant="secondaryPill" style={{ color: ink }} numberOfLines={1}>
+            <AppText variant="subsDetailStrong" style={{ color: ink }} numberOfLines={1}>
               {label}
             </AppText>
           </PressScale>
@@ -195,10 +198,11 @@ function LensSwitch({ value, onChange }: { value: Lens; onChange: (value: Lens) 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
+  heading: { flex: 1, paddingLeft: 4, paddingTop: 2 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingTop: 12 },
   lens: { gap: 16 },
   strip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingLeft: 14, paddingRight: 8 },
   lenses: { alignSelf: 'flex-start', flexDirection: 'row', gap: 2, padding: 4, borderRadius: radii.pill },
-  lensTab: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, borderRadius: radii.pill },
+  lensTab: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, borderRadius: radii.pill },
   lensTabIcon: { paddingRight: 16 },
 });

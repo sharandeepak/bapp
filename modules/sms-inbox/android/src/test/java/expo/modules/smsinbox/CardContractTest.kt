@@ -43,9 +43,9 @@ class CardContractTest {
     assertEquals(listOf("food", "other"), state.wallets.map { it.id })
     assertEquals(true, state.wallets[1].isOther)
     assertEquals(-2000L, state.wallets[1].left)
-    assertEquals(listOf("instamart" to null, "swiggy" to "food"), state.brands)
+    assertEquals(listOf(CardShops("food", listOf("swiggy"), listOf("empire"), listOf("tea")), CardShops(null, listOf("instamart"), emptyList(), emptyList())), state.shops)
     assertEquals(listOf(CardHold(20000L, isoToMs("2026-12-20T04:00:00.000Z"), true, null, null)), state.holds)
-    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L, 86_400_000L, 7_200_000L), state.rules)
+    assertEquals(CardRules(600_000L, 1_800_000L, 60_000L, 5, mapOf("gpay" to "GPay", "phonepe" to "PhonePe", "paytm" to "Paytm", "cred" to "CRED", "bhim" to "BHIM"), 600_000L, 86_400_000L, 7_200_000L, listOf("pvt", "private", "ltd", "limited", "llp", "india", "inc", "co")), state.rules)
     assertEquals(86_400_000L, state.rules.freshMsFor("email"))
     assertEquals(600_000L, state.rules.freshMsFor("sms"))
     assertEquals(86_400_000L + 600_000L, state.rules.keepCardedMs)
@@ -139,13 +139,15 @@ class CardContractTest {
   }
 
   @Test
-  fun brandWallet() {
-    for (row in rows("brandWallet")) {
-      val brands = row.getJSONArray("brands").let { array ->
-        (0 until array.length()).map { array.getJSONObject(it).let { b -> b.getString("word") to text(b, "walletId") } }
-      }
-      val found = OutsideCard.brandWallet(brands, state.rules.brandPrefixMin, text(row, "payeeName"), text(row, "payeeUpiId"))
-      assertEquals(row.getString("case"), text(row, "expected"), found)
+  fun shopMatch() {
+    val contractRows = contract.getJSONObject("shopMatch")
+    // The shops go through the state parser, as the app's published list does.
+    val shops = CardStateJson.parse(JSONObject(contract.getJSONObject("state").toString()).put("shops", contractRows.getJSONArray("shops")).toString())!!.shops
+    val rows = contractRows.getJSONArray("rows")
+    for (i in 0 until rows.length()) {
+      val row = rows.getJSONObject(i)
+      val expected = if (row.isNull("expected")) null else row.getJSONObject("expected").let { ShopMatch(text(it, "walletId"), it.getString("level") == "sure") }
+      assertEquals(row.getString("case"), expected, ShopMatcher.match(shops, text(row, "payeeName"), text(row, "payeeUpiId"), state.rules))
     }
   }
 

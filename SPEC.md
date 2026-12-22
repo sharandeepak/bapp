@@ -29,7 +29,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D15 | Published on Google Play for about 10,000 users (ADR 0001). |
 | D16 | Bank email is an optional third payment signal. The phone searches up to two connected Gmail mailboxes for supported banks' alert emails with the read-only scope. No server, no Pub/Sub, no Gmail labels or filters. Email text never leaves the phone. See section 5, bank email. |
 | D17 | A tracked account (bank plus last four digits) decides which debits count, for every source that carries an account number. |
-| D18 | The wallet card opens only for a fresh outside payment: a bank SMS or UPI notification at most 10 minutes old, a bank email at most 24 hours old (design pass 1). Older debits go to their brand's wallet, or To review. |
+| D18 | The wallet card opens only for a fresh outside payment: a bank SMS or UPI notification at most 10 minutes old, a bank email at most 24 hours old (design pass 1). Older debits go to their shop's wallet when bapp is sure of the shop, or To review. |
 | D19 | Subscriptions and free trials are tracked beside wallets. Each real charge is an ordinary debit in a wallet the user picks ("Other" by default), linked to its subscription (`.scratch/subscriptions/spec.md`). |
 | D20 | bapp reminds before every subscription charge with phone notifications, 3 days before at 09:00 and the evening before at 20:00 by default, then every morning until the user answers "Keep it" or "I cancelled it". For a trial or a charge of ₹500 or more, the evening-before reminder rings as an alarm. No server. |
 | D21 | Optional calendar backup: each charge becomes an event in a phone calendar the user picks, synced by Android to Google Calendar. No new Google scope. |
@@ -44,7 +44,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | A2 | Virtual ledger. A "hold" is a pending debit, not money moved. |
 | A3 | No login, no backend in the MVP. JSON export in settings. |
 | A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
-| A5 | Wallet is suggested from a known brand in the QR's payee name or UPI ID, else from a known merchant category code. With neither, no wallet is selected and you pick one. You can change it. bapp keeps no merchant memory (design pass 1): the pick is for that payment only. |
+| A5 | Wallet is suggested from a known shop in the QR's payee name or UPI ID, else from a known merchant category code, else from a shop-type word such as "tea". With none, no wallet is selected and you pick one. You can change it. bapp keeps no merchant memory (design pass 1): the pick is for that payment only. |
 | A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. A wallet with no monthly amount ("Other") has no limit: no warning and never an overspend. |
 | A7 | Every wallet is credited on the 1st of each month. The first month gets the full amount at the end of onboarding. |
 | A8 | Each wallet has its own "Unused money" setting: expire (default) or carry over. |
@@ -74,7 +74,7 @@ type Wallet = {
   archivedAt: string | null;
 };
 
-type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping';
+type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping' | 'bills' | 'health'; // travel is shown as "Transport" and includes fuel
 
 type EntryKind = 'credit' | 'expire' | 'debit' | 'adjust';
 type EntryStatus = 'pending' | 'confirmed' | 'cancelled';
@@ -158,7 +158,7 @@ wallets
   name            text not null
   icon            text not null
   color_key       text not null
-  category_tag    text null        check in (food, groceries, entertainment, travel, shopping)
+  category_tag    text null        check in (food, groceries, entertainment, travel, shopping, bills, health)
   monthly_amount  integer not null check >= 0
   unused_money    text not null    check in (expire, carry)
   period          text not null    default 'monthly'
@@ -234,9 +234,9 @@ Settings keys: `theme` (system, light, dark), `upiApps` (ordered list), `preferr
 
 Device-only bank email state, outside the synced tables: connected mailboxes (id, address, state, connected at; in expo-sqlite's key-value store under `bapp.mailboxes`, never a token), fetch state per mailbox (last successful fetch, message ids read in the overlap window), units used this minute and today, back-off until, and unreadable-email counts per bank (the `unreadableEmails` setting). Ticket 15 adds two settings: `emailQueue` (bank email debits a fetch queued for the next scan, each with the time it was queued, kept a day) and `backgroundFetch` (the paced and gap waits a background wake still runs, the Gmail-notification request, the next scheduled fetch time, and the repeat interval Android holds). ADR 0002 adds the background log: the newest 200 lines of what the background wakes did (section 8, Background checks), in Android's SharedPreferences file `bapp_background_log`, outside the database.
 
-Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory). Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
+Migrations: `0000_init`, `0001_wallets_ledger`, `0002_payment_signals`, `0003_signal_checks`, `0004_notification_entries`, `0005_payment_signals_rename`, `0006_bank_email_columns` (bank id, account last four, mailbox id, message id), `0007_bank_email_checks` (source and verification `email`), `0008_tracked_accounts` (the table, and signal status `held`), `0009_drop_merchant_memory` (drops `merchant_memory` and `merchant_names`: bapp keeps no merchant memory), `0010_ambiguous_the_professor` (category tags `bills` and `health`). The app turns foreign keys off around migrations, because SQLite changes a CHECK only by rebuilding the table and `entries` point at `wallets`. Bank email takes two generated migrations because Drizzle's table rebuild for a changed CHECK copies columns the old table does not have yet.
 
-The outside-payment card reads a small copy of wallets, brand words and pending payments that the app writes to Android shared preferences after each change, keeps its queue of debits waiting to be placed there, and leaves its choices there for the next scan. None of it is part of the database.
+The outside-payment card reads a small copy of wallets, the shop list and pending payments that the app writes to Android shared preferences after each change, keeps its queue of debits waiting to be placed there, and leaves its choices there for the next scan. None of it is part of the database.
 
 ### Wallet entries query
 
@@ -280,7 +280,7 @@ The UPI app name on the button is your preferred app. A small chevron next to it
 - It reads bank SMS and UPI app notifications received since `lastSmsScanAt` minus 2 minutes (overlap so nothing is missed), and handles them together, oldest first. The first run after onboarding reads from `onboardedAt`.
 - SMS are read when "Read bank SMS" is on and `READ_SMS` is granted. Notifications are read when "Read payment notifications" is on and Notification access is granted. Email signals queued by a fetch are read with them (bank email, below).
 - The scan reads every source through one signal reader shape, so matching, pairing, the card and To review run once for all sources. A new source is a new reader.
-- Tracked accounts apply to every signal that names an account, before any other rule. A tracked account passes. An ignored one is dropped: saved as `ignored`, no card, not in To review, and a notification for the same payment pairs with it and is not counted either. A new or undecided one is held: saved as `held` until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review: it still confirms a payment you started in bapp and takes your card choice, but a brand never places it. Held and dropped signals are set aside before the scan places anything, so a notification for the same payment pairs with them even when it arrived first, and a To review partner moves to the same status. A card choice for a held or dropped signal is used up. Two signals that name different accounts are never the same payment. A signal with no bank (a UPI notification, an unknown SMS header) counts. Until you first pick, every account counts, and each account seen is saved as undecided so the pick can list it.
+- Tracked accounts apply to every signal that names an account, before any other rule. A tracked account passes. An ignored one is dropped: saved as `ignored`, no card, not in To review, and a notification for the same payment pairs with it and is not counted either. A new or undecided one is held: saved as `held` until you answer "Track its debits?". A signal with no account counts when you track one account at that bank, else it goes to To review: it still confirms a payment you started in bapp and takes your card choice, but the shop's name never places it. Held and dropped signals are set aside before the scan places anything, so a notification for the same payment pairs with them even when it arrived first, and a To review partner moves to the same status. A card choice for a held or dropped signal is used up. Two signals that name different accounts are never the same payment. A signal with no bank (a UPI notification, an unknown SMS header) counts. Until you first pick, every account counts, and each account seen is saved as undecided so the pick can list it.
 - "Pick the accounts to track" asks once. Home shows the note while you have not picked and an account was found. The list holds the accounts in the current budget month of bank SMS (when "Read bank SMS" is on) and in each connected mailbox's first sync, all ticked. Ticked accounts are tracked, the rest ignored. An account found after the list was shown stays undecided. Settings > Payment detection lists every account with Track and Ignore. An account found in both mailboxes is listed and tracked once. A mailbox added after the pick asks "Track its debits?" only for accounts not seen before.
 
 ### Parsing
@@ -364,11 +364,11 @@ A signal that is the same payment as one already handled joins that entry: it fi
 | Bank email naming another account than the SMS paired with a notification | Two payments. |
 | Bank email for a payment started in bapp | It confirms the payment, verification `email`. A later SMS or notification joins it. |
 | Bank email fetched 2 hours late, signal time 1 minute after a payment that auto-confirmed | It raises the payment to `email` (section 12). With a signal time more than 30 minutes after the payment started: To review. |
-| A pair in To review, then its bank email | The email joins the To review row. A brand UPI ID it brings can place the payment by brand. |
+| A pair in To review, then its bank email | The email joins the To review row. A UPI ID it brings that names a shop can place the payment. |
 
 ### No merchant memory
 
-bapp keeps no merchant memory (design pass 1). A wallet you pick on the card, in To review or on the Pay screen is used for that payment only. The next payment to the same payee is placed by its brand, else it goes to the card or To review again.
+bapp keeps no merchant memory (design pass 1). A wallet you pick on the card, in To review or on the Pay screen is used for that payment only. The next payment to the same payee is placed when bapp is sure of the shop, else it goes to the card or To review again.
 
 ### Outcomes
 
@@ -379,7 +379,7 @@ bapp keeps no merchant memory (design pass 1). A wallet you pick on the card, in
 | Payment failed in the UPI app | No SMS comes. You tap Cancel on the pending banner, or later on the entry. Money returns to the wallet. |
 | Debit SMS with no pending payment | Saved as `unassigned` and shown in To review. |
 | Notification matches | Debit becomes `confirmed`, `verification: notification`. Same toast and haptic as an SMS. |
-| Notification with no pending payment | Same steps as an SMS: card choice, brand, else To review. |
+| Notification with no pending payment | Same steps as an SMS: card choice, a shop bapp is sure of, else To review. |
 
 The "Not verified" fallback exists because some banks skip SMS for small UPI payments. For example, HDFC Bank stopped SMS alerts for UPI debits under ₹100 in 2024. Counting the spend when unsure keeps the budget on the safe side.
 
@@ -405,9 +405,9 @@ From 1 January 2027 banks may skip SMS for transactions of ₹500 or less (RBI/2
 **Beta banks.** SBI, Bank of Baroda, Union Bank, PNB, Canara Bank, Kotak, Axis Bank, Indian Bank, ICICI Bank, Bank of India, IDFC FIRST, IndusInd, YES Bank and Federal Bank have a profile but no real sample yet, so their sender addresses and wording are unconfirmed. bapp searches, reads and parses their emails like a supported bank's, with these differences:
 
 - A beta bank's email confirms or raises a payment you started in bapp, and joins an expense you added, by the usual matching rules.
-- Any other debit from it waits in To review. It never goes to its brand's wallet, also after "Track its debits?", and it never opens the wallet card, because the card adds a brand's payment even when closed. An account you ignored is still dropped, and an unanswered one is still held.
-- When it pairs with an SMS or notification of the same payment, only that signal's own payee can name the brand.
-- It takes a card choice only when you made it, not a brand the card added by itself.
+- Any other debit from it waits in To review. It never goes to its shop's wallet, even when bapp is sure of the shop, also after "Track its debits?". It never opens the wallet card, because the card adds a known shop's payment even when closed. An account you ignored is still dropped, and an unanswered one is still held.
+- When it pairs with an SMS or notification of the same payment, only that signal's own payee can name the shop.
+- It takes a card choice only when you made it, not a shop the card added by itself.
 - After Track, a held SMS or notification whose payee is the same as its beta email's waits in To review: bapp does not store which of the two named the payee.
 - An email found only through a domain has its sender checked before it is opened, so a loose Gmail match never opens another sender's email.
 - Only the email is in beta. The same bank's SMS and UPI notifications follow the normal rules.
@@ -460,7 +460,7 @@ Each wake runs what is due through the fetch limits below. Two wakes never run a
 
 **New account found.** A debit from an account not seen before is held. After a scan holds one, bapp posts "New account found: HDFC Bank XX5678" with "Track its debits?" and the buttons Track and Ignore, once per account and only after the first pick. The first time a notification is needed, bapp asks for the notification permission (section 10); denied or unavailable (web), nothing is posted. Either way the question stays at the top of Settings, and on Payment detection, until answered. Both buttons open bapp, so an answer tapped while bapp was closed still lands. Answering anywhere removes the notification.
 
-- Track places the held debits as stale debits, oldest first: each still confirms, raises or joins the bapp payment it belongs to, pairs with a signal from another source, else goes to its brand's wallet, else To review. It never opens a wallet card or takes a card choice. Then the account is tracked.
+- Track places the held debits as stale debits, oldest first: each still confirms, raises or joins the bapp payment it belongs to, pairs with a signal from another source, else goes to its shop's wallet when bapp is sure of it, else To review. It never opens a wallet card or takes a card choice. Then the account is tracked.
 - Ignore drops them (saved as `ignored`). Then the account is ignored, so its later debits are dropped too.
 - A signal from another source held with a debit (a UPI notification for the same payment) goes with it. One placed before the debit was held keeps its entry; Track raises that entry's verification.
 - The answer runs in the scan queue, so no scan holds a new debit for the account in between.
@@ -476,22 +476,23 @@ The card shows when all of these hold:
 1. Android custom build and "Display over other apps" allowed. For a bank SMS: "Read bank SMS" on and SMS permission (`READ_SMS` and `RECEIVE_SMS`). For a UPI app notification: "Read payment notifications" on and Notification access granted. Each source follows its own setting, so turning one off stops its cards even while the other is on.
 2. bapp is not on screen. When it is, the normal scan handles the SMS.
 3. The SMS passes the parsing rules above (bank sender, UPI debit, amount).
-4. The signal is not a payment you made in bapp. It fails this rule when a bapp payment is pending that started between 30 minutes before and 1 minute after it, of any amount. It also fails when a bapp payment of the same amount, pending or made with Pay and confirmed (by its notification, SMS, Paid or the 30-minute auto-confirm), has no other reference or payee UPI ID than the signal, and either has the same reference or started in that window. For a bank email the window starts 2 hours before, because a bank that prints only the date (HDFC) gives the email the time it was sent. The card's state lists confirmed Pay flow payments that started within the last 26 hours (the email's day plus 2 hours). Such a signal goes to the normal matcher, and a scan does not add it by brand either, so a payment is never counted twice. A late bank email that matches no payment goes to To review.
-5. The signal is fresh (D18). A bank SMS or UPI notification: at most 10 minutes old. A bank email: at most 24 hours old, because a fetch can run hours after the payment. Both bounds are inclusive. Every source allows a time up to 10 minutes ahead of the phone clock. A stale debit never opens a card: it goes to its brand's wallet, else To review. A fetch that finds only stale debits opens no card. A bank SMS and a UPI notification take the time they reach the phone, so a live one is always fresh. `cardFreshMs` (`src/services/outside-card.ts`) and `CardRules.freshMsFor` (Kotlin) read both windows from the published rules.
+4. The signal is not a payment you made in bapp. It fails this rule when a bapp payment is pending that started between 30 minutes before and 1 minute after it, of any amount. It also fails when a bapp payment of the same amount, pending or made with Pay and confirmed (by its notification, SMS, Paid or the 30-minute auto-confirm), has no other reference or payee UPI ID than the signal, and either has the same reference or started in that window. For a bank email the window starts 2 hours before, because a bank that prints only the date (HDFC) gives the email the time it was sent. The card's state lists confirmed Pay flow payments that started within the last 26 hours (the email's day plus 2 hours). Such a signal goes to the normal matcher, and a scan does not add it by the shop's name either, so a payment is never counted twice. A late bank email that matches no payment goes to To review.
+5. The signal is fresh (D18). A bank SMS or UPI notification: at most 10 minutes old. A bank email: at most 24 hours old, because a fetch can run hours after the payment. Both bounds are inclusive. Every source allows a time up to 10 minutes ahead of the phone clock. A stale debit never opens a card: it goes to its shop's wallet when bapp is sure of the shop, else To review. A fetch that finds only stale debits opens no card. A bank SMS and a UPI notification take the time they reach the phone, so a live one is always fresh. `cardFreshMs` (`src/services/outside-card.ts`) and `CardRules.freshMsFor` (Kotlin) read both windows from the published rules.
 6. The account is tracked, or every account still counts because you have not picked yet. A debit that names no account counts when exactly one account at its bank is tracked. The card reads the bank of an SMS from its sender header and the account from its text, as the scan does, with the tracked accounts the app last published (after every scan and after the pick).
 
 A bank email asks the card from the fetch that found it (bank email, above), when its mailbox is connected, under rules 1 to 6, in the foreground or background. A fetch sends every fresh debit in one request, oldest first; the same alert in both mailboxes asks once. While bapp is on screen the card stays shut but records the payment, so its SMS opens no card later. A signal rule 4 holds back is recorded the same way, so the next signal of that bapp payment opens no card after the payment is confirmed. A fetched bank email that the scan will join to a signal it saved already (the same reference, or the duplicate rule) asks nothing. The card keeps each payment it opened for a day and 10 minutes, so an SMS and its bank email read hours apart still ask once. The header reads "Bank email · 3 min ago", or "Bank email · 5 h ago" from an hour on.
 
 Rules 1 and 4 to 6 and the duplicate rule are one rule in TypeScript (`cardDecision`, `src/services/outside-card.ts`) and Kotlin (`CardDecision.kt`); `modules/sms-inbox/contract/card-rules.json` runs the same rows on both. The numbers and the tracked accounts reach the card in its published state, so Kotlin keeps no copy of them. A card state published before this rule existed opens no card until bapp runs again.
 
-The wallet comes from the payee's brand (below): the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
+The wallet comes from the kind of shop (below): the first active wallet with that category tag. There is no fallback to "Other": "Other" has no limit, so a silent spend there would skip every budget.
 
 | Wallet found | Card | Result |
 |--------------|------|--------|
-| By brand | The pick, with that wallet preselected and marked Suggested. | Added to that wallet even if you close the card. Add confirms it, a different wallet changes it, Not a spend ignores the SMS. |
-| No | The pick, nothing preselected: the button reads "Pick a wallet" until you pick. | A wallet adds it there, for this payment only. Not a spend ignores the SMS. Closing the card without a choice leaves it for To review. |
+| Sure of the shop | The pick, with that wallet preselected and marked Suggested. | Added to that wallet even if you close the card. Add confirms it, a different wallet changes it, Not a spend ignores the SMS. |
+| A guess | The pick, with that wallet preselected and marked Suggested. | Add confirms it, a different wallet changes it, Not a spend ignores the SMS. Closing the card adds nothing and leaves it for To review. |
+| None | The pick, nothing preselected: the button reads "Pick a wallet" until you pick. | A wallet adds it there, for this payment only. Not a spend ignores the SMS. Closing the card without a choice leaves it for To review. |
 
-**The queue.** Debits that may open a card wait in one queue on the phone (`OutsideCardStore`), oldest first. The card shows the head; with more than one, the header reads "1 of 3" and TalkBack says "Payment 1 of 3". Add or Not a spend records the choice and moves to the next debit; after the last the card closes. A debit that arrives while the card is open joins the end of the queue and never replaces the one on screen; only the count changes. Closing the card (close button, tap outside, Back) empties the queue: brand debits keep their auto choice, the rest go to To review at the next scan. The duplicate rule still asks once per payment, so the same payment is never queued twice.
+**The queue.** Debits that may open a card wait in one queue on the phone (`OutsideCardStore`), oldest first. The card shows the head; with more than one, the header reads "1 of 3" and TalkBack says "Payment 1 of 3". Add or Not a spend records the choice and moves to the next debit; after the last the card closes. A debit that arrives while the card is open joins the end of the queue and never replaces the one on screen; only the count changes. Closing the card (close button, tap outside, Back) empties the queue: debits from a shop bapp is sure of keep their auto choice, the rest go to To review at the next scan. The duplicate rule still asks once per payment, so the same payment is never queued twice.
 
 The card (design "Wallet card", `OutsideCardActivity`):
 
@@ -511,22 +512,48 @@ The card only records your choice on the phone. bapp writes the entry the next t
 When a scan saves a debit SMS that matches no bapp payment:
 
 1. A card choice for it: add it to the chosen wallet, or ignore it (Skip).
-2. No choice, but a wallet is found by brand: add it there. This also covers phones where the card could not show.
+2. No choice, but bapp is sure of the shop and it has a wallet: add it there. This also covers phones where the card could not show. A guess is never added here.
 3. Otherwise: To review, as before.
 
 Assigning a To review SMS to a wallet places that payment only. Nothing is learned for the payee.
 
 A card choice belongs to a scanned SMS when the amounts are equal and either both have the same UPI reference, or either has none and they arrived within 2 minutes of each other. A choice is used once. Choices that match nothing for 1 day are dropped.
 
-Brands (`categories.ts`). A brand matches when one of its words equals a word of the payee name or of the UPI ID before `@`, or, for words of 5 or more letters, starts one (`swiggyupi` matches `swiggy`). Case is ignored. The first brand in this order wins:
+### Which kind of shop
 
-| Tag | Words |
-|-----|-------|
-| groceries | instamart, blinkit, zepto, bigbasket, dmart, jiomart, grofers |
-| food | swiggy, zomato, eatsure, dominos, mcdonalds, starbucks, kfc |
-| travel | uber, olacabs, rapido, irctc, redbus, makemytrip, goibibo, indigo, iocl, indianoil, bpcl, hpcl, fastag |
-| shopping | amazon, flipkart, myntra, ajio, meesho, nykaa, tatacliq |
-| entertainment | bookmyshow, netflix, spotify, hotstar, jiohotstar, pvr, inox, district |
+One engine (`src/services/payee/`) turns a payee into a category. Pay, the wallet card, the scan, onboarding and Category check all use it. The list ships with the app and changes with app builds. bapp never looks a payee up online.
+
+| Order | Evidence | Level | What bapp does |
+|-------|----------|-------|----------------|
+| 1 | A shop's name in the payee name, or in the UPI ID before `@` | Sure | Adds a bank message to that category's wallet, and preselects it on Pay and the card |
+| 2 | The QR's category code (section 6). Bank messages carry none | A guess | Preselects the wallet. Never adds on its own |
+| 3 | A shop-type word, such as "tea" or "medicals" | A guess | Same as 2 |
+| 4 | Nothing | None | Nothing is selected. You pick |
+
+How a shop's name matches:
+
+- Case, spaces and punctuation are ignored. The name must start where a word starts and end where a word ends, so "Max Hospitality" is not Max Hospital. A name of 5 or more letters may also start one longer word (`swiggyupi` matches `swiggy`).
+- A letter on its own is a person's initial, so "P Uma" is not Puma. Shops that print one are listed that way: "D Mart", "Domino S".
+- The longest name wins: "Amazon Fresh" is groceries, "Amazon" is shopping.
+- Everyday words and first names that are also shops (`district`, `max`, `indigo`, `more`, `titan`) match only as the whole payee name, after "Pvt", "Ltd", "India" and other company words are dropped from its end.
+- The list also holds legal names banks print: Bundl Technologies is Swiggy, Avenue Supermarts is DMart.
+- Some payees only look like shops, such as Airtel Payments Bank. They have a list of their own, and a longer name there wins.
+
+How a shop-type word matches: whole words only, so "Chaitanya" is not "chai". It gives nothing when the payee's words point at two categories, or when one is "bank", "college", "insurance" or a similar word.
+
+Examples. The full list is `src/services/payee/shops.ts`:
+
+| Tag | Shown as | Shop names | Shop-type words |
+|-----|----------|-----------|-----------------|
+| food | Food | Swiggy, Zomato, Domino's, KFC, Starbucks | tea, cafe, restaurant, bakery |
+| groceries | Groceries | Instamart, Blinkit, Zepto, BigBasket, DMart | kirana, supermarket, vegetables, milk |
+| entertainment | Entertainment | BookMyShow, Netflix, Spotify, PVR Inox | cinema, gaming |
+| travel | Transport | Uber, Ola, Rapido, IRCTC, metro and state buses, FASTag, fuel pumps | petrol, taxi, travels, parking |
+| shopping | Shopping | Amazon, Flipkart, Myntra, Nykaa, Decathlon | textiles, footwear, jewellers |
+| bills | Bills | Airtel, Jio, BESCOM, Tata Power, Indane | electricity, recharge |
+| health | Health | Apollo Pharmacy, MedPlus, Practo, Cult.fit | pharmacy, medicals, clinic |
+
+The card reads the same list from its published state, and `card-rules.json` runs the same payees through TypeScript and Kotlin.
 
 ## 6. QR parsing and wallet suggestion
 
@@ -541,11 +568,12 @@ Brands (`categories.ts`). A brand matches when one of its words equals a word of
 
 Suggestion order (bapp keeps no merchant memory, so a payee paid before is suggested the same way):
 
-1. Brand: the words of section 5 (Brands), matched the same way against the payee name and the UPI ID before `@`, so Pay and the wallet card agree. Then the wallet with the brand's tag.
-2. For a payee with no known brand, category code to tag, then the wallet with that tag.
-3. No suggestion. Nothing is selected and you pick. "Other" is never suggested.
+1. A shop's name (section 5, Which kind of shop), so Pay and the wallet card agree. Then the wallet with the shop's tag.
+2. For a payee with no known shop name, category code to tag, then the wallet with that tag.
+3. With no useful code, a shop-type word in the name, then the wallet with that tag.
+4. No suggestion. Nothing is selected and you pick. "Other" is never suggested.
 
-A known brand decides alone: Swiggy Instamart with no groceries wallet gets no suggestion, even when its code says food. Two wallets with one tag: the first in sort order.
+A known shop decides alone: Swiggy Instamart with no groceries wallet gets no suggestion, even when its code says food. Two wallets with one tag: the first in sort order.
 
 Paying never writes anything about the merchant: the hold is the only write.
 
@@ -556,8 +584,10 @@ Codes that never suggest: missing, `0000` (personal), `7407` (small-merchant cod
 | food | 5812, 5813, 5814 |
 | groceries | 5411, 5422, 5441, 5451, 5462, 5499 |
 | entertainment | 7832, 7841, 7922, 7929, 7991, 7996, 7999, 5815, 5816, 5817, 5818 |
-| travel | 4111, 4121, 4131, 5541, 5542, 4582, 3000 to 3299 |
-| shopping | 5311, 5651, 5691, 5732, 5999 |
+| travel | 4111, 4112, 4121, 4131, 4582, 4722, 4784, 5541, 5542, 7523, 3000 to 3299 |
+| shopping | 5137, 5262, 5311, 5331, 5651, 5691, 5732, 5977, 5999 |
+| bills | 4814, 4899, 4900 |
+| health | 5912, 8011, 8021, 8062, 8071, 8099 |
 
 ## 7. Flows
 
@@ -581,9 +611,17 @@ Three screens, then Home. One progress bar of three ("n of 3"). Screen 3 runs on
 
 Continue on the last screen saves wallets and UPI apps, runs the first cycle, fires the success haptic and lands on Home with the toast "Your wallets are ready."
 
+**Where it goes.** After bank SMS is allowed, Continue opens one extra screen before the next step. Continue also turns Read bank SMS on, for a phone that allowed SMS outside this step. It is not a numbered step. It shows your UPI debits of the last 30 days from bank SMS. They are read on the phone, never saved and never added to a wallet.
+
+- The total and the number of payments, then bubbles. A bubble's area is its money, with a floor so its text fits.
+- One bubble per category when bapp recognises at least 60% of the money and at least 3 categories. Otherwise one per shop, the top 5. "Everything else" holds the rest and comes last, so the bubbles add up to the total.
+- Tapping a bubble lists its shops, at most 5, then "and N more".
+- "Add a wallet for these?" offers up to 3 categories you have no wallet for, each at least 5% of the money. The amount is what you spent, rounded up to ₹100. A box adds the wallet to your list and a second tap takes it out.
+- States: loading, "Bank SMS is off", "No UPI payments found", an error with Try again. Continue always works.
+
 **Finish setup card.** Home shows a "Finish setup" card under the summary in the Android custom build, with a count chip ("2 left") and a close button. It has one row per item still off: Allow bank SMS, Connect Gmail (no mailbox), Instant email alerts (a mailbox and no Notification access), and Show the wallet card ("Asks which wallet over your UPI app."; Display over other apps not allowed). A row does what its onboarding row does; Show the wallet card opens "Display over other apps", with the Autostart note for Xiaomi, Oppo and Vivo. A row leaves when its item turns on. The card hides when no row is left, and for good after close (`setupHidden`). Every item stays in Settings > Payment detection.
 
-**Wallet card offer.** The first time you assign a payment made outside bapp to a wallet (To review, or a brand wallet you change) while Display over other apps is not allowed, a sheet asks "Show this as a card over your UPI app next time?" with "Show the card" (opens the system page) and "Not now". It asks once (`cardOffered`).
+**Wallet card offer.** The first time you assign a payment made outside bapp to a wallet (To review, or a suggested wallet you change) while Display over other apps is not allowed, a sheet asks "Show this as a card over your UPI app next time?" with "Show the card" (opens the system page) and "Not now". It asks once (`cardOffered`).
 
 Camera is not asked in onboarding. Scan asks on first open.
 
@@ -652,6 +690,7 @@ Expo Router file routes.
 | `/onboarding/welcome` | Welcome (screen 1) |
 | `/onboarding/wallets` | Your wallets, with the UPI apps row and sheet (screen 2) |
 | `/onboarding/track` | Track payments (screen 3, Android custom build) |
+| `/onboarding/spending` | Where it goes (F1), after bank SMS is allowed |
 | `/(tabs)/index` | Home: total left, Refresh (bank email), "Pick the accounts to track" note until you pick, Finish setup card (F1), pending banner, wallet cards under a Wallets heading with an "All wallets" link, Scan button, recent entries |
 | `/(tabs)/review` | To review |
 | `/(tabs)/settings` | Settings |
@@ -660,6 +699,7 @@ Expo Router file routes.
 | `/settings/payment-detection` | Payment detection |
 | `/settings/tracked-accounts` | Pick the accounts to track |
 | `/settings/background-checks` | Background checks |
+| `/settings/category-check` | Category check |
 | `/scan` | Scan (modal) |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |
@@ -721,6 +761,15 @@ Shows what bapp did while closed, read from the background log, so you can see o
 - Clear empties the log after one tap.
 - A line holds a time, an event and counts only: never email text, a sender, an address or a mailbox. It stays on the phone: not in Export, not synced. Clear empties it.
 - States: loading, "No background checks yet" when empty, an error with Retry. Off Android the log stays empty.
+
+### Category check screen
+
+Opened from the Background checks screen. It shows how well bapp knows your shops, on your own last 30 days of bank SMS. UPI debits only.
+
+- One row per shop, the most money first: name, category ("Food", or "Food, a guess"), number of payments and amount. Tap a row to mark its category wrong. A shop bapp does not recognise has nothing to mark.
+- Numbers, counted in payments: Right when sure, Right when guessing, Payments recognised, Money recognised, and Scanned QRs that name the kind of shop. Each shows a percent rounded down and its counts, or "None yet".
+- Marks and numbers live on the screen only. Nothing is saved, sent or exported.
+- States: loading, "Bank SMS is off", "No UPI payments found", an error with Try again.
 
 ## 9. Theming, motion and haptics
 
@@ -850,7 +899,9 @@ src/
     ledger.ts                balance, spentInPeriod, createHold, confirm, cancel
     cycle.ts                 periodKey, runCycle
     upiQr.ts                 parseUpiQr
-    categories.ts            code-to-tag table, suggestWallet
+    categories.ts            code-to-tag table
+    payee/                   shop list, match rule, shopKind, suggest
+    spending.ts              last 30 days of bank SMS by shop: Where it goes, Category check
     sms/parse.ts             parseBankSms
     sms/match.ts             matchSmsToHolds, autoConfirmExpired
   data/
@@ -920,7 +971,7 @@ src/
 - Database write fails: show an error banner with retry. Never drop an entry silently.
 - Outside-payment card, bapp payment pending with a different amount: no card (rule 4). The SMS goes to To review, and the pending payment auto-confirms after 30 minutes as usual.
 - Payment made with Pay, confirmed by its GPay notification, Paid or the auto-confirm; its bank email fetched up to a day later by the background job: no card (rule 4). The email joins the payment.
-- Payment made with Pay, its HDFC email sent 40 minutes later: no card (rule 4). The email is past the 30-minute match window, so it waits in To review and is not added by brand.
+- Payment made with Pay, its HDFC email sent 40 minutes later: no card (rule 4). The email is past the 30-minute match window, so it waits in To review and is not added to a wallet.
 - Payment made with Pay for ₹200, then a ₹200 payment to another UPI ID 10 minutes later outside bapp: its SMS opens a card. A bank email that masks the UPI ID gets no card within 2 hours of the Pay payment; it goes to To review.
 - Outside payment whose SMS reached bapp late (no card) and was saved by a scan, then its bank email: no card. The email joins the saved SMS.
 - Outside-payment card, bapp opened before you choose: the SMS is saved for To review. Your later choice still applies at the next scan.
@@ -933,7 +984,7 @@ src/
 - Notification listener disconnected (force stop): no notifications until bapp opens, which asks Android to reconnect it. SMS still work.
 - A notification with no UPI ID and a name you assigned before: nothing is remembered, so it goes to the card or To review again.
 - Bank email arrives 2 hours after a payment started in bapp: the payment auto-confirmed at 30 minutes as Not verified. The email matches by signal time and raises verification to `email`.
-- Bank email found by the night schedule, signal time 90 minutes ago: still fresh for a bank email, so it joins the card queue. 25 hours ago: stale, no card; its brand places it, else To review.
+- Bank email found by the night schedule, signal time 90 minutes ago: still fresh for a bank email, so it joins the card queue. 25 hours ago: stale, no card; a shop bapp is sure of places it, else To review.
 - Same bank alert in both connected mailboxes: one signal.
 - Gmail notification arrives 1 minute after a scheduled fetch: the fetch runs when the 2-minute gap ends.
 - A scheduled run whose JS never starts (task not found): nothing fetched; the next run 30 minutes or 2 hours later tries again. The log shows "Background task not found".

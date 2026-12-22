@@ -1,8 +1,10 @@
 // Onboarding step 7, design `onb-7`: bank SMS as a backup (SPEC.md F1 step 7, section 10). Allow
 // opens the Android SMS dialog and turns "Read bank SMS" on; "Allowed" crossfades in.
+import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
+import { useAction } from '@/hooks/use-action';
 import { permissionCardView } from '@/hooks/use-camera-permission';
 import { useHaptics } from '@/hooks/use-haptics';
 import { useOnboardingNav } from '@/hooks/use-onboarding';
@@ -10,24 +12,36 @@ import { useSmsPermission } from '@/hooks/use-sms-permission';
 import { fontFamily, useTheme } from '@/theme';
 
 import { OnboardingFrame } from './frame';
-import { AllowBlock, Card, CheckLine, goToStep, WarningNote } from './parts';
+import { AllowBlock, Card, CheckLine, goToStep, SPENDING_HREF, WarningNote } from './parts';
 
 export function OnboardingSms() {
   const { colors } = useTheme();
   const haptics = useHaptics();
   const nav = useOnboardingNav('sms');
   const sms = useSmsPermission();
+  const turnOn = useAction(sms.request);
+
+  const view = sms.state.status === 'ready' ? permissionCardView(sms.state.data) : sms.state.status;
 
   const next = () => {
+    // A second tap while the setting saves would push "Where it goes" twice.
+    if (turnOn.isRunning()) return;
     void haptics.impact('light');
-    goToStep(nav.next);
+    if (view !== 'allowed') {
+      goToStep(nav.next);
+      return;
+    }
+    // SMS may have been allowed outside this step (App info, an earlier setup), which leaves "Read
+    // bank SMS" off. Asking again shows no dialog and turns it on. A failed save shows on the card.
+    void turnOn.run().then((permission) => {
+      if (permission) router.push(SPENDING_HREF);
+    });
   };
   const allow = () => {
     void haptics.impact('light');
     void sms.request().catch(() => undefined);
   };
 
-  const view = sms.state.status === 'ready' ? permissionCardView(sms.state.data) : sms.state.status;
   const bold = { fontFamily: fontFamily.semiBold, color: colors.text };
 
   return (

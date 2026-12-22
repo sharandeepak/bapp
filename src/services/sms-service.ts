@@ -344,7 +344,7 @@ function linkedPayments(signals: PaymentSignal[]): PaymentSignal[][] {
 }
 
 /** Every outgoing entry that started inside `window`; the planner keeps the confirmed debits. */
-async function debitsBetween(entries: EntriesRepository, window: TimeWindow): Promise<Entry[]> {
+export async function debitsBetween(entries: EntriesRepository, window: TimeWindow): Promise<Entry[]> {
   const found: Entry[] = [];
   let cursor: string | null = null;
   do {

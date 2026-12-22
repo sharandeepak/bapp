@@ -121,7 +121,7 @@ describe('ReviewService.assign learns nothing', () => {
     await services.review.assign('s1', 'fun');
     const qr = parseUpiQr('upi://pay?pa=q123456@ybl&pn=Shop&mc=5812');
     if (!qr.ok) throw new Error('bad QR');
-    await expect(services.payments.prepare(qr.qr)).resolves.toMatchObject({ suggestion: null });
+    await expect(services.payments.prepare(qr.qr)).resolves.toMatchObject({ suggestion: { walletId: null } });
   });
 
   it('a pair saved by an earlier scan gives the entry sms verification and the reference', async () => {

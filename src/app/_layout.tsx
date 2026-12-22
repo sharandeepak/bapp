@@ -89,6 +89,7 @@ function RootStack() {
           <Stack.Screen name="settings/payment-detection" />
           <Stack.Screen name="settings/tracked-accounts" />
           <Stack.Screen name="settings/background-checks" />
+          <Stack.Screen name="settings/category-check" />
           <Stack.Screen name="quick-add" options={sheet} />
         </Stack.Protected>
       </Stack>

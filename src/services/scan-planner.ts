@@ -7,8 +7,8 @@ import type { PaymentSignal, CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { isBetaEmail } from './bank-profiles';
-import { knownWallet } from './categories';
 import { bappHolds, CARD_RULES, choiceForSms, isOwnChoice, isStaleChoice, nearHold } from './outside-card';
+import { suggest } from './payee';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
 import { repeatedAlerts, type AlertFields } from './same-alert';
@@ -262,7 +262,7 @@ class ScanPlan {
   /**
    * `planRelease`: released signals whose held row carries a beta bank email's payee, by id, with
    * the payee that is left without it (SPEC.md section 5, beta banks: only the signal's own payee
-   * can name the brand).
+   * can name the shop).
    */
   private readonly ownPayees = new Map<string, Payee>();
 
@@ -429,7 +429,7 @@ class ScanPlan {
    * raises the verification of the partner's entry while that entry is still confirmed. A partner
    * still in To review is placed now: by its card choice or this signal's, else by brand
    * with the merged details. With a beta bank's email among the payment's signals, only the
-   * new signal's own payee can name the brand, and not when it is that email.
+   * new signal's own payee can name the shop, and not when it is that email.
    */
   private *pair(row: PaymentSignal, partner: PaymentSignal): Steps<PaymentSignal | null> {
     // The partner may hold a payee an earlier beta email filled in, so its other signals count too.
@@ -528,13 +528,14 @@ class ScanPlan {
   /**
    * A saved signal: the card choice's wallet, else its brand's wallet (skipped when it may be a bapp
    * payment, rule 4, or with `review`: the account is unclear, or a beta bank's email), else it stays
-   * in To review (null). `payee`: the signal whose payee names the brand.
+   * in To review (null). `payee`: the signal whose payee names the shop.
    */
   private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review: boolean, payee: Payee): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
     if (!wallet && !review && !nearHold(bappHolds(pending, [...this.input.confirmed, ...this.paid], null), { ...row, at: row.receivedAt }, CARD_RULES)) {
-      const known = knownWallet({ wallets: this.input.wallets, payeeName: payee.payeeName, payeeUpiId: payee.payeeUpiId });
-      wallet = known ? this.activeWallet(known.walletId) : null;
+      // Only a shop known by name is added on its own. A guess waits in To review for a tap.
+      const known = suggest({ name: payee.payeeName, upiId: payee.payeeUpiId, code: null }, this.input.wallets);
+      wallet = known.confidence === 'sure' && known.walletId !== null ? this.activeWallet(known.walletId) : null;
     }
     return wallet ? yield* this.assign(row, wallet) : null;
   }
@@ -634,7 +635,7 @@ class ScanPlan {
 
   /**
    * Takes the best free choice for `sms`. A beta bank's email takes only one you made: it opens no
-   * card, so a brand the card added by itself is another signal's.
+   * card, so a shop the card added by itself is another signal's.
    */
   private take(sms: PaymentSignal): CardChoice | null {
     const choice = choiceForSms(isBetaEmail(sms) ? this.free.filter((c) => c.by === 'user') : this.free, sms);

@@ -11,7 +11,7 @@ data class CardState(
   val theme: String, // "system", "light" or "dark": the app's theme setting
   val resetsAtMs: Long?, // when the period ends and wallets reset
   val wallets: List<CardWallet>,
-  val brands: List<Pair<String, String?>>, // word to wallet id; null when its tag has no wallet, so the word still wins
+  val shops: List<CardShops>, // the shop list, one group per category with its wallet
   val holds: List<CardHold>, // rule 4: bapp payments, pending or confirmed by the Pay flow
   val rules: CardRules,
   val accounts: CardAccounts = CardAccounts(picked = false, list = emptyList()), // rule 6, tracked accounts
@@ -44,11 +44,12 @@ data class CardRules(
   val samePaymentMs: Long, // duplicate rule window, inclusive
   val holdBeforeMs: Long, // rule 4: a bapp payment started up to this long before the signal hides the card
   val holdAfterMs: Long, // or up to this long after it
-  val brandPrefixMin: Int, // brand words this long or longer also match the start of a longer word
+  val brandPrefixMin: Int, // shop names this long or longer also match the start of a longer word
   val appNames: Map<String, String>, // UPI app id to the name the card shows ("GPay")
   val freshMs: Long, // rule 5: a bank SMS or UPI notification at most this old opens a card; every source allows this much ahead of the clock
   val emailFreshMs: Long = freshMs, // rule 5 for a bank email (a day), inclusive
   val emailHoldBeforeMs: Long = holdBeforeMs, // rule 4 for a bank email of the same amount: a bapp payment started up to this long before it
+  val companyWords: List<String> = emptyList(), // dropped from the end of a payee name before it is compared whole
 ) {
   /** Rule 5's window for `source` (`cardFreshMs` in src/services/outside-card.ts). */
   fun freshMsFor(source: String): Long = if (source == "email") emailFreshMs else freshMs
@@ -217,7 +218,8 @@ object CardStateJson {
     // A copy written before the rules were published opens no card until the app publishes again.
     val rules = parseRules(o.optJSONObject("rules") ?: return null) ?: return null
     val wallets = o.optJSONArray("wallets") ?: JSONArray()
-    val brands = o.optJSONArray("brands") ?: JSONArray()
+    // A copy written before the shop list was published names no wallet: the card asks for every debit.
+    val shops = o.optJSONArray("shops") ?: JSONArray()
     val holds = o.optJSONArray("holds") ?: JSONArray()
     val accounts = o.optJSONObject("accounts") ?: JSONObject()
     val accountList = accounts.optJSONArray("list") ?: JSONArray()
@@ -245,10 +247,9 @@ object CardStateJson {
           isOther = w.optBoolean("isOther", false),
         )
       },
-      brands = (0 until brands.length()).mapNotNull { i ->
-        val b = brands.optJSONObject(i) ?: return@mapNotNull null
-        val word = textOrNull(b, "word") ?: return@mapNotNull null
-        word to textOrNull(b, "walletId")
+      shops = (0 until shops.length()).mapNotNull { i ->
+        val s = shops.optJSONObject(i) ?: return@mapNotNull null
+        CardShops(textOrNull(s, "walletId"), strings(s, "brands"), strings(s, "names"), strings(s, "words"))
       },
       // A copy written before confirmed payments were published has no `pending` key: every hold is pending.
       holds = (0 until holds.length()).mapNotNull { i ->
@@ -294,7 +295,14 @@ object CardStateJson {
       freshMs = freshMs,
       emailFreshMs = emailFreshMs,
       emailHoldBeforeMs = emailHoldBeforeMs,
+      companyWords = strings(o, "companyWords"),
     )
+  }
+
+  /** The strings of an array field; empty when it is missing. */
+  private fun strings(o: JSONObject, key: String): List<String> {
+    val array = o.optJSONArray(key) ?: return emptyList()
+    return (0 until array.length()).mapNotNull { array.optString(it).takeIf { text -> text.isNotEmpty() } }
   }
 
   /** A non-empty string field, or null when missing or JSON null (optString would return "null"). */
@@ -314,8 +322,9 @@ object CardStateJson {
 
 /**
  * One payment waiting on the card (design pass 1, wallet card queue). `choiceId` is the id its
- * choice is recorded under, so Add on a brand card replaces the auto choice. `knownWalletId` is the
- * brand's wallet, preselected and already recorded as an auto choice.
+ * choice is recorded under, so Add on a known shop's card replaces the auto choice. `knownWalletId` is the
+ * known shop's wallet, preselected and already recorded as an auto choice. `guessedWalletId` is the
+ * wallet of a shop-type word: preselected, and recorded only when you tap Add.
  */
 data class QueuedCard(
   val choiceId: String,
@@ -327,6 +336,7 @@ data class QueuedCard(
   val receivedAtMs: Long,
   val sourceLabel: String?,
   val knownWalletId: String?,
+  val guessedWalletId: String? = null,
 ) {
   /** What the card shows for the payee: the name, else the UPI ID. */
   val payeeLabel: String? get() = payeeName ?: payeeUpiId
@@ -372,6 +382,7 @@ object CardQueue {
           put("receivedAtMs", c.receivedAtMs)
           put("sourceLabel", c.sourceLabel ?: JSONObject.NULL)
           put("knownWalletId", c.knownWalletId ?: JSONObject.NULL)
+          put("guessedWalletId", c.guessedWalletId ?: JSONObject.NULL)
         },
       )
     }
@@ -402,6 +413,7 @@ object CardQueue {
           receivedAtMs = c.optLong("receivedAtMs", 0L),
           sourceLabel = text(c, "sourceLabel"),
           knownWalletId = text(c, "knownWalletId"),
+          guessedWalletId = text(c, "guessedWalletId"),
         )
       }
       if (cards.isEmpty()) QueueState.EMPTY else QueueState(o.optInt("done", 0).coerceAtLeast(0), cards)

@@ -29,8 +29,10 @@ export const CATEGORY_LABELS: Record<CategoryTag, string> = {
   food: 'Food',
   groceries: 'Groceries',
   entertainment: 'Entertainment',
-  travel: 'Travel',
+  travel: 'Transport',
   shopping: 'Shopping',
+  bills: 'Bills',
+  health: 'Health',
 };
 
 /** The fixed "Other" wallet's name. Onboarding shows it locked; drafts cannot take its name. */

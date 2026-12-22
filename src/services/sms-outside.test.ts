@@ -98,6 +98,16 @@ describe('SmsService.scanAndMatch outside payments', () => {
       expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
     },
     {
+      case: 'a guess from a shop-type word is never added, though Food exists: To review',
+      setup: { inbox: [sms('s1', { upi: null, name: 'SHARMA TEA STALL' })] },
+      expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
+    },
+    {
+      case: 'a person whose name holds a shop name: To review',
+      setup: { inbox: [sms('s1', { upi: null, name: 'WENDY S' })] },
+      expected: { s1: { status: 'unassigned', walletId: null } }, choicesLeft: [],
+    },
+    {
       case: 'your card pick: added there',
       setup: { inbox: [sms('s1', { upi: 'q123456@ybl' })], choices: [choice('c1', { walletId: 'fun' })] },
       expected: { s1: { status: 'assigned', walletId: 'fun' } }, choicesLeft: [],
@@ -287,8 +297,9 @@ describe('SmsService.publishCardState', () => {
     });
     await services.sms.publishCardState();
     expect(walletCard.published?.holds).toEqual([{ amount: 20000, startedAt: '2026-12-20T04:30:00.000Z', pending: true, upiRef: null, payeeUpiId: null }]);
-    expect(walletCard.published?.brands.slice(0, 1)).toEqual([{ word: 'instamart', walletId: null }]);
-    expect(walletCard.published?.brands).toContainEqual({ word: 'swiggy', walletId: 'food' });
+    const walletFor = (brand: string) => walletCard.published?.shops.find((s) => s.brands.includes(brand))?.walletId;
+    expect(walletFor('swiggy')).toBe('food');
+    expect(walletFor('instamart')).toBeNull();
   });
 
   // .scratch/bank-email/issues/04: the card reads its rule numbers from the published state.
@@ -300,6 +311,7 @@ describe('SmsService.publishCardState', () => {
       holdBeforeMs: 30 * 60_000,
       holdAfterMs: 60_000,
       brandPrefixMin: 5,
+      companyWords: ['pvt', 'private', 'ltd', 'limited', 'llp', 'india', 'inc', 'co'],
       appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' },
       freshMs: 10 * 60_000,
       emailFreshMs: 24 * 60 * 60_000,

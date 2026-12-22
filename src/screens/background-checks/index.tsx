@@ -2,7 +2,8 @@
 // bank email checks run with bapp closed. Today's fetch count, then the background log newest first,
 // each line with its local time, and Clear. Lines hold counts and fixed words only. Up to 200 lines,
 // so a FlatList: @expo/ui List renders every row natively and is meant for short, fixed groups.
-import { FlatList, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { SecondaryPill } from '@/components/button';
@@ -60,6 +61,26 @@ export function BackgroundChecks() {
           {"Couldn't clear the log. Try again."}
         </AppText>
       ) : null}
+      <View style={[styles.summary, { backgroundColor: colors.card, borderRadius: radii.card }]}>
+        <View style={styles.summaryText}>
+          <AppText variant="body" style={{ color: colors.text }}>
+            Category check
+          </AppText>
+          <AppText variant="label" style={{ color: colors.textMuted }}>
+            How well bapp knows your shops
+          </AppText>
+        </View>
+        <SecondaryPill
+          label="Open"
+          surface="card"
+          onPress={() => {
+            haptics.impact('light');
+            router.push('/settings/category-check');
+          }}
+          accessibilityLabel="Open Category check"
+          testID="category-check-open"
+        />
+      </View>
     </View>
   );
 
@@ -67,15 +88,15 @@ export function BackgroundChecks() {
     <View style={[styles.fill, { backgroundColor: colors.canvas }]} testID="background-checks-screen">
       <SubScreenHeader title="Background checks" />
       {state.status === 'loading' ? (
-        <View style={column}>
+        <ScrollView contentContainerStyle={column}>
           {header}
           <LoadingState rows={4} />
-        </View>
+        </ScrollView>
       ) : state.status === 'error' ? (
-        <View style={column}>
+        <ScrollView contentContainerStyle={column}>
           {header}
           <ErrorState title="Couldn't read the log" line={state.error.message} onRetry={log.retry} testID="background-checks-error" />
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={state.data.lines}

@@ -82,7 +82,7 @@ function emailReader(queue: EmailSignalQueue): SignalReader {
 }
 
 /** Debit SMS from the inbox, parsed. Other messages are dropped here and never stored. */
-function smsSignals(inbox: InboxSms[]): ReadSignal[] {
+export function smsSignals(inbox: InboxSms[]): ReadSignal[] {
   return inbox.flatMap((message) => {
     const parsed = parseBankSms(message.sender, message.body, message.receivedAt);
     return parsed ? [{ ...parsed, ...NO_ORIGIN, ...parseSmsAccount(message.sender, message.body), id: message.id, receivedAt: message.receivedAt, sender: message.sender.trim(), source: 'sms' as const, app: null }] : [];

@@ -33,7 +33,7 @@ export const wallets = sqliteTable(
   },
   (t) => [
     check('wallets_color_key', sql`${t.colorKey} in ('lavender', 'apricot', 'teal', 'lime', 'coral', 'sky', 'rose', 'sand')`),
-    check('wallets_category_tag', sql`${t.categoryTag} is null or ${t.categoryTag} in ('food', 'groceries', 'entertainment', 'travel', 'shopping')`),
+    check('wallets_category_tag', sql`${t.categoryTag} is null or ${t.categoryTag} in ('food', 'groceries', 'entertainment', 'travel', 'shopping', 'bills', 'health')`),
     check('wallets_monthly_amount', sql`${t.monthlyAmount} >= 0`),
     check('wallets_unused_money', sql`${t.unusedMoney} in ('expire', 'carry')`),
     check('wallets_period', sql`${t.period} in ('monthly')`),

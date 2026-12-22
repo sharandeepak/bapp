@@ -71,6 +71,13 @@
       "when": 1797326353033,
       "tag": "0009_drop_merchant_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797943995202,
+      "tag": "0010_ambiguous_the_professor",
+      "breakpoints": true
     }
   ]
 }

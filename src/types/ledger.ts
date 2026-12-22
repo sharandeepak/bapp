@@ -10,8 +10,9 @@ export type PeriodKey = string;
 export type WalletColorKey = 'lavender' | 'apricot' | 'teal' | 'lime' | 'coral' | 'sky' | 'rose' | 'sand';
 export const WALLET_COLOR_KEYS: readonly WalletColorKey[] = ['lavender', 'apricot', 'teal', 'lime', 'coral', 'sky', 'rose', 'sand'];
 
-export type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping';
-export const CATEGORY_TAGS: readonly CategoryTag[] = ['food', 'groceries', 'entertainment', 'travel', 'shopping'];
+/** `travel` is shown as "Transport" (`CATEGORY_LABELS`). The stored value stays, so saved wallets need no change. */
+export type CategoryTag = 'food' | 'groceries' | 'entertainment' | 'travel' | 'shopping' | 'bills' | 'health';
+export const CATEGORY_TAGS: readonly CategoryTag[] = ['food', 'groceries', 'entertainment', 'travel', 'shopping', 'bills', 'health'];
 
 export type UnusedMoney = 'expire' | 'carry';
 export type WalletPeriod = 'monthly';

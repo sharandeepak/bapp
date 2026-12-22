@@ -122,8 +122,8 @@ export type CardState = {
    * its choices that no scan has applied yet.
    */
   wallets: CardWallet[];
-  /** Every brand word in match order, resolved to an active wallet, or null when its tag has none. */
-  brands: { word: string; walletId: string | null }[];
+  /** The shop list, one group per category, each with its active wallet or null when it has none. */
+  shops: CardShops[];
   /**
    * Payments made in bapp that a signal may belong to (rule 4): every pending debit, and Pay flow
    * debits confirmed within `holdKeepMs`. A signal that fits one opens no card.
@@ -139,6 +139,9 @@ export type CardState = {
   /** The rule numbers the card applies, so Kotlin keeps no copy of them. */
   rules: CardRules;
 };
+
+/** One group of the shop list (`src/services/payee/shops.ts`) with the wallet its payments go to. */
+export type CardShops = { walletId: string | null; brands: string[]; names: string[]; words: string[] };
 
 /**
  * A payment made in bapp, as rule 4 sees it. `pending` false: the Pay flow payment is confirmed.
@@ -162,8 +165,10 @@ export type CardRules = {
    * Some banks (HDFC) print only the date, so the email's time is when it was sent, which can be late.
    */
   emailHoldBeforeMs: number;
-  /** Brand words this long or longer also match the start of a longer word. */
+  /** Shop names this long or longer also match the start of a longer word. */
   brandPrefixMin: number;
+  /** Words dropped from the end of a payee name ("Limited") before it is compared whole. */
+  companyWords: string[];
   /** UPI app id to the name the card shows ("GPay"). */
   appNames: Record<UpiAppId, string>;
   /**

@@ -5,6 +5,7 @@ export { OnboardingHowItWorks } from './how-it-works';
 export { OnboardingNotifications } from './notifications';
 export { OnboardingNotificationsHelp } from './notifications-help';
 export { OnboardingSms } from './sms';
+export { OnboardingSpending } from './spending';
 export { OnboardingUpiApps } from './upi-apps';
 export { OnboardingUpiNotifications } from './upi-notifications';
 export { OnboardingWalletCard } from './wallet-card';

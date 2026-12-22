@@ -41,6 +41,8 @@ export type ThemeColors = {
   wallet: Record<WalletAccent, string>;
   /** Text and icon colour on a solid wallet accent. */
   onWallet: Record<WalletAccent, string>;
+  /** Small text on any solid wallet accent, such as a spending bubble. 5:1 or more on all eight, where white on lavender and teal is under 3.5:1. Near black in both schemes. */
+  onWalletSmall: string;
 };
 
 const onWallet: Record<WalletAccent, string> = {
@@ -96,6 +98,7 @@ export const lightColors: ThemeColors = {
     sand: '#CDBA9A',
   },
   onWallet,
+  onWalletSmall: '#1B1B1D',
 };
 
 export const darkColors: ThemeColors = {
@@ -140,6 +143,7 @@ export const darkColors: ThemeColors = {
     sand: '#D6C6AA',
   },
   onWallet,
+  onWalletSmall: '#1B1B1D',
 };
 
 /**

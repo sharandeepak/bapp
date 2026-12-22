@@ -1,11 +1,11 @@
 import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
-import { openDatabaseAsync } from 'expo-sqlite';
+import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
 import * as schema from './schema';
 
 export const DATABASE_NAME = 'bapp.db';
 
-export type AppDb = ExpoSQLiteDatabase<typeof schema>;
+export type AppDb = ExpoSQLiteDatabase<typeof schema> & { $client: SQLiteDatabase };
 
 let opening: Promise<AppDb> | null = null;
 

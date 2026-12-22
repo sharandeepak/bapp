@@ -2,13 +2,12 @@ package expo.modules.smsinbox
 
 /**
  * SPEC.md section 5, payments made outside bapp: when the card shows and which wallet it names.
- * Mirrors `knownWallet` and `brandWallet` in src/services/categories.ts; the app resolves brand
- * words to wallets before it publishes, so this only matches words. The rule numbers come from the
- * published state (`CardRules`), and modules/sms-inbox/contract/card-rules.json checks both sides.
+ * The app publishes its shop list with a wallet for each category, so `ShopMatcher` only matches
+ * words. The rule numbers come from the published state (`CardRules`), and
+ * modules/sms-inbox/contract/card-rules.json checks both sides.
  */
 object OutsideCard {
   private const val MAX_TILES = 4
-  private val SPLIT = Regex("[^a-z0-9]+")
   private val SPLIT_KEEP_CASE = Regex("[^A-Za-z0-9]+")
 
   /**
@@ -33,19 +32,12 @@ object OutsideCard {
   private fun sameText(a: String?, b: String?) = a == null || b == null || a.equals(b, ignoreCase = true)
 
   /**
-   * The first brand word that matches. Null when none does, or when the first matching word's tag
-   * has no wallet (its wallet id is null). bapp keeps no merchant memory (design pass 1).
+   * The wallet the payee names, or null when its kind is unknown or has no active wallet. `sure`
+   * false is a guess: the card preselects it and records nothing (`suggest` in src/services/payee).
    */
-  fun knownWallet(state: CardState, sms: DebitSms): String? {
-    val active = state.wallets.map { it.id }.toSet()
-    return brandWallet(state.brands, state.rules.brandPrefixMin, sms.payeeName, sms.payeeUpiId)?.takeIf { it in active }
-  }
-
-  /** The wallet of the first brand word in `brands` order that matches the payee, or null (`brandWallet` in categories.ts). */
-  fun brandWallet(brands: List<Pair<String, String?>>, prefixMin: Int, payeeName: String?, payeeUpiId: String?): String? {
-    val words = payeeWords(payeeName, payeeUpiId)
-    if (words.isEmpty()) return null
-    return brands.firstOrNull { (word, _) -> words.any { wordMatches(word, it, prefixMin) } }?.second
+  fun suggest(state: CardState, sms: DebitSms): ShopMatch? {
+    val match = ShopMatcher.match(state.shops, sms.payeeName, sms.payeeUpiId, state.rules) ?: return null
+    return match.takeIf { m -> state.wallets.any { it.id == m.walletId } }
   }
 
   /**
@@ -94,12 +86,5 @@ object OutsideCard {
       words.size == 1 -> words[0].take(2).uppercase()
       else -> (words[0].take(1) + words[1].take(1)).uppercase()
     }
-  }
-
-  private fun wordMatches(brand: String, word: String, prefixMin: Int) = word == brand || (brand.length >= prefixMin && word.startsWith(brand))
-
-  private fun payeeWords(name: String?, upiId: String?): List<String> {
-    val handle = upiId?.substringBefore('@') ?: ""
-    return "${name ?: ""} $handle".lowercase().split(SPLIT).filter { it.isNotEmpty() }
   }
 }

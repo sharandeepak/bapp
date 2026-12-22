@@ -25,6 +25,9 @@ export const stepHref = (step: OnboardingStep): Href => `/onboarding/${step}`;
 /** The "Switch greyed out in Android?" help, pushed over step 5. */
 export const NOTIFICATIONS_HELP_HREF: Href = '/onboarding/notifications-help';
 
+/** "Where it goes", pushed over step 7 once bank SMS is allowed. */
+export const SPENDING_HREF: Href = '/onboarding/spending';
+
 /**
  * A status that crossfades in: "Allowed", or a row's pill after an answer. Reduce Motion keeps the
  * fade at its short 160 ms length (SPEC.md section 9) instead of skipping it.

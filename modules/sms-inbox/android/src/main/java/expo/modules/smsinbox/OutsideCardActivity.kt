@@ -373,9 +373,9 @@ class OutsideCardActivity : Activity() {
     total = queue.total
     // Choices already made on this card (earlier debits in the queue) count against the balances.
     waiting = OutsideCardStore.waitingSpend(this, choiceId)
-    val known = head.knownWalletId?.takeIf { id -> state.wallets.any { it.id == id } }
-    suggestedId = known
-    val pickedId = restore?.getString(KEY_PICKED) ?: known
+    val suggested = (head.knownWalletId ?: head.guessedWalletId)?.takeIf { id -> state.wallets.any { it.id == id } }
+    suggestedId = suggested
+    val pickedId = restore?.getString(KEY_PICKED) ?: suggested
     picked = state.wallets.firstOrNull { it.id == pickedId }
     extraId = restore?.getString(KEY_EXTRA)?.takeIf { id -> state.wallets.any { it.id == id } }
     browsing = false

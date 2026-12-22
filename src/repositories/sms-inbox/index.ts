@@ -12,5 +12,6 @@ export interface SmsInboxRepository {
   readSince(iso: string): Promise<InboxSms[]>;
   /** Fake readers only (web, Expo Go): the "Simulate bank SMS" dev panel pushes a message here. */
   simulate?(sms: InboxSms): void;
-
+  /** Development builds on the fake reader only: made-up SMS for the screens that show the last 30 days. `readSince` never returns them. */
+  sampleMonth?(now: string): InboxSms[];
 }

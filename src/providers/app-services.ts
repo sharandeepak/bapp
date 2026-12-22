@@ -1,10 +1,8 @@
 // Composition root for one JS process: opens the database, runs migrations and builds services once.
 // The screens (AppProvider) and a background wake (background-task.ts) share the instance, so a wake
 // in a process whose screens are open sees the same running fetch and foreground state.
-import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
-
-import migrations from '@/drizzle/migrations';
 import { openDb } from '@/repositories/db/client';
+import { runMigrations } from '@/repositories/db/migrate';
 import { createServices, type Services } from '@/services';
 import { systemClock } from '@/services/clock';
 
@@ -24,6 +22,6 @@ export function appServices(): Promise<Services> {
 
 async function start(): Promise<Services> {
   const db = await openDb();
-  await migrate(db, migrations);
+  await runMigrations(db);
   return createServices(createRepositories(db), { clock: systemClock, ids: uuidIds });
 }

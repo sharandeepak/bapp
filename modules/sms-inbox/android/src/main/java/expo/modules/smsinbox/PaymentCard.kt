@@ -70,7 +70,7 @@ object PaymentCard {
     }
     if (queued > 0 && !launch(context)) {
       // Some phones block background starts (for example MIUI's pop-up permission). The signals
-      // still reach the app's next scan: a brand debit is added, anything else goes to To review.
+      // still reach the app's next scan: a known shop's debit is added, anything else goes to To review.
       if (!OutsideCardActivity.showing) OutsideCardStore.clearQueue(context)
       return 0
     }
@@ -93,10 +93,12 @@ object PaymentCard {
     val remember = block != null && CardDecision.remembers(block)
     if (!RecentCards.decide(context, signal, nowMs, eligible, rules.samePaymentMs, rules.keepCardedMs, remember)) return false
 
-    val known = OutsideCard.knownWallet(state, debit)
+    val suggested = OutsideCard.suggest(state, debit)
+    val known = suggested?.takeIf { it.sure }?.walletId
     val choiceId = UUID.randomUUID().toString()
-    // A brand debit is added even if the card is closed before it shows; Add or Not a spend replaces
-    // this choice. Its time is the signal time, so the scan matches it to the signal it saves.
+    // A known shop's debit is added even if the card is closed before it shows; Add or Not a spend
+    // replaces this choice. Its time is the signal time, so the scan matches it to the signal it
+    // saves. A guess records nothing, so closing the card leaves it for To review.
     if (known != null) {
       OutsideCardStore.putChoice(context, CardChoice(choiceId, debit.amount, debit.upiRef, debit.payeeUpiId, signal.atMs, known, "auto", nowMs))
     }
@@ -110,6 +112,7 @@ object PaymentCard {
       receivedAtMs = signal.atMs,
       sourceLabel = sourceLabel,
       knownWalletId = known,
+      guessedWalletId = suggested?.takeIf { !it.sure }?.walletId,
     )
     OutsideCardStore.enqueue(context, card, fresh)
     return true

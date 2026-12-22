@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import { createTestDb } from '../test-db';
 
+import { withoutForeignKeys } from './foreign-keys';
 import { paymentSignals, entries, wallets } from './schema';
 
 const NOW = '2026-12-01T04:30:00.000Z';
@@ -65,6 +66,8 @@ describe('checks', () => {
     { case: 'zero credit for Other is allowed', insert: (db) => db.insert(entries).values(entryRow('x', { kind: 'credit', amount: 0 })).run(), throws: false },
     { case: 'negative monthly amount fails', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', monthlyAmount: -1 })).run(), throws: true },
     { case: 'unknown category tag fails', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: 'fuel' })).run(), throws: true },
+    { case: 'bills tag is allowed', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: 'bills' })).run(), throws: false },
+    { case: 'health tag is allowed', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: 'health' })).run(), throws: false },
     { case: 'null category tag is allowed', insert: (db) => db.insert(wallets).values(walletRow({ id: 'w', categoryTag: null })).run(), throws: false },
     { case: 'entry for a missing wallet fails', insert: (db) => db.insert(entries).values(entryRow('x', { walletId: 'nope' })).run(), throws: true },
     { case: 'unknown SMS status fails', insert: (db) => db.insert(paymentSignals).values({ id: 's', receivedAt: NOW, sender: 'AX-HDFCBK', amount: 100, status: 'new', ...stamps }).run(), throws: true },
@@ -116,6 +119,13 @@ function migratedUpTo(before: string) {
   return { sqlite, db };
 }
 
+/** The rest of the migrations, with foreign keys off as `withoutForeignKeys` runs them in the app. */
+function upgrade(sqlite: ReturnType<typeof migratedUpTo>['sqlite'], db: ReturnType<typeof migratedUpTo>['db']) {
+  sqlite.pragma('foreign_keys = OFF');
+  migrate(db, { migrationsFolder: DRIZZLE_DIR });
+  sqlite.pragma('foreign_keys = ON');
+}
+
 describe('payment signal migrations on existing data', () => {
   it('keeps entries and bank SMS rows and marks old signals as SMS', () => {
     const { sqlite, db } = migratedUpTo('0002');
@@ -124,7 +134,7 @@ describe('payment signal migrations on existing data', () => {
       insert into entries (id, wallet_id, kind, status, amount, period_key, occurred_at, source, verification, upi_ref, sms_id, created_at, updated_at) values ('e1', 'food', 'debit', 'confirmed', 100, '2026-12', '${NOW}', 'qr', 'sms', '612345678901', 's1', '${NOW}', '${NOW}');
       insert into bank_sms (id, received_at, sender, amount, status, entry_id, upi_ref, created_at, updated_at) values ('s1', '${NOW}', 'AX-HDFCBK', 100, 'matched', 'e1', '612345678901', '${NOW}', '${NOW}');
     `);
-    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    upgrade(sqlite, db);
 
     expect(sqlite.prepare('select id, upi_ref from entries').all()).toEqual([{ id: 'e1', upi_ref: '612345678901' }]);
     expect(sqlite.prepare('select id, entry_id, source, app, paired_id from payment_signals').all()).toEqual([{ id: 's1', entry_id: 'e1', source: 'sms', app: null, paired_id: null }]);
@@ -149,7 +159,7 @@ describe('payment_signals rename on existing data', () => {
     `);
     const insert = sqlite.prepare(`insert into bank_sms (${Object.keys(OLD[0]).join(', ')}) values (${Object.keys(OLD[0]).map((k) => '@' + k).join(', ')})`);
     for (const row of OLD) insert.run(row);
-    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    upgrade(sqlite, db);
     return sqlite;
   }
 
@@ -189,7 +199,7 @@ describe('bank email migration on existing data', () => {
       sqlite.prepare(`insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row);
     insert('entries', { ...OLD_ENTRY, created_at: NOW, updated_at: NOW });
     insert('payment_signals', OLD_SIGNAL);
-    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    upgrade(sqlite, db);
     return { sqlite, insert };
   }
 
@@ -228,7 +238,7 @@ describe('tracked accounts migration on existing data', () => {
       sqlite.prepare(`insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row);
     insert('entries', { ...OLD_ENTRY, created_at: NOW, updated_at: NOW });
     insert('payment_signals', OLD_SIGNAL);
-    migrate(db, { migrationsFolder: DRIZZLE_DIR });
+    upgrade(sqlite, db);
     return { sqlite, insert };
   }
 
@@ -263,5 +273,56 @@ describe('payment_signals indexes', () => {
   ])('$case', ({ where, index }) => {
     const plan = seeded().all<{ detail: string }>(sql`explain query plan select id from payment_signals where ${where} and deleted_at is null`);
     expect(plan.map((p) => p.detail).join('\n')).toContain(index);
+  });
+});
+
+// Bills and Health: SQLite changes a CHECK only by rebuilding `wallets`, which `entries` point at.
+describe('wallet category migration on existing data', () => {
+  function oldPhone() {
+    const old = migratedUpTo('0010');
+    old.sqlite.exec(`
+      insert into wallets (id, name, icon, color_key, category_tag, monthly_amount, unused_money, sort_order, created_at, updated_at) values
+        ('food', 'Food', '*', 'lavender', 'food', 100, 'expire', 0, '${NOW}', '${NOW}'),
+        ('trip', 'Travel', '*', 'sky', 'travel', 200, 'carry', 1, '${NOW}', '${NOW}');
+      insert into entries (id, wallet_id, kind, status, amount, period_key, occurred_at, source, created_at, updated_at) values
+        ('e1', 'food', 'debit', 'confirmed', 100, '2026-12', '${NOW}', 'manual', '${NOW}', '${NOW}'),
+        ('e2', 'trip', 'credit', 'confirmed', 200, '2026-12', '${NOW}', 'cycle', '${NOW}', '${NOW}');
+    `);
+    return old;
+  }
+
+  it('the migration alone fails on a phone with entries', () => {
+    const { db } = oldPhone();
+    expect(() => migrate(db, { migrationsFolder: DRIZZLE_DIR })).toThrow();
+  });
+
+  it('withoutForeignKeys keeps every wallet and entry, and turns the keys on again', async () => {
+    const { sqlite, db } = oldPhone();
+    const before = { wallets: sqlite.prepare('select * from wallets order by id').all(), entries: sqlite.prepare('select * from entries order by id').all() };
+    await withoutForeignKeys((sql) => sqlite.exec(sql), () => migrate(db, { migrationsFolder: DRIZZLE_DIR }));
+
+    expect({ wallets: sqlite.prepare('select * from wallets order by id').all(), entries: sqlite.prepare('select * from entries order by id').all() }).toEqual(before);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
+    expect(() => sqlite.exec("update wallets set category_tag = 'bills' where id = 'food'")).not.toThrow();
+    expect(() => sqlite.exec("update entries set wallet_id = 'nowhere' where id = 'e1'")).toThrow(/FOREIGN KEY/);
+  });
+
+  it('a migration that fails part way rolls back, keeps the data and turns the keys on again', async () => {
+    const { sqlite, db } = oldPhone();
+    sqlite.exec('create table __new_wallets (id text)');
+    await expect(withoutForeignKeys((sql) => sqlite.exec(sql), () => migrate(db, { migrationsFolder: DRIZZLE_DIR }))).rejects.toThrow(/__new_wallets/);
+    expect(sqlite.inTransaction).toBe(false);
+    expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
+    expect(sqlite.prepare('select id from wallets order by id').all()).toEqual([{ id: 'food' }, { id: 'trip' }]);
+    sqlite.exec('drop table __new_wallets');
+    await withoutForeignKeys((sql) => sqlite.exec(sql), () => migrate(db, { migrationsFolder: DRIZZLE_DIR }));
+    expect(() => sqlite.exec("update wallets set category_tag = 'health' where id = 'food'")).not.toThrow();
+  });
+
+  it('a failed migration still turns the keys on again', async () => {
+    const { sqlite } = oldPhone();
+    await expect(withoutForeignKeys((sql) => sqlite.exec(sql), () => Promise.reject(new Error('broken')))).rejects.toThrow('broken');
+    expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 });

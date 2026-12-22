@@ -2,7 +2,7 @@ import type { Entry, EntryTotal, Wallet } from '@/types/ledger';
 import type { CardChoice, CardState, CardWallet } from '@/types/payments';
 import type { SignalSource } from '@/types/signals';
 
-import { BRAND_WORDS } from './categories';
+import { cardShops } from './payee';
 import { bappHolds, buildCardState, cardedKeepMs, cardFreshMs, cardRemembers, choiceForSms, choiceMatches, holdKeepMs, isFreshSignal, isOwnChoice, isStaleChoice, nearHold, type HoldSignal } from './outside-card';
 
 const T = '2026-12-20T04:31:00.000Z';
@@ -73,9 +73,9 @@ const pending = (id: string, over: Partial<Entry> = {}): Entry => ({
   id, walletId: 'food', kind: 'debit', status: 'pending', amount: 5000, periodKey: '2026-12', occurredAt: T, resolvedAt: null,
   source: 'qr', verification: null, merchantUpiId: null, merchantName: null, merchantMcc: null, upiRef: null, smsId: null, note: null, overspend: false, ...over,
 });
-const brandsTo = (to: Record<string, string>) => BRAND_WORDS.map(({ word, tag }) => ({ word, walletId: to[tag] ?? null }));
-const FOOD_BRANDS = brandsTo({ food: 'food' });
-const NO_BRANDS = brandsTo({});
+/** `cardShops` has its own table in payee/index.test.ts. */
+const FOOD_SHOPS = cardShops([FOOD]);
+const NO_SHOPS = cardShops([]);
 
 // SPEC.md section 3 and 5: the copy the card reads without opening the app.
 const total = (walletId: string, kind: EntryTotal['kind'], amount: number, over: Partial<EntryTotal> = {}): EntryTotal => ({
@@ -92,7 +92,7 @@ const input = (over: Partial<Input> = {}): Input => ({
 const JAN_1 = '2026-12-31T18:30:00.000Z';
 /** The rule numbers from SPEC.md section 5 and .scratch/payment-signals/spec.md, published for the card. */
 const RULES: CardState['rules'] = {
-  samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5,
+  samePaymentMs: 600_000, holdBeforeMs: 1_800_000, holdAfterMs: 60_000, brandPrefixMin: 5, companyWords: ['pvt', 'private', 'ltd', 'limited', 'llp', 'india', 'inc', 'co'],
   appNames: { gpay: 'GPay', phonepe: 'PhonePe', paytm: 'Paytm', cred: 'CRED', bhim: 'BHIM' }, freshMs: 600_000, emailFreshMs: 86_400_000, emailHoldBeforeMs: 7_200_000,
 };
 /** Bank SMS headers from SPEC.md section 5 (banks.ts), as the card reads them. */
@@ -102,7 +102,7 @@ const SMS_BANKS: CardState['smsBanks'] = {
   INDBNK: 'indian', ICICIB: 'icici', ICICIT: 'icici', BOIIND: 'boi', IDFCFB: 'idfc', INDUSB: 'indusind', YESBNK: 'yes', FEDBNK: 'federal',
 };
 const base = (over: Partial<CardState> = {}): CardState => ({
-  enabled: true, notificationsEnabled: true, theme: 'system', resetsAt: JAN_1, wallets: [], brands: NO_BRANDS, holds: [], accounts: { picked: false, list: [] }, smsBanks: SMS_BANKS, rules: RULES, ...over,
+  enabled: true, notificationsEnabled: true, theme: 'system', resetsAt: JAN_1, wallets: [], shops: NO_SHOPS, holds: [], accounts: { picked: false, list: [] }, smsBanks: SMS_BANKS, rules: RULES, ...over,
 });
 
 describe('buildCardState', () => {
@@ -117,7 +117,7 @@ describe('buildCardState', () => {
       input: input({ wallets: [OTHER, FOOD, OLD, FUN] }),
       expected: base({
         wallets: [cw(FUN, { rank: 0 }), cw(FOOD, { rank: 1 }), cw(OTHER, { rank: 2, isOther: true })],
-        brands: FOOD_BRANDS,
+        shops: FOOD_SHOPS,
       }),
     },
     {
@@ -139,12 +139,12 @@ describe('buildCardState', () => {
           total('food', 'adjust', -5000),
         ],
       }),
-      expected: base({ wallets: [cw(FOOD, { left: 435000, spent: 120000 })], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FOOD, { left: 435000, spent: 120000 })], shops: FOOD_SHOPS }),
     },
     {
       case: 'overspent wallet: left below zero',
       input: input({ wallets: [FOOD], totals: [total('food', 'credit', 10000), total('food', 'debit', 22000)] }),
-      expected: base({ wallets: [cw(FOOD, { left: -12000, spent: 22000 })], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FOOD, { left: -12000, spent: 22000 })], shops: FOOD_SHOPS }),
     },
     {
       case: 'rank: most debits this period first, last period and cancelled do not count',
@@ -165,13 +165,13 @@ describe('buildCardState', () => {
           cw(FOOD, { rank: 0, left: -1000, spent: 1000 }),
           cw(OTHER, { rank: 1, left: -2000, spent: 2000, isOther: true }),
         ],
-        brands: FOOD_BRANDS,
+        shops: FOOD_SHOPS,
       }),
     },
     {
       case: 'rank: pending debits count, credits do not',
       input: input({ wallets: [FUN, FOOD], totals: [total('food', 'debit', 1000, { status: 'pending' }), total('fun', 'credit', 1000, { count: 5 })] }),
-      expected: base({ wallets: [cw(FUN, { rank: 1, left: 1000 }), cw(FOOD, { rank: 0, left: -1000, spent: 1000 })], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FUN, { rank: 1, left: 1000 }), cw(FOOD, { rank: 0, left: -1000, spent: 1000 })], shops: FOOD_SHOPS }),
     },
     {
       case: 'carry: last period credits and debits count toward left, not spent',
@@ -179,7 +179,7 @@ describe('buildCardState', () => {
         wallets: [FOOD],
         totals: [total('food', 'credit', 100000, { periodKey: '2026-11' }), total('food', 'debit', 30000, { periodKey: '2026-11' }), total('food', 'credit', 100000)],
       }),
-      expected: base({ wallets: [cw(FOOD, { left: 170000 })], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FOOD, { left: 170000 })], shops: FOOD_SHOPS }),
     },
     {
       case: 'brand words skip an archived wallet with the tag',
@@ -189,12 +189,12 @@ describe('buildCardState', () => {
     {
       case: 'rank: a tie keeps sort order',
       input: input({ wallets: [FUN, FOOD], totals: [total('food', 'debit', 1000), total('fun', 'debit', 1000)] }),
-      expected: base({ wallets: [cw(FUN, { rank: 0, left: -1000, spent: 1000 }), cw(FOOD, { rank: 1, left: -1000, spent: 1000 })], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FUN, { rank: 0, left: -1000, spent: 1000 }), cw(FOOD, { rank: 1, left: -1000, spent: 1000 })], shops: FOOD_SHOPS }),
     },
     {
       case: 'totals of an archived or unknown wallet are left out',
       input: input({ wallets: [FOOD, OLD], totals: [total('old', 'debit', 1000, { count: 5 }), total('gone', 'debit', 1000, { count: 5 })] }),
-      expected: base({ wallets: [cw(FOOD)], brands: FOOD_BRANDS }),
+      expected: base({ wallets: [cw(FOOD)], shops: FOOD_SHOPS }),
     },
     {
       case: 'resetsAt: the last millisecond of December still resets on 1 January',

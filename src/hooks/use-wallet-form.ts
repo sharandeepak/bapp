@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { shortDateOf } from '@/lib/labels';
 import { amountInputOf, parseAmountInput } from '@/lib/money';
 import { nextPeriodKey, periodKeyOf, periodStart } from '@/lib/period';
+import { CATEGORY_LABELS } from '@/services/wallet-setup';
 import type { WalletView } from '@/services/wallet-service';
 import { CATEGORY_TAGS, type CategoryTag, type UnusedMoney, type WalletColorKey, type WalletInput } from '@/types/ledger';
 
@@ -23,7 +24,7 @@ export type WalletFields = {
 
 const NEW_WALLET: WalletFields = { icon: '✨', name: '', colorKey: 'coral', amountText: '', categoryTag: null, unusedMoney: 'expire' };
 
-export const CATEGORY_OPTIONS: readonly { value: CategoryTag; label: string }[] = CATEGORY_TAGS.map((tag) => ({ value: tag, label: tag[0].toUpperCase() + tag.slice(1) }));
+export const CATEGORY_OPTIONS: readonly { value: CategoryTag; label: string }[] = CATEGORY_TAGS.map((tag) => ({ value: tag, label: CATEGORY_LABELS[tag] }));
 
 const fieldsOf = (w: WalletView): WalletFields => ({
   icon: w.icon,

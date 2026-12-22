@@ -1,6 +1,8 @@
 import { createContext, type ReactNode, use, useState } from 'react';
 
+import { formatINR } from '@/lib/money';
 import { nextStep, stepCta, stepProgress, type OnboardingStep } from '@/services/onboarding-steps';
+import { CATEGORY_LOOK, EMPTY_PICTURE, spendingBubbles, walletOffers } from '@/services/spending';
 import { choiceFromSaved, ONBOARDING_UPI_APPS, savedUpiApps, type UpiAppChoice } from '@/services/upi-app-choice';
 import {
   canRemoveWalletDraft,
@@ -12,6 +14,7 @@ import {
   saveWalletDraft,
   type WalletDraft,
 } from '@/services/wallet-setup';
+import type { CategoryTag, Paise, WalletColorKey } from '@/types/ledger';
 
 import { useAction } from './use-action';
 import { useAppNotifCheck } from './use-payment-detection';
@@ -141,6 +144,71 @@ export function useUpiNotificationsStep() {
   });
   const check = useAppNotifCheck();
   return { state, retry, check };
+}
+
+export type SpendingBubbleView = {
+  key: string;
+  label: string;
+  amount: Paise;
+  amountLabel: string;
+  /** The accent of the category's wallet. Null for a shop bapp does not recognise and for "Everything else". */
+  colorKey: WalletColorKey | null;
+  shops: { key: string; label: string; amountLabel: string }[];
+};
+
+export type SpendingView = {
+  /** bapp may not read SMS, so there is nothing to show. */
+  off: boolean;
+  totalLabel: string;
+  countLabel: string;
+  bubbles: SpendingBubbleView[];
+  offers: { tag: CategoryTag; icon: string; name: string; amountLabel: string; added: boolean }[];
+};
+
+/**
+ * "Where it goes", after step 7: the last 30 days of bank SMS as bubbles, and a wallet offered for
+ * each big category without one. An offer goes into the drafts, so step 2 can still edit it.
+ */
+export function useOnboardingSpending() {
+  const { wallets, setWallets } = useDraft();
+  const { haptics } = useServices();
+  const [added, setAdded] = useState<ReadonlySet<CategoryTag>>(new Set());
+  const { state, retry } = useServiceQuery('onboarding-spending', (s) => s.spending.lastMonth(), { foreground: true });
+
+  const picture = state.status === 'ready' && state.data.status === 'ready' ? state.data.picture : EMPTY_PICTURE;
+  // Wallets added here stay on offer with their box ticked, so a second tap takes them out again.
+  const isAdded = (w: WalletDraft) => w.categoryTag !== null && added.has(w.categoryTag);
+  const offers = walletOffers(picture, wallets.filter((w) => !isAdded(w)));
+
+  const toggleOffer = (tag: CategoryTag) => {
+    const offer = offers.find((o) => o.tag === tag);
+    if (!offer) return;
+    void haptics.selection();
+    const next = new Set(added);
+    if (next.delete(tag)) setWallets(wallets.filter((w) => w.categoryTag !== tag));
+    else {
+      next.add(tag);
+      setWallets([...wallets, offer.draft]);
+    }
+    setAdded(next);
+  };
+
+  const view = (): SpendingView => ({
+    off: state.status === 'ready' && state.data.status === 'off',
+    totalLabel: formatINR(picture.amount),
+    countLabel: `${picture.payments} ${picture.payments === 1 ? 'payment' : 'payments'}`,
+    bubbles: spendingBubbles(picture).bubbles.map((b) => ({
+      key: b.key,
+      label: b.label,
+      amount: b.amount,
+      amountLabel: formatINR(b.amount),
+      colorKey: b.tag && CATEGORY_LOOK[b.tag].colorKey,
+      shops: b.shops.map((s) => ({ key: s.key, label: s.label, amountLabel: formatINR(s.amount) })),
+    })),
+    offers: offers.map(({ tag, draft }) => ({ tag, icon: draft.icon, name: draft.name, amountLabel: draftAmountLabel(draft), added: added.has(tag) })),
+  });
+
+  return { state: state.status === 'ready' ? { status: 'ready' as const, data: view() } : state, retry, toggleOffer };
 }
 
 /** Step 8, Wallet card: "Display over other apps", read again on return. */

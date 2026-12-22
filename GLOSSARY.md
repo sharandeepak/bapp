@@ -43,8 +43,20 @@ _Avoid_: External payment, untracked payment
 ## Choosing a wallet
 
 **Suggested wallet**:
-The wallet bapp selects before the user picks, from the shop's brand or merchant category. There is none when neither is known; "Other" is never one.
+The wallet bapp selects before the user picks, from the shop's name, the QR's category code or a shop-type word. There is none when none is known; "Other" is never one.
 _Avoid_: Default wallet, remembered wallet
+
+**Payee clue**:
+What bapp knows about who was paid: the name, the UPI ID and, for a QR, its category code.
+_Avoid_: Merchant info, payee data
+
+**Shop list**:
+The shop names and shop-type words that ship with bapp, by category. A shop's name makes bapp sure of the category.
+_Avoid_: Brand database, merchant database
+
+**Shop-type word**:
+A word in a payee's name that says what it sells, such as "tea" or "medicals". It is a guess: it preselects a wallet and never adds a payment.
+_Avoid_: Keyword, brand word
 
 **Wallet card**:
 The small card bapp shows over other apps to place an outside payment in a wallet. It works through the card queue one debit at a time.
@@ -59,7 +71,7 @@ The short message bapp shows while handing off to a UPI app ("Scan the QR again 
 _Avoid_: Using it for the wallet card
 
 **Stale debit**:
-An outside payment too old for the wallet card when bapp learns of it: a bank SMS or UPI notification more than 10 minutes old, a bank email more than 24 hours old. It goes to its brand's wallet or To review.
+An outside payment too old for the wallet card when bapp learns of it: a bank SMS or UPI notification more than 10 minutes old, a bank email more than 24 hours old. It goes to its shop's wallet when bapp is sure of the shop, else To review.
 _Avoid_: Late payment, old transaction
 
 **Held debit**:

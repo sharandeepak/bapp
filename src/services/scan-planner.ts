@@ -6,8 +6,8 @@ import type { Entry, EntryStatus, Wallet } from '@/types/ledger';
 import type { PaymentSignal, CardChoice } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
-import { knownWallet } from './categories';
 import { bappHolds, CARD_RULES, choiceForSms, isOwnChoice, isStaleChoice, nearHold } from './outside-card';
+import { suggest } from './payee';
 import { attachesToManual, BANK_VERIFIED, pairFor, SAME_PAYMENT_MS, samePayment, signalVerification, strongerVerification, VERIFICATION_STRENGTH, type CardSignal } from './signal-dedup';
 import { dueForAutoConfirm, fitsPayment, MATCH_AFTER_MS, MATCH_BEFORE_MS, upgradableBy } from './sms-match';
 import { repeatedAlerts, type AlertFields } from './same-alert';
@@ -501,8 +501,9 @@ class ScanPlan {
   private *placeSaved(row: PaymentSignal, choice: CardChoice | null, pending: Entry[], review = false): Steps<Entry | null> {
     let wallet = choice?.walletId ? this.activeWallet(choice.walletId) : null;
     if (!wallet && !review && !nearHold(bappHolds(pending, [...this.input.confirmed, ...this.paid], null), { ...row, at: row.receivedAt }, CARD_RULES)) {
-      const known = knownWallet({ wallets: this.input.wallets, payeeName: row.payeeName, payeeUpiId: row.payeeUpiId });
-      wallet = known ? this.activeWallet(known.walletId) : null;
+      // Only a shop known by name is added on its own. A guess waits in To review for a tap.
+      const known = suggest({ name: row.payeeName, upiId: row.payeeUpiId, code: null }, this.input.wallets);
+      wallet = known.confidence === 'sure' && known.walletId !== null ? this.activeWallet(known.walletId) : null;
     }
     return wallet ? yield* this.assign(row, wallet) : null;
   }

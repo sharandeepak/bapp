@@ -6,7 +6,7 @@ import type { ParsedQr, QrParseError } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
 import { walletBalance } from './balance';
-import { suggestWallet, type WalletSuggestion } from './categories';
+import { suggest, type Suggestion } from './payee';
 import type { Repositories, ServiceDeps } from './index';
 import { LedgerWrites, spendCheck } from './ledger-writes';
 import { parseUpiQr, prefillQrText, prefillQuery, type QrParseResult } from './upi-qr';
@@ -85,8 +85,8 @@ export type PayWallet = Pick<Wallet, 'id' | 'name' | 'icon' | 'colorKey' | 'mont
 export type PaymentSetup = {
   /** Active wallets in sort order, each with its available balance. */
   wallets: PayWallet[];
-  /** Null when neither the brand nor the category code names a wallet. The person picks one. */
-  suggestion: WalletSuggestion | null;
+  /** Its `walletId` is null when the payee's kind is unknown or has no wallet. The person picks one. */
+  suggestion: Suggestion;
   /** The person's UPI apps, preferred first as saved in onboarding. */
   apps: UpiAppId[];
   /** The app named on the Pay button: the preferred app, else the first listed. */
@@ -207,7 +207,7 @@ export class PaymentService {
       .map((w) => ({ id: w.id, name: w.name, icon: w.icon, colorKey: w.colorKey, monthlyAmount: w.monthlyAmount, available: walletBalance(totals, w.id, periodKey).available }));
     return {
       wallets,
-      suggestion: suggestWallet({ wallets: all, mcc: qr.mcc, payeeName: qr.payeeName, payeeUpiId: qr.payeeUpiId }),
+      suggestion: suggest({ name: qr.payeeName, upiId: qr.payeeUpiId, code: qr.mcc }, all),
       apps,
       app: preferred ?? apps[0] ?? null,
     };
@@ -215,7 +215,7 @@ export class PaymentService {
 
   /**
    * SPEC.md section 4 step 4 and F2. Checks the balance, then writes the pending debit. Nothing
-   * is remembered for the merchant: the next payment there is suggested by its brand or category code again.
+   * is remembered for the merchant: the next payment there is suggested by its name or category code again.
    */
   async startPayment(input: StartPaymentInput): Promise<StartPaymentResult> {
     const { qr, amount } = input;

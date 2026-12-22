@@ -29,14 +29,26 @@
         "isOther": true
       }
     ],
-    "brands": [
+    "shops": [
       {
-        "word": "instamart",
-        "walletId": null
+        "walletId": "food",
+        "brands": [
+          "swiggy"
+        ],
+        "names": [
+          "empire"
+        ],
+        "words": [
+          "tea"
+        ]
       },
       {
-        "word": "swiggy",
-        "walletId": "food"
+        "walletId": null,
+        "brands": [
+          "instamart"
+        ],
+        "names": [],
+        "words": []
       }
     ],
     "holds": [
@@ -53,6 +65,16 @@
       "holdBeforeMs": 1800000,
       "holdAfterMs": 60000,
       "brandPrefixMin": 5,
+      "companyWords": [
+        "pvt",
+        "private",
+        "ltd",
+        "limited",
+        "llp",
+        "india",
+        "inc",
+        "co"
+      ],
       "appNames": {
         "gpay": "GPay",
         "phonepe": "PhonePe",
@@ -1256,363 +1278,434 @@
       "expected": true
     }
   ],
-  "brandWallet": [
-    {
-      "case": "no payee",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+  "shopMatch": {
+    "shops": [
+      {
+        "walletId": "food",
+        "brands": [
+          "swiggy",
+          "kfc",
+          "chai point",
+          "eternal limited"
+        ],
+        "names": [
+          "empire",
+          "barista"
+        ],
+        "words": [
+          "tea",
+          "juice"
+        ]
+      },
+      {
+        "walletId": null,
+        "brands": [
+          "swiggy instamart",
+          "zepto",
+          "d mart"
+        ],
+        "names": [
+          "more"
+        ],
+        "words": [
+          "kirana",
+          "fruits"
+        ]
+      },
+      {
+        "walletId": "travel",
+        "brands": [
+          "uber",
+          "indigo airlines",
+          "hp petrol"
+        ],
+        "names": [
+          "indigo"
+        ],
+        "words": [
+          "petrol"
+        ]
+      },
+      {
+        "walletId": "health",
+        "brands": [
+          "apollo pharmacy"
+        ],
+        "names": [],
+        "words": [
+          "medical"
+        ]
+      },
+      {
+        "walletId": "bills",
+        "brands": [
+          "airtel"
+        ],
+        "names": [
+          "jio"
+        ],
+        "words": []
+      },
+      {
+        "walletId": null,
+        "brands": [
+          "airtel payments bank"
+        ],
+        "names": [],
+        "words": [
+          "bank",
+          "college"
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "case": "no payee",
+        "payeeName": null,
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "empty name and UPI ID",
+        "payeeName": "",
+        "payeeUpiId": "",
+        "expected": null
+      },
+      {
+        "case": "a shop's name",
+        "payeeName": "Swiggy",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": null,
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "whole word in the name",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "a shop's name in the UPI ID",
+        "payeeName": null,
+        "payeeUpiId": "swiggy.stores@axb",
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": "Swiggy",
-      "payeeUpiId": null,
-      "expected": "food"
-    },
-    {
-      "case": "word in the UPI ID handle",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "5 or more letters match the start of a longer word",
+        "payeeName": null,
+        "payeeUpiId": "swiggyupi@icici",
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": null,
-      "payeeUpiId": "swiggy.stores@axb",
-      "expected": "food"
-    },
-    {
-      "case": "a word of 5 or more letters matches the start of a longer word",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "exactly 5 letters match the start of a longer word",
+        "payeeName": "ZeptoNow",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "sure"
         }
-      ],
-      "payeeName": null,
-      "payeeUpiId": "swiggyupi@icici",
-      "expected": "food"
-    },
-    {
-      "case": "a word of exactly 5 letters matches the start of a longer word",
-      "brands": [
-        {
-          "word": "zepto",
-          "walletId": "groceries"
+      },
+      {
+        "case": "4 letters must match whole",
+        "payeeName": "Uberauto",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "4 letters match whole",
+        "payeeName": "UBER INDIA",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "travel",
+          "level": "sure"
         }
-      ],
-      "payeeName": "ZeptoNow",
-      "payeeUpiId": null,
-      "expected": "groceries"
-    },
-    {
-      "case": "a word of 4 letters must match whole",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "3 letters do not match a longer word",
+        "payeeName": "KFCindia",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "the domain after @ is not a word",
+        "payeeName": null,
+        "payeeUpiId": "q123@swiggy",
+        "expected": null
+      },
+      {
+        "case": "the longest name wins, even with no wallet",
+        "payeeName": "Swiggy Instamart",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "sure"
         }
-      ],
-      "payeeName": "Uberauto",
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "a 4-letter word matches whole",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "the longest name wins when written as one word",
+        "payeeName": null,
+        "payeeUpiId": "swiggyinstamart@icici",
+        "expected": {
+          "walletId": null,
+          "level": "sure"
         }
-      ],
-      "payeeName": "UBER INDIA",
-      "payeeUpiId": null,
-      "expected": "travel"
-    },
-    {
-      "case": "a 3-letter word does not match a longer word",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "case and punctuation are ignored",
+        "payeeName": "SWIGGY-LTD.",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": "KFCindia",
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "the domain after @ is not a word",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "a name inside a longer word does not match",
+        "payeeName": "MySwiggy",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "an apostrophe joins its word",
+        "payeeName": "Swiggy's",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": null,
-      "payeeUpiId": "q123@swiggy",
-      "expected": null
-    },
-    {
-      "case": "the first word in table order wins, even with no wallet",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "a two-word shop",
+        "payeeName": "CHAI POINT KORAMANGALA",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": "Swiggy Instamart",
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "a word with no wallet finds no wallet",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "half of a two-word shop is only its word",
+        "payeeName": "Chai Corner",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a long name split into other words",
+        "payeeName": "SWIG GY",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
         }
-      ],
-      "payeeName": "PVR Cinemas",
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "case and punctuation are ignored",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "a name listed with its initial: as listed",
+        "payeeName": "D MART",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "sure"
         }
-      ],
-      "payeeName": "SWIGGY-LTD.",
-      "payeeUpiId": null,
-      "expected": "food"
-    },
-    {
-      "case": "a word inside a longer word does not match",
-      "brands": [
-        {
-          "word": "instamart",
-          "walletId": null
-        },
-        {
-          "word": "swiggy",
-          "walletId": "food"
-        },
-        {
-          "word": "kfc",
-          "walletId": "food"
-        },
-        {
-          "word": "uber",
-          "walletId": "travel"
-        },
-        {
-          "word": "pvr",
-          "walletId": null
+      },
+      {
+        "case": "a name listed with its initial: as one word",
+        "payeeName": "DMart Ready",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "sure"
         }
-      ],
-      "payeeName": "MySwiggy",
-      "payeeUpiId": null,
-      "expected": null
-    },
-    {
-      "case": "no brands",
-      "brands": [],
-      "payeeName": "Swiggy",
-      "payeeUpiId": null,
-      "expected": null
-    }
-  ],
+      },
+      {
+        "case": "a split name must end where a word ends",
+        "payeeName": "D Martin",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a short name split into letters does not match",
+        "payeeName": "K F C Traders",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a letter on its own is an initial, not the end of a name",
+        "payeeName": "Swigg Y",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a letter on its own is an initial, not the start of a name",
+        "payeeName": "S Wiggy",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "the last word of a two-word shop does not run on",
+        "payeeName": "HP PETROLEUM",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a two-word shop written as one word may run on",
+        "payeeName": null,
+        "payeeUpiId": "chaipointblr@icici",
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "a legal name",
+        "payeeName": "ETERNAL LIMITED",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "an everyday word matches as the whole name",
+        "payeeName": "IndiGo",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "travel",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "an everyday word with a company ending",
+        "payeeName": "JIO INDIA PVT LTD",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "bills",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "an everyday word split into other words",
+        "payeeName": "BA RISTA",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "an everyday word spelled by a name and an initial does not match",
+        "payeeName": "Barist A",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "an everyday word in a longer name does not match",
+        "payeeName": "Indigo Paints",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "an everyday word in the UPI ID does not match",
+        "payeeName": null,
+        "payeeUpiId": "more@ybl",
+        "expected": null
+      },
+      {
+        "case": "a name of company words only",
+        "payeeName": "India Limited",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a shop-type word is a guess",
+        "payeeName": "Sharma Tea Stall",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "likely"
+        }
+      },
+      {
+        "case": "a shop-type word in the UPI ID",
+        "payeeName": null,
+        "payeeUpiId": "sharma.tea@ybl",
+        "expected": {
+          "walletId": "food",
+          "level": "likely"
+        }
+      },
+      {
+        "case": "a guess with no wallet",
+        "payeeName": "Ravi Kirana",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "likely"
+        }
+      },
+      {
+        "case": "part of a longer word is not a shop-type word",
+        "payeeName": "Steakhouse Teak",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "two shop-type words of one kind",
+        "payeeName": "Tea and Juice",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "food",
+          "level": "likely"
+        }
+      },
+      {
+        "case": "two shop-type words of different kinds",
+        "payeeName": "Medical and Tea",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a shop's name beats a shop-type word",
+        "payeeName": "Uber Tea",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": "travel",
+          "level": "sure"
+        }
+      },
+      {
+        "case": "a longer name that is not a shop",
+        "payeeName": "Airtel Payments Bank",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "sure"
+        }
+      },
+      {
+        "case": "a word that is not a shop cancels the guess",
+        "payeeName": "City Medical College",
+        "payeeUpiId": null,
+        "expected": null
+      },
+      {
+        "case": "a bank is not a shop",
+        "payeeName": "District Cooperative Bank",
+        "payeeUpiId": null,
+        "expected": {
+          "walletId": null,
+          "level": "likely"
+        }
+      },
+      {
+        "case": "a small-shop QR ID says nothing",
+        "payeeName": null,
+        "payeeUpiId": "q123456789@ybl",
+        "expected": null
+      }
+    ]
+  },
   "cardDecision": [
     {
       "case": "SMS, fresh, tracked account: opens",

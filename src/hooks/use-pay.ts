@@ -120,7 +120,7 @@ export function usePay(raw: string) {
 
   const load = shownRead(query.state, paidFrom);
   const ready = load.status === 'ready' ? load.data : null;
-  if (ready && preselectedId === undefined) setPreselectedId(ready.setup.suggestion?.walletId ?? null);
+  if (ready && preselectedId === undefined) setPreselectedId(ready.setup.suggestion.walletId);
   const app = chosenApp ?? ready?.setup.app ?? null;
   const parsed = payments.parseQr(raw);
 
@@ -152,7 +152,7 @@ export function usePay(raw: string) {
     walletIds,
     pickedId: pickedWalletId,
     preselectedId: preselectedId ?? null,
-    suggestedId: ready?.setup.suggestion?.walletId ?? null,
+    suggestedId: ready?.setup.suggestion.walletId ?? null,
   });
   const missing = missingField(amount, walletId);
 

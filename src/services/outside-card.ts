@@ -8,7 +8,7 @@ import type { SignalKey, SignalSource } from '@/types/signals';
 
 import { balancesByWallet, spendCountsByWallet } from './balance';
 import { BANKS } from './banks';
-import { BRAND_PREFIX_MIN, brandRules } from './categories';
+import { BRAND_PREFIX_MIN, cardShops, COMPANY_WORDS } from './payee';
 import { UPI_APP_NAMES } from './payment-service';
 import { SAME_PAYMENT_MS, shouldOpenCard, type CardedSignal, type CardSignal } from './signal-dedup';
 import { MATCH_AFTER_MS, MATCH_BEFORE_MS } from './sms-match';
@@ -46,6 +46,7 @@ export const CARD_RULES: CardRules = {
   holdBeforeMs: MATCH_AFTER_MS,
   holdAfterMs: MATCH_BEFORE_MS,
   brandPrefixMin: BRAND_PREFIX_MIN,
+  companyWords: [...COMPANY_WORDS],
   appNames: UPI_APP_NAMES,
   freshMs: CARD_FRESH_MS,
   emailFreshMs: EMAIL_CARD_FRESH_MS,
@@ -235,7 +236,7 @@ export type CardStateInput = {
 
 /**
  * What the card reads: which sources may open it, active wallets with amount left, spent and usage
- * rank, brand words to active wallets, bapp payments for rule 4, tracked
+ * rank, the shop list with a wallet for each category, bapp payments for rule 4, tracked
  * accounts and the SMS headers of known banks, the theme, when the period resets, and the rule
  * numbers the card applies.
  */
@@ -263,7 +264,7 @@ export function buildCardState(input: CardStateInput): CardState {
       rank: rank.get(w.id) ?? 0,
       isOther: w.isSystem,
     })),
-    brands: brandRules(input.wallets),
+    shops: cardShops(input.wallets),
     holds: bappHolds(input.pending, input.recent, new Date(Date.parse(input.now) - holdKeepMs(CARD_RULES)).toISOString()),
     accounts: { picked: input.picked, list: input.accounts.map((a) => ({ bankId: a.bankId, last4: a.last4, state: a.state })) },
     smsBanks: smsBanks(),

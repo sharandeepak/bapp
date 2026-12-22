@@ -9,9 +9,10 @@ import type { CardState, ParsedDebitSms } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 import type { SignalKey } from '@/types/signals';
 
-import { brandWallet } from './categories';
 import { parseUpiNotification } from './notification-parse';
 import { buildCardState, cardDecision, cardHeader, cardRemembers, CARD_RULES, nearHold, smsBanks, type CardDecisionSignal, type CardVerdict, type HoldSignal } from './outside-card';
+import { MATCH_RULES } from './payee';
+import { matchShop, type ShopMatch } from './payee/match';
 import { samePayment, type CardedSignal } from './signal-dedup';
 import { parseBankSms, parseSmsAccount } from './sms-parse';
 
@@ -26,7 +27,10 @@ type Contract = {
   notificationParse: { case: string; app: UpiAppId; title: string; body: string; expected: ParsedDebitSms | null }[];
   samePayment: { case: string; a: SignalKey; b: SignalKey; expected: boolean }[];
   nearHold: { case: string; holds: CardState['holds']; signal: HoldSignal; expected: boolean }[];
-  brandWallet: { case: string; brands: CardState['brands']; payeeName: string | null; payeeUpiId: string | null; expected: string | null }[];
+  shopMatch: {
+    shops: CardState['shops'];
+    rows: { case: string; payeeName: string | null; payeeUpiId: string | null; expected: { walletId: string | null; level: ShopMatch['level'] } | null }[];
+  };
   cardDecision: { case: string; signal: CardDecisionSignal; now: string; state?: Partial<CardState>; recent: CardedSignal[]; expected: CardVerdict }[];
   cardRemembers: { case: string; verdict: CardVerdict; expected: boolean }[];
   smsAccount: { case: string; sender: string; body: string; expected: { bankId: string | null; accountLast4: string | null } }[];
@@ -107,10 +111,12 @@ describe('card-rules.json nearHold', () => {
   });
 });
 
-// SPEC.md section 5, brands: the first brand word in table order that matches the payee names the wallet.
-describe('card-rules.json brandWallet', () => {
-  it.each(contract.brandWallet)('$case', ({ brands, payeeName, payeeUpiId, expected }) => {
-    expect(brandWallet(brands, payeeName, payeeUpiId)).toBe(expected);
+// SPEC.md section 5, which kind of shop: a shop's name is sure, a shop-type word is a guess.
+describe('card-rules.json shopMatch', () => {
+  const { shops, rows } = contract.shopMatch;
+  it.each(rows)('$case', ({ payeeName, payeeUpiId, expected }) => {
+    const match = matchShop(shops, { name: payeeName, upiId: payeeUpiId }, MATCH_RULES);
+    expect(match && { walletId: shops[match.group].walletId, level: match.level }).toEqual(expected);
   });
 });
 

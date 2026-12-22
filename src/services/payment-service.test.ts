@@ -7,6 +7,7 @@ import type { ParsedQr } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
 import type { AppEvent } from './events';
+import type { Suggestion } from './payee';
 import { canPrefill, prefillFillsAmount, quoteWallet, type HandOffResult, type ScanResult, type StartPaymentInput, type StartPaymentResult, type WalletQuote } from './payment-service';
 import { parseUpiQr } from './upi-qr';
 
@@ -106,14 +107,14 @@ describe('PaymentService.prepare', () => {
     preferred: UpiAppId | null;
     /** A payment to the same payee from this wallet, held before the Pay screen opens. */
     paidBefore?: string;
-    expected: { chips: [string, number][]; suggestion: unknown; apps: UpiAppId[]; app: UpiAppId | null };
+    expected: { chips: [string, number][]; suggestion: Partial<Suggestion>; apps: UpiAppId[]; app: UpiAppId | null };
   }>([
     {
       case: 'code suggests Food, archived wallets are hidden, chips carry balances',
       qr: TEA,
       apps: ['gpay', 'phonepe'],
       preferred: 'gpay',
-      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: ['gpay', 'phonepe'], app: 'gpay' },
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'code' }, apps: ['gpay', 'phonepe'], app: 'gpay' },
     },
     {
       case: 'a payee paid before into Fun is still suggested by its code: nothing is remembered',
@@ -121,14 +122,14 @@ describe('PaymentService.prepare', () => {
       paidBefore: 'fun',
       apps: [],
       preferred: null,
-      expected: { chips: [['food', 100000], ['fun', 30000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: [], app: null },
+      expected: { chips: [['food', 100000], ['fun', 30000], ['other', 0]], suggestion: { walletId: 'food', reason: 'code' }, apps: [], app: null },
     },
     {
       case: 'personal code suggests nothing, never Other',
       qr: LOCKED,
       apps: ['bhim'],
       preferred: 'bhim',
-      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: null, apps: ['bhim'], app: 'bhim' },
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: null, reason: 'unknown' }, apps: ['bhim'], app: 'bhim' },
     },
     {
       case: 'a brand in the name suggests its wallet when the code says nothing',
@@ -152,7 +153,7 @@ describe('PaymentService.prepare', () => {
 
     const setupResult = await services.payments.prepare(qr);
     expect(setupResult.wallets.map((w) => [w.id, w.available])).toEqual(expected.chips);
-    expect(setupResult.suggestion).toEqual(expected.suggestion);
+    expect(setupResult.suggestion).toMatchObject(expected.suggestion);
     expect(setupResult.apps).toEqual(expected.apps);
     expect(setupResult.app).toEqual(expected.app);
     expect(setupResult.wallets.map((w) => w.monthlyAmount)).toEqual([100000, 50000, 0]);

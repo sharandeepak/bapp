@@ -40,6 +40,7 @@ import { SettingsService } from './settings-service';
 import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
 import { TrackedAccountsService } from './tracked-accounts';
+import { SpendingService } from './spending';
 import { WalletService } from './wallet-service';
 
 export type Repositories = {
@@ -107,6 +108,8 @@ export type Services = {
   fasterEmail: FasterEmailService;
   /** Settings > Payment detection > Background checks: the background log. */
   backgroundLog: BackgroundLogService;
+  /** The last 30 days of bank SMS by shop: onboarding's "Where it goes" and Category check. */
+  spending: SpendingService;
   data: DataService;
 };
 
@@ -136,6 +139,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),
     backgroundLog: new BackgroundLogService(repos, base.clock),
+    spending: new SpendingService(repos, deps),
     data: new DataService(repos, deps),
   };
 }

@@ -4,6 +4,7 @@ import type { AuthRepository } from '@/repositories/auth';
 import type { BackgroundJobsRepository } from '@/repositories/background-jobs';
 import type { BackgroundLogRepository } from '@/repositories/background-log';
 import type { PaymentSignalsRepository } from '@/repositories/payment-signals';
+import type { CalendarRepository } from '@/repositories/calendar';
 import type { CameraRepository } from '@/repositories/camera';
 import type { DeviceSettingsRepository } from '@/repositories/device-settings';
 import type { EntriesRepository } from '@/repositories/entries';
@@ -14,9 +15,12 @@ import type { MaintenanceRepository } from '@/repositories/maintenance';
 import type { PaymentNotificationsRepository } from '@/repositories/payment-notifications';
 import type { PhoneNotificationsRepository } from '@/repositories/phone-notifications';
 import type { QrImageRepository } from '@/repositories/qr-image';
+import type { RemindersRepository } from '@/repositories/reminders';
 import type { SettingsRepository } from '@/repositories/settings';
 import type { SharerRepository } from '@/repositories/sharer';
 import type { SmsInboxRepository } from '@/repositories/sms-inbox';
+import type { SubscriptionDeviceRepository } from '@/repositories/subscription-device';
+import type { SubscriptionsRepository } from '@/repositories/subscriptions';
 import type { TrackedAccountsRepository } from '@/repositories/tracked-accounts';
 import type { UpiAppsRepository } from '@/repositories/upi-apps';
 import type { WalletCardRepository } from '@/repositories/wallet-card';
@@ -70,6 +74,13 @@ export type Repositories = {
   backgroundJobs: BackgroundJobsRepository;
   /** The last 200 background events, on the device (ticket 15 follow-up). */
   backgroundLog: BackgroundLogRepository;
+  /** Paid plans and free trials (SPEC.md section 15). */
+  subscriptions: SubscriptionsRepository;
+  /** The reminders and calendar events this phone holds. */
+  subscriptionDevice: SubscriptionDeviceRepository;
+  reminders: RemindersRepository;
+  /** The phone's calendars, for the calendar backup. */
+  calendar: CalendarRepository;
 };
 
 export type ServiceDeps = {

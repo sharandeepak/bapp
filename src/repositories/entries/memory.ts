@@ -1,12 +1,18 @@
 import type { Entry, EntryQuery, EntryStatus, EntryTotal, Page } from '@/types/ledger';
 
-import { DuplicateUpiRefError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
+import { DuplicateExpectedChargeError, DuplicateUpiRefError, type EntriesRepository, type EntryFieldsPatch, type EntryPatch, type TotalsFilter } from './index';
 
 const isIn = (e: Entry) => e.kind === 'credit' || (e.kind === 'adjust' && e.amount > 0);
 const isOut = (e: Entry) => e.kind === 'debit' || e.kind === 'expire' || (e.kind === 'adjust' && e.amount < 0);
 const isCycleKind = (e: Entry) => e.kind === 'credit' || e.kind === 'expire';
 const sameCycleSlot = (a: Entry, b: Entry) =>
   isCycleKind(a) && a.kind === b.kind && a.walletId === b.walletId && a.periodKey === b.periodKey;
+const sameExpected = (a: Entry, b: Entry) =>
+  a.source === 'subscription' && b.source === 'subscription' && !!a.subscription && a.subscription.id === b.subscription?.id && a.subscription.chargeOn === b.subscription?.chargeOn;
+/** Without an empty link, as SQLite returns an entry that has none. */
+function clean({ subscription, ...entry }: Entry): Entry {
+  return subscription ? { ...entry, subscription: { ...subscription } } : entry;
+}
 const cursorOf = (e: Entry) => `${e.occurredAt}|${e.id}`;
 /** Newest first by occurredAt, then id. */
 const newestFirst = (a: Entry, b: Entry) => (cursorOf(a) < cursorOf(b) ? 1 : cursorOf(a) > cursorOf(b) ? -1 : 0);
@@ -23,11 +29,12 @@ export class MemoryEntriesRepository implements EntriesRepository {
     return [...this.rows.values()].filter((e) => !this.deleted.has(e.id));
   }
 
-  /** The two partial unique indexes from SPEC.md section 3, checked against every row. */
+  /** The partial unique indexes from SPEC.md section 3, checked against every row. */
   private assertUnique(next: Entry, others: Iterable<Entry> = this.rows.values()) {
     for (const e of others) {
       if (e.id === next.id) continue;
       if (next.upiRef !== null && e.upiRef === next.upiRef) throw new DuplicateUpiRefError(next.upiRef);
+      if (sameExpected(next, e)) throw new DuplicateExpectedChargeError(next.subscription!.id, next.subscription!.chargeOn);
       if (sameCycleSlot(next, e)) throw new Error(`Wallet ${next.walletId} already has a ${next.kind} for ${next.periodKey}`);
     }
   }
@@ -58,6 +65,13 @@ export class MemoryEntriesRepository implements EntriesRepository {
       .map((e) => ({ ...e }));
   }
 
+  async listCharges(subscriptionId?: string): Promise<Entry[]> {
+    return this.live()
+      .filter((e) => e.subscription && (subscriptionId === undefined || e.subscription.id === subscriptionId))
+      .sort(newestFirst)
+      .map((e) => ({ ...e }));
+  }
+
   async totals(filter?: TotalsFilter): Promise<EntryTotal[]> {
     const groups = new Map<string, EntryTotal>();
     for (const e of this.live()) {
@@ -78,7 +92,7 @@ export class MemoryEntriesRepository implements EntriesRepository {
   async insert(entry: Entry, _now: string): Promise<void> {
     if (this.rows.has(entry.id)) throw new Error(`Entry ${entry.id} already exists`);
     this.assertUnique(entry);
-    this.rows.set(entry.id, { ...entry });
+    this.rows.set(entry.id, clean(entry));
   }
 
   async insertCycle(entries: Entry[], _now: string): Promise<number> {
@@ -116,7 +130,7 @@ export class MemoryEntriesRepository implements EntriesRepository {
   private patch(id: string, patch: EntryPatch): void {
     const next = { ...this.mustGet(id), ...patch };
     this.assertUnique(next);
-    this.rows.set(id, next);
+    this.rows.set(id, clean(next));
   }
 
   async softDelete(id: string, _now: string): Promise<void> {

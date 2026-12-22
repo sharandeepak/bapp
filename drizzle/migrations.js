@@ -12,6 +12,8 @@ import m0007 from './0007_bank_email_checks.sql';
 import m0008 from './0008_tracked_accounts.sql';
 import m0009 from './0009_drop_merchant_memory.sql';
 import m0010 from './0010_ambiguous_the_professor.sql';
+import m0011 from './0011_subscriptions.sql';
+import m0012 from './0012_subscription_entries.sql';
 
   export default {
     journal,
@@ -26,7 +28,9 @@ m0006,
 m0007,
 m0008,
 m0009,
-m0010
+m0010,
+m0011,
+m0012
     }
   }
   

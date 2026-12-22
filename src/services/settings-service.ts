@@ -25,6 +25,15 @@ export const DEFAULT_SETTINGS: Settings = {
   emailQueue: [],
   backgroundFetch: EMPTY_BACKGROUND_STATE,
   emailFaster: false,
+  subscriptionReminders: [
+    { daysBefore: 3, time: '09:00' },
+    { daysBefore: 1, time: '20:00' },
+  ],
+  alarmThreshold: 50000,
+  calendarBackup: false,
+  calendarId: null,
+  calendarAsked: false,
+  alarmsAsked: false,
 };
 
 type Listener = (key: SettingKey) => void;

@@ -14,7 +14,9 @@ export type AppEvent =
   /** Tracked accounts changed: an account was seen for the first time, picked, tracked or ignored. */
   | { type: 'accounts-changed' }
   /** A mailbox was connected, reconnected or removed, or lost consent (SPEC.md section 5, connected mailboxes). */
-  | { type: 'mailboxes-changed' };
+  | { type: 'mailboxes-changed' }
+  /** A subscription, or what this phone holds for one, was added or changed. */
+  | { type: 'subscriptions-changed' };
 
 type Listener = (event: AppEvent) => void;
 

@@ -1,6 +1,8 @@
 // Setting keys and value types from SPEC.md section 3.
 import type { BackgroundFetchState, MailFetchState, QueuedEmailSignal } from './fetch';
+import type { Paise } from './ledger';
 import type { UnreadableEmails, UnsupportedBanks } from './mail';
+import type { ReminderOffset } from './subscriptions';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -67,6 +69,18 @@ export type Settings = {
    * asks for a fetch when a notification's sender name is a supported bank. Off until you turn it on.
    */
   emailFaster: boolean;
+  /** Reminders a new subscription starts with. */
+  subscriptionReminders: ReminderOffset[];
+  /** The last reminder before a charge of this much or more rings as an alarm. */
+  alarmThreshold: Paise;
+  /** Calendar backup: each planned charge is an event in `calendarId`. */
+  calendarBackup: boolean;
+  /** Device only: a calendar id means nothing on another phone. */
+  calendarId: string | null;
+  /** The calendar question was asked after your first subscription, so it is asked once. */
+  calendarAsked: boolean;
+  /** Android's "Alarms & reminders" page was opened for your first alarm-level subscription. Device only. */
+  alarmsAsked: boolean;
 };
 
 export type UpiNotifAnswer = 'on' | 'off';

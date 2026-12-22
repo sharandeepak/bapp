@@ -301,7 +301,11 @@ describe('wallet category migration on existing data', () => {
     const before = { wallets: sqlite.prepare('select * from wallets order by id').all(), entries: sqlite.prepare('select * from entries order by id').all() };
     await withoutForeignKeys((sql) => sqlite.exec(sql), () => migrate(db, { migrationsFolder: DRIZZLE_DIR }));
 
-    expect({ wallets: sqlite.prepare('select * from wallets order by id').all(), entries: sqlite.prepare('select * from entries order by id').all() }).toEqual(before);
+    expect({ wallets: sqlite.prepare('select * from wallets order by id').all(), entries: sqlite.prepare('select * from entries order by id').all() }).toEqual({
+      ...before,
+      // Subscriptions add two columns. An entry from before them is linked to none.
+      entries: before.entries.map((e) => ({ ...(e as object), subscription_id: null, subscription_charge_on: null })),
+    });
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
     expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(() => sqlite.exec("update wallets set category_tag = 'bills' where id = 'food'")).not.toThrow();

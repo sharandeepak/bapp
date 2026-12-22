@@ -289,7 +289,7 @@ The outside-payment card reads a small copy of wallets, the shop list and pendin
 
 ### Steps
 
-1. Home: tap Scan.
+1. Home: tap Scan. Or long-press the bapp icon and tap "Scan & pay", which opens `bapp://scan` straight on the camera. Dragged out of that menu, it is a home-screen icon of its own. Closing Scan goes to Home. Not onboarded: it lands on onboarding.
 2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a UPI field ("UPI ID or link") with a submit button that takes a pasted `upi://pay` link or a typed UPI ID such as `tea@okaxis` (always shown, including web).
 3. Pay screen: the payee, the amount, the wallets, the Pay button and a keypad, all in view. The amount and the wallet go in either order.
    - Payee: the name and UPI ID from the QR. The name is not verified, so nothing on the screen says it is.
@@ -743,7 +743,7 @@ Expo Router file routes.
 | `/settings/tracked-accounts` | Pick the accounts to track |
 | `/settings/background-checks` | Background checks |
 | `/settings/category-check` | Category check |
-| `/scan` | Scan (modal) |
+| `/scan` | Scan (modal), also from the "Scan & pay" app-icon shortcut or `bapp://scan` |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |
 | `/wallet/[id]/edit`, `/wallet/new` | Edit or create wallet |

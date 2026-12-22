@@ -60,7 +60,7 @@
         }
       ],
       "./plugins/with-upi-queries",
-      "./plugins/with-quick-add-shortcut"
+      "./plugins/with-app-shortcuts"
     ],
     "experiments": {
       "typedRoutes": true,

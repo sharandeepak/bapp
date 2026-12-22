@@ -3,6 +3,7 @@ import { fontScaleCap, type, type TypeVariant } from './typography';
 // SPEC.md section 9, "Screen size and text size": text caps per type style.
 describe('type scale maxScale', () => {
   it.each<{ case: string; variant: TypeVariant; expected: number }>([
+    { case: 'amountEntry', variant: 'amountEntry', expected: 1.2 },
     { case: 'display', variant: 'display', expected: 1.2 },
     { case: 'greeting', variant: 'greeting', expected: 1.2 },
     { case: 'screenTitle', variant: 'screenTitle', expected: 1.3 },
@@ -30,6 +31,7 @@ describe('type scale maxScale', () => {
 // Design pass 1, item 15: the shrunk type scale.
 describe('type scale sizes', () => {
   it.each<{ variant: TypeVariant; size: number; lineHeight: number }>([
+    { variant: 'amountEntry', size: 56, lineHeight: 64 },
     { variant: 'display', size: 32, lineHeight: 38 },
     { variant: 'greeting', size: 24, lineHeight: 30 },
     { variant: 'screenTitle', size: 18, lineHeight: 24 },

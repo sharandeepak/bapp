@@ -16,7 +16,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D2 | No Android Studio. Develop in Cursor and preview with `npx expo start --web` in a browser. Real-phone builds come from Expo's cloud build (EAS). |
 | D3 | No device testing of UPI hand-off for now. |
 | D4 | No "pay with prefilled amount" link to UPI apps. NPCI blocks this for personal UPI IDs and small unverified shops. |
-| D5 | Primary hand-off: open your UPI app and scan the shop's QR there. Secondary: share the QR image. See section 4. |
+| D5 | Pay opens your UPI app with the payee and amount filled in. Paytm and PhonePe do not allow that, so they open for you to scan the shop's QR again. The QR image is not shared by hand. See section 4. |
 | D6 | No "Did you pay?" question. A matching bank SMS confirms the payment. With no match after 30 minutes, the payment is confirmed anyway and tagged "Not verified". See section 5. |
 | D7 | SMS reading is in phase 1. |
 | D8 | Local SQL database: `expo-sqlite` with Drizzle ORM. Schema is designed to move to Supabase (Postgres) later. See section 3. |
@@ -44,7 +44,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | A2 | Virtual ledger. A "hold" is a pending debit, not money moved. |
 | A3 | No login, no backend in the MVP. JSON export in settings. |
 | A4 | Any number of wallets, editable. One fixed "Other" wallet with no monthly amount catches uncategorised spends. |
-| A5 | Wallet is suggested from the QR's merchant category code only when the code is known. You can change it. bapp keeps no merchant memory (design pass 1): the pick is for that payment only. |
+| A5 | Wallet is suggested from a known brand in the QR's payee name or UPI ID, else from a known merchant category code. With neither, no wallet is selected and you pick one. You can change it. bapp keeps no merchant memory (design pass 1): the pick is for that payment only. |
 | A6 | Not enough balance shows a warning with "Pay anyway". Paying anyway records an overspend and the balance goes negative. A wallet with no monthly amount ("Other") has no limit: no warning and never an overspend. |
 | A7 | Every wallet is credited on the 1st of each month. The first month gets the full amount at the end of onboarding. |
 | A8 | Each wallet has its own "Unused money" setting: expire (default) or carry over. |
@@ -249,37 +249,25 @@ The outside-payment card reads a small copy of wallets, brand words and pending 
 
 ## 4. Paying a merchant (fewest steps)
 
-### Share vs scan again
-
-| | Scan again in UPI app (primary) | Share QR image (secondary) |
-|---|---|---|
-| Steps after our Pay button | UPI app opens, tap its scan button, point camera, enter amount, PIN | Pick the UPI app in the share sheet, the app reads the image, enter amount, PIN |
-| Works for every QR | Yes. It is the normal way people pay. | Not sure. Depends on each UPI app accepting a shared image as a payment QR. |
-| Limits | Normal UPI limits | NPCI caps "Share & Pay" at ₹2,000 for unverified merchants |
-| Opens the right app directly | Yes, we launch the chosen app | No. Expo cannot target one app in the share sheet, so you pick it each time. |
-
-Scan again is primary because it always works and needs no app choice in a share sheet. Share is a link under the main button.
-
 ### Steps
 
 1. Home: tap Scan.
 2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a UPI field ("UPI ID or link") with a submit button that takes a pasted `upi://pay` link or a typed UPI ID such as `tea@okaxis` (always shown, including web).
-3. Pay screen: wallet chosen, you type the amount (locked if the QR has one), you see what's left.
-4. Pick how to hand off. Both make the same pending debit first.
-   - Prefilled (the main button, "Pay ₹200 with GPay"). How the amount gets in depends on the app, tested on a phone (`PREFILL_MODE`):
-     - CRED, BHIM: a `upi://pay` link, as below.
-     - GPay: refuses a link from another app ("You have exceeded the bank limit", whatever the balance), but opens its payment screen from a QR image. The app draws a new QR with `am`, `cu=INR` and `tn` added and sends the PNG straight to GPay, with no share sheet (`modules/upi-share`). A signed QR (`sign=`) goes out unchanged, because adding an amount breaks it; you type the amount in GPay. If GPay refuses the image, it opens as for Scan again.
-     - Paytm ("This payment may fail as per UPI risk policy") refuses links and takes no image. PhonePe refuses links and treats an image as a chat message. For both the main button does Scan again.
+3. Pay screen: the payee, the amount, the wallets, the Pay button and a keypad, all in view. The amount and the wallet go in either order.
+   - Payee: the name and UPI ID from the QR. The name is not verified, so nothing on the screen says it is.
+   - Amount: typed on an in-app keypad, so no system keyboard covers the wallets. At most 6 digits and 2 decimals. If the QR has an amount, it is locked ("Amount set by the shop") and the keypad hides. "Add a note" opens a text field.
+   - Wallets: up to 6 tiles in your own sort order, so a wallet is always in the same place. A tap selects and never pays; tap another to change. Each tile says what the payment does: "₹640 left" with no amount yet, "₹440 left after", "₹80 short", "₹60 over" for an overspent wallet with no amount yet, or "No limit" for a wallet with no monthly amount.
+   - More than 6 wallets: 5 tiles and "All wallets", which opens the full list. A wallet picked there takes the fifth tile.
+   - The suggested wallet (section 6) is selected with "Suggested for this shop". With no suggestion nothing is selected and the line asks "Pay from which wallet?".
+   - Pay button: "Pay ₹200 with GPay", right under the wallets. It is dimmed until there is an amount and a wallet. A tap while dimmed says "Enter an amount first" or "Pick a wallet first".
+   - Only when the selected app is Paytm or PhonePe, a note above the button says you will scan the shop's QR again there.
+4. Tap Pay. bapp creates a pending debit, fires a light haptic and opens the app. How the amount gets in depends on the app, tested on a phone (`PREFILL_MODE`):
+   - CRED, BHIM: a UPI link built from the scanned QR: every pair kept as written, `am` set to the amount (a signed, shop-set amount goes out unchanged), `cu=INR` added when missing, and the note as `tn` when the shop set none. It tries the app's own link (`tez://upi/pay?`, `phonepe://pay?`, `paytmmp://pay?`, `credpay://upi/pay?`), then the generic `upi://pay?`, which Android may answer with an app picker. If the app refuses both, it opens on its home screen.
+   - GPay: refuses a link from another app ("You have exceeded the bank limit", whatever the balance), but opens its payment screen from a QR image. The app draws a new QR with `am`, `cu=INR` and `tn` added and sends the PNG straight to GPay, with no share sheet (`modules/upi-share`). A signed QR (`sign=`) goes out unchanged, because adding an amount breaks it; you type the amount in GPay. If GPay refuses the image, it opens on its home screen.
+   - Paytm ("This payment may fail as per UPI risk policy") refuses links and takes no image. PhonePe refuses links and treats an image as a chat message. Both open on their home screen and you scan the QR again there.
 
-     For a link app:
-     1. creates a pending debit,
-     2. fires a light haptic,
-     3. shows "Opening GPay with ₹200 filled in" for about 1 second,
-     4. opens GPay's payment screen with a UPI link built from the scanned QR: every pair kept as written, `am` set to the amount (a signed, shop-set amount goes out unchanged), `cu=INR` added when missing, and the note as `tn` when the shop set none. It tries the app's own link (`tez://upi/pay?`, `phonepe://pay?`, `paytmmp://pay?`, `credpay://upi/pay?`), then the generic `upi://pay?`, which Android may answer with an app picker. If the app refuses both, it opens the app as for Scan again.
-   - Scan again (the main button for Paytm and PhonePe; the "Scan in GPay instead" link for the others). Same steps, but the overlay says "Scan the QR in Paytm and pay ₹200" and Paytm opens on its home screen. For a signed QR sent to GPay without an amount, the overlay says "Opening GPay. Enter ₹200 there."
-5. You enter the PIN (Prefilled) or scan and enter the PIN (Scan again), and come back. No question is asked. The SMS matcher marks it paid (section 5).
-
-Some UPI apps limit payments that arrive as links, for example for merchants they have not verified. Scan again always works, so it stays one tap away.
+   An app that takes the amount opens at once. For the others an overlay shows for about 1 second first: "Scan the QR again in Paytm and pay ₹200", or "Opening GPay. Enter ₹200 there." for a signed QR with no amount. From the tap on Pay until the app opens, Back does nothing and the amount, wallet, note and app stay as they were, so going Back never leaves a hold whose app was not opened. An app that cannot open leaves "Open GPay yourself and scan the QR", with the way back Home.
+5. You enter the PIN (after scanning, for Paytm and PhonePe) and come back. No question is asked. The SMS matcher marks it paid (section 5).
 
 The UPI app name on the button is your preferred app. A small chevron next to it switches app for this payment.
 
@@ -533,14 +521,17 @@ Brands (`categories.ts`). A brand matches when one of its words equals a word of
 - Accept only `upi://pay?...` (case-insensitive scheme). Anything else returns `not_upi`.
 - Required: `pa` (UPI ID). Missing returns `missing_payee`.
 - Read `pa`, `pn` (URL-decoded), `mc`, `am`, `tn`, `tr`.
-- Keep the original string byte for byte for the share path. Rebuilding it can break a signed QR. A UPI ID typed into the Scan field (no QR) becomes `upi://pay?pa=<id>`, and that built link is the string Pay, Prefilled and Share use.
+- Keep the original string byte for byte. Rebuilding it can break a signed QR. A UPI ID typed into the Scan field (no QR) becomes `upi://pay?pa=<id>`, and that built link is the string Pay uses.
 - If `am` is present, prefill and lock the amount.
 - Above ₹1,00,000 shows "Amount above UPI limit" and blocks.
 
 Suggestion order (bapp keeps no merchant memory, so a payee paid before is suggested the same way):
 
-1. Category code to tag, then to the wallet with that tag.
-2. No suggestion. "Other" is selected.
+1. Brand: the words of section 5 (Brands), matched the same way against the payee name and the UPI ID before `@`, so Pay and the wallet card agree. Then the wallet with the brand's tag.
+2. For a payee with no known brand, category code to tag, then the wallet with that tag.
+3. No suggestion. Nothing is selected and you pick. "Other" is never suggested.
+
+A known brand decides alone: Swiggy Instamart with no groceries wallet gets no suggestion, even when its code says food. Two wallets with one tag: the first in sort order.
 
 Paying never writes anything about the merchant: the hold is the only write.
 
@@ -584,7 +575,7 @@ Camera is not asked in onboarding. Scan asks on first open.
 
 ### F2. Pay
 
-As in section 4. The not-enough sheet appears between tapping Pay and opening the UPI app: "Not enough in Food. You're ₹160 short." Cancel or Pay anyway.
+As in section 4. The not-enough sheet appears between tapping Pay and opening the UPI app: "Not enough in Food. You're ₹160 short." Pick another wallet (back to the Pay screen) or Pay anyway.
 
 ### F3. To review (tab)
 
@@ -724,7 +715,7 @@ Shows what bapp did while closed, read from the background log, so you can see o
 - `ThemeProvider` reads the setting and the system scheme and exposes `useTheme()`.
 - Components never use raw colours.
 - Token names and starting values come from DESIGN_PROMPT.md ("Design language"). Final values come from the Claude Design output.
-- Tokens: `canvas`, `card`, `cardAlt`, `ink`, `onInk`, `text`, `textMuted`, `hairline`, `success`, `warning`, `danger`, and `wallet.{lavender, apricot, teal, lime, coral, sky, rose, sand}` with light and dark values.
+- Tokens: `canvas`, `card`, `cardAlt`, `ink`, `onInk`, `text`, `textMuted`, `textDetail` (small details that must read outdoors, on Pay), `hairline`, `success`, `warning`, `danger`, and `wallet.{lavender, apricot, teal, lime, coral, sky, rose, sand}` with light and dark values.
 - Font: Poppins through `@expo-google-fonts/poppins` (Regular 400, Medium 500, SemiBold 600).
 - Spacing on a 4 pt grid: side gutter by size class (16, 20, 24 or 32, see "Screen size and text size"), screen edge 20 above and below the content, card padding 20, card gap 12, section gap 24. Radius: hero 28, card 24, tile 20, sheet 32, pill 999.
 
@@ -764,7 +755,7 @@ Through `platform/haptics` (wraps `expo-haptics`, no-op on web). Always on.
 | Primary button, Scan button, sheet snaps open | `impact light` |
 | QR detected, long-press to reorder | `impact medium` |
 | Payment confirmed by SMS, wallet created, onboarding done, export done | `notification success` |
-| Not enough balance sheet, "Pay anyway" | `notification warning` |
+| Not enough balance sheet, "Pay anyway", Pay tapped with no amount or wallet | `notification warning` |
 | Invalid QR, database error | `notification error` |
 | Archive wallet | `impact heavy` |
 
@@ -787,6 +778,7 @@ Content width is the window width minus two gutters, capped at the content max w
 
 - Scan viewfinder: the smaller of 270 and the window width minus two gutters.
 - Home summary ring: the smaller of 104 and one third of the content width, rounded down.
+- Pay keypad: keys 56 high when the window height minus the safe-area insets is 760 or more, 48 from 700, and 44 below that, where the amount also drops from `amountEntry` (56) to `display` (32). The keypad and Pay button stay fixed; only the amount and wallets scroll when they do not fit.
 - Welcome picture: a stage with a design width of 350 (the 390 design frame minus two 20 gutters). It scales down uniformly to the content width and never scales up.
 
 Overlays pinned to the window sides (toast, nav bar, Scan controls, banners) line up with the content column: one gutter in from each side, or centred and at most the content max width wide on a wide window.
@@ -797,7 +789,7 @@ Each style in the type scale carries a `maxScale` cap, applied as `maxFontSizeMu
 
 | Styles | Cap |
 |--------|-----|
-| `display`, `greeting` | 1.2 |
+| `amountEntry`, `display`, `greeting` | 1.2 |
 | `screenTitle`, `cardTitle`, `amount`, `primaryPill`, `secondaryPill` | 1.3 |
 | `body`, `label` | 1.4 |
 | `micro`, `navLabel` | 1.2 |
@@ -946,7 +938,7 @@ src/
 |-------|-------|-----------|
 | P0 | Scaffold Expo, TypeScript strict, Expo Router. Theme, motion and haptics tokens. Drizzle schema and first migration. Repos (SQLite and memory). Domain modules with unit tests: money, ledger, cycle, upiQr, categories, sms parse, sms match. | Web shows a themed empty Home. Domain tests pass. |
 | P1 | Onboarding, Home, Wallet detail with filters, Add expense, Edit wallet, Entry detail. | Create wallets, see the first credit, add expenses, filter entries by direction and date. |
-| P2 | Scan (camera, gallery, UPI link field), Pay, not-enough sheet, launch UPI app, share QR, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: enter a UPI link, pay, simulate an SMS, see it confirm with a toast. |
+| P2 | Scan (camera, gallery, UPI link field), Pay, not-enough sheet, launch UPI app, pending banner, SMS matcher with the web "Simulate bank SMS" panel, 30-minute auto-confirm, To review. | On web: enter a UPI link, pay, simulate an SMS, see it confirm with a toast. |
 | P3 | Settings, export, reset, archive and restore. | All settings rows work. |
 | P4 | EAS custom Android build with real SMS. Tune the parser with your bank's SMS. | The flow works on your phone end to end. |
 | P5 | Bank email: connected mailboxes, supported-bank parsers, tracked accounts, fetch triggers and limits, wallet card freshness (`.scratch/bank-email/spec.md`). Google verification. | On a phone: a ₹100 GPay payment with no SMS reaches the right wallet from its bank email. |

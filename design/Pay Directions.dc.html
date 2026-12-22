@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pay directions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#E4E4E7;font-family:Poppins,system-ui,sans-serif;color:#1B1B1D}a{color:#1B1B1D;text-decoration:none}a:hover{opacity:.7}</style>
+</helmet>
+<div style="padding:64px 72px 96px;display:flex;flex-direction:column;gap:96px;width:max-content">
+  <div style="display:flex;flex-direction:column;gap:10px;max-width:760px">
+    <h1 style="margin:0;font:600 40px/44px Poppins;letter-spacing:-.8px">Pay · three directions</h1>
+    <p style="margin:0;font:400 17px/26px Poppins;color:#55555C">The screen after a QR scan. The first phone in each row works: type an amount and pay. The phones beside it show one state each. Any UPI app can be the one that opens.</p>
+    <div style="display:flex;gap:10px;margin-top:8px">
+      <a href="WalletsApp.dc.html" style="height:44px;padding:0 20px;border-radius:999px;background:#FFFFFF;display:flex;align-items:center;font:500 15px/1 Poppins">Current prototype</a>
+      <a href="Wallets Screens.dc.html" style="height:44px;padding:0 20px;border-radius:999px;background:#FFFFFF;display:flex;align-items:center;font:500 15px/1 Poppins">All screens</a>
+    </div>
+  </div>
+  <sc-for list="{{ flows }}" as="fl" hint-placeholder-count="3">
+    <section id="{{ fl.id }}" style="display:flex;flex-direction:column;gap:28px">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span style="font:500 13px/18px ui-monospace,Menlo,monospace;padding:4px 10px;border-radius:999px;background:#1B1B1D;color:#FFFFFF">{{ fl.num }}</span>
+        <h2 style="margin:0;font:600 28px/34px Poppins;letter-spacing:-.4px">{{ fl.title }}</h2>
+        <span style="font:400 15px/22px Poppins;color:#55555C">{{ fl.note }}</span>
+      </div>
+      <div style="display:flex;gap:40px;align-items:flex-start">
+        <sc-for list="{{ fl.items }}" as="s" hint-placeholder-count="5">
+          <div style="width:390px;flex:none;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font:500 11px/14px ui-monospace,Menlo,monospace;padding:3px 7px;border-radius:6px;background:{{ s.tagBg }};color:{{ s.tagFg }}">{{ s.id }}</span>
+              <span style="font:500 15px/22px Poppins">{{ s.name }}</span>
+            </div>
+            <div style="width:390px;height:844px;border-radius:44px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06), 0 20px 48px rgba(0,0,0,.10)">
+              <dc-import name="PayFlow" variant="{{ fl.v }}" start="{{ s.start }}" theme="{{ s.theme }}" hint-size="390px,844px"></dc-import>
+            </div>
+            <div style="font:400 13px/19px Poppins;color:#55555C;text-wrap:pretty">{{ s.note }}</div>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  static FLOWS = [
+    ['tap-a-wallet', 'A', 'Tap a wallet, then pay', 'Every wallet is in view. Tap one to select it, change it freely, then pay. After the amount: 1 tap when the shop is recognised, 2 when it is not.', [
+      ['empty', 'Play me', 'Type an amount, tap a wallet, tap another to change it, then pay. The amount and the wallet work in either order.'],
+      ['suggested', 'Shop recognised', 'The brand or shop category matched Food, so Food is already selected. Pay is one tap.'],
+      ['typed', 'Shop not recognised', 'Nothing is selected. Tapping the dimmed button says what is missing.'],
+      ['changed', 'Wallet changed', 'One tap moves the check to Groceries. Selection tick. Wallets keep your order and never move.'],
+      ['apps', 'Switch UPI app', 'Opens from the arrow on the Pay button. Just the apps, with the current one ringed.'],
+      ['locked', 'Amount set by the shop', 'No keypad, so the wallets grow. The button stays under the thumb.'],
+      ['short', 'Not enough', 'The tile already says ₹80 short. Paying from it asks once. Warning haptic.'],
+      ['many', 'More than 6 wallets', 'The sixth tile opens the full list.'],
+      ['all', 'All wallets', 'Tap a row to select it. The sheet closes and you are back at Pay.'],
+      ['pickedMore', 'Picked from the list', 'Pets takes the fifth tile, so the selected wallet is always in view.'],
+      ['scanApp', 'Paytm or PhonePe picked', 'The note above the button says you will scan again, before you pay. GPay, CRED and BHIM never show it.'],
+      ['paytm', 'Opening Paytm or PhonePe', 'Shows for 1 second with the amount to type. GPay, CRED and BHIM skip this and open with everything filled in.'],
+      ['suggested', 'Dark', 'Same layout on the dark theme.', 'dark'],
+    ]],
+    ['pay-bar', 'B', 'Wallet in the pay bar', 'One wallet row above one Pay button. After the amount: 1 tap when the shop is recognised, 3 when it is not.', [
+      ['empty', 'Play me', 'Type an amount, pick a wallet, pay.'],
+      ['suggested', 'Shop recognised', 'Food is filled in. Pay is one tap.'],
+      ['typed', 'Shop not recognised', 'Nothing is filled in. The Pay button opens the wallets.'],
+      ['tray', 'Picking a wallet', 'The wallets take the keypad’s place, so the screen does not jump.'],
+      ['locked', 'Amount set by the shop', 'No keypad. The bar stays at the bottom, under the thumb.'],
+      ['suggested', 'Dark', 'Same layout on the dark theme.', 'dark'],
+    ]],
+    ['pay-first', 'C', 'Pay first, wallet after', 'Nothing to choose at the counter. After the amount: 1 tap to pay, 1 tap when you come back.', [
+      ['empty', 'Play me', 'Type an amount, pay, then come back to bapp.'],
+      ['typed', 'Ready to pay', 'Only the shop, the amount and the button. You do not see what is left before paying.'],
+      ['after', 'Back in bapp', 'The question waits on Home. “Decide later” sends the payment to To review.'],
+      ['lockedC', 'Amount set by the shop', 'One tap from scan to the UPI app.'],
+      ['typed', 'Dark', 'Same layout on the dark theme.', 'dark'],
+    ]],
+  ];
+  renderVals() {
+    return { flows: Component.FLOWS.map(([id, num, title, note, items]) => ({ id, num, title, note, v: num.toLowerCase(),
+      items: items.map(([start, name, n, theme], i) => ({ start, name, note: n, theme: theme ?? 'light', id: i ? num + i : 'LIVE', tagBg: i ? 'rgba(0,0,0,.08)' : '#1B1B1D', tagFg: i ? '#1B1B1D' : '#FFFFFF' })) })) };
+  }
+}
+</script>
+</body>
+</html>

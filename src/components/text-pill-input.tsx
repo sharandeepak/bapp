@@ -34,6 +34,10 @@ type Props = {
   editable?: boolean;
   /** The keyboard's return key. Shows "go" when set. */
   onSubmitEditing?: () => void;
+  /** `card` (default) fills with cardAlt; `canvas` steps up to card. */
+  surface?: 'canvas' | 'card';
+  autoFocus?: boolean;
+  onBlur?: () => void;
   testID?: string;
 };
 
@@ -52,6 +56,9 @@ export function TextPillInput({
   maxLength,
   editable = true,
   onSubmitEditing,
+  surface = 'card',
+  autoFocus,
+  onBlur,
   testID,
 }: Props) {
   const { colors, type, radii, size } = useTheme();
@@ -66,7 +73,7 @@ export function TextPillInput({
           styles.pill,
           {
             borderRadius: radii.pill,
-            backgroundColor: colors.cardAlt,
+            backgroundColor: surface === 'canvas' ? colors.card : colors.cardAlt,
             paddingRight: Trailing ? 8 : 20,
             borderColor: error ? colors.danger : focused ? colors.text : 'transparent',
             opacity: editable ? 1 : 0.5,
@@ -82,7 +89,7 @@ export function TextPillInput({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={surface === 'canvas' ? colors.textDetail : colors.textMuted}
           accessibilityLabel={accessibilityLabel}
           accessibilityHint={error}
           keyboardType={keyboardType}
@@ -93,7 +100,11 @@ export function TextPillInput({
           testID={testID}
           selectionColor={colors.ink}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            setFocused(false);
+            onBlur?.();
+          }}
+          autoFocus={autoFocus}
           maxFontSizeMultiplier={fontScaleCap(maxScale)}
           style={[body, textStyle, styles.input]}
         />

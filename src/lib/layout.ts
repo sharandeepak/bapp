@@ -67,3 +67,20 @@ export function layoutFor({ width, fontScale }: { width: number; fontScale: numb
     welcomeScale: Math.min(1, contentWidth / WELCOME_STAGE_WIDTH),
   };
 }
+
+export type KeypadLayout = {
+  keyHeight: number;
+  /** Not enough height for the large amount digits. */
+  shortWindow: boolean;
+};
+
+/**
+ * Sizes for the Pay keypad by usable height: the window height minus the safe-area insets. The
+ * keypad stays fixed at the bottom, so on a short window its keys shrink, down to the 44 touch
+ * target, to leave room for three rows of wallets above it.
+ */
+export function keypadLayoutFor(usableHeight: number): KeypadLayout {
+  if (usableHeight >= 760) return { keyHeight: 56, shortWindow: false };
+  if (usableHeight >= 700) return { keyHeight: 48, shortWindow: false };
+  return { keyHeight: 44, shortWindow: true };
+}

@@ -1,11 +1,11 @@
-// `pay-opening` (SPEC.md section 4 step 4.3): "Opening CRED with ₹200 filled in" (Prefilled) or
-// "Scan the QR in GPay and pay ₹200" (Scan again) over the blurred Pay screen for about a second while
-// the hook opens the app. When the app cannot open, the same
+// `pay-opening` (SPEC.md section 4 step 4), only for an app that cannot take the amount: "Scan the
+// QR again in Paytm and pay ₹200" over the blurred Pay screen for about a second, then the hook opens
+// the app. GPay, CRED and BHIM open at once with no overlay. When any app cannot open, the same
 // overlay says "Open GPay yourself and scan the QR" and offers the way back Home; the pending
 // hold is already saved, so the SMS matcher can still confirm it.
 import { BlurView } from 'expo-blur';
 import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
@@ -29,26 +29,13 @@ type Props = { view: PayView; onDone: () => void };
 export function OpeningOverlay({ view, onDone }: Props) {
   const { colors, reduceMotion } = useTheme();
   const column = useContentColumn();
-  const { phase } = view;
-  const visible = phase.name === 'opening' || phase.name === 'open-failed' || (phase.name === 'shared' && !phase.shared);
-  if (!visible) return null;
-
-  const appName = phase.name === 'opening' ? phase.appName : view.appName;
-  const app = phase.name === 'opening' ? phase.app : view.app;
-  const message =
-    phase.name === 'opening'
-      ? phase.prefill
-        ? phase.fillsAmount
-          ? `Opening ${appName ?? 'your UPI app'} with ${displayINR(phase.prefill.amount)} filled in`
-          : `Opening ${appName ?? 'your UPI app'}. Enter ${displayINR(phase.prefill.amount)} there.`
-        : appName
-          ? view.amount.value !== null
-            ? `Scan the QR in ${appName} and pay ${displayINR(view.amount.value)}`
-            : `Scan the QR in ${appName}`
-          : 'Opening your UPI app'
-      : phase.name === 'open-failed'
-        ? phase.message
-        : `Open ${appName ?? 'your UPI app'} yourself and scan the QR`;
+  const { phase, app, appName } = view;
+  const message = overlayMessage(view);
+  // TalkBack does not read a live region that mounts with its text already in it.
+  useEffect(() => {
+    if (message !== null) AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+  if (message === null) return null;
   const waiting = phase.name === 'opening';
 
   return (
@@ -62,12 +49,12 @@ export function OpeningOverlay({ view, onDone }: Props) {
       <View style={[StyleSheet.absoluteFill, { backgroundColor: tint(colors.canvas, CANVAS_TINT) }]} />
       <View style={[column, styles.body]}>
         {app ? <PulsingLogo app={appDisplay(app, appName)} pulse={waiting && !reduceMotion} /> : null}
-        <AppText variant="body" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.centre, { color: colors.text }]} testID="pay-opening-text">
+        <AppText variant="body" accessibilityRole="alert" style={[styles.centre, { color: colors.text }]} testID="pay-opening-text">
           {message}
         </AppText>
         {waiting ? null : (
           <>
-            <AppText variant="label" style={[styles.centre, { color: colors.textMuted }]}>
+            <AppText variant="label" style={[styles.centre, { color: colors.textDetail }]}>
               We&apos;ll mark it paid when the bank SMS arrives.
             </AppText>
             <PrimaryPill label="Back to Home" onPress={onDone} style={styles.stretch} testID="pay-done" />
@@ -76,6 +63,18 @@ export function OpeningOverlay({ view, onDone }: Props) {
       </View>
     </Animated.View>
   );
+}
+
+/** True while the overlay covers the screen. `accessibilityViewIsModal` is iOS only, so Pay hides what is behind it. */
+export const isOverlayShown = (view: PayView): boolean => overlayMessage(view) !== null;
+
+/** Null while no overlay shows. */
+function overlayMessage({ phase, amount, appName }: PayView): string | null {
+  if (phase.name === 'open-failed') return phase.message;
+  if (phase.name !== 'opening' || phase.fillsAmount) return null;
+  if (!appName) return 'Opening your UPI app';
+  const rupees = amount.value === null ? '' : displayINR(amount.value);
+  return phase.prefill ? `Opening ${appName}. Enter ${rupees} there.` : `Scan the QR again in ${appName} and pay ${rupees}`;
 }
 
 function PulsingLogo({ app, pulse }: { app: ReturnType<typeof appDisplay>; pulse: boolean }) {

@@ -1,4 +1,4 @@
-import { layoutFor, type SizeClass } from './layout';
+import { keypadLayoutFor, layoutFor, type SizeClass } from './layout';
 
 // SPEC.md section 9, "Screen size and text size": size classes, gutters and content max width.
 describe('SPEC.md section 9, Screen size and text size: size class', () => {
@@ -114,5 +114,19 @@ describe('SPEC.md section 9, Screen size and text size: content column inset', (
     { case: 'tablet, centred', width: 1200, expected: 280 },
   ])('$case', ({ width, expected }) => {
     expect(layoutFor({ width, fontScale: 1 }).columnInset).toBe(expected);
+  });
+});
+
+// SPEC.md section 9, "Screen size and text size": the Pay keypad gives way to the wallets on a short window.
+describe('SPEC.md section 9, Screen size and text size: keypad', () => {
+  it.each<{ case: string; height: number; keyHeight: number; shortWindow: boolean }>([
+    { case: 'design frame', height: 844, keyHeight: 56, shortWindow: false },
+    { case: 'exactly 760', height: 760, keyHeight: 56, shortWindow: false },
+    { case: 'one below 760', height: 759, keyHeight: 48, shortWindow: false },
+    { case: 'exactly 700', height: 700, keyHeight: 48, shortWindow: false },
+    { case: 'one below 700', height: 699, keyHeight: 44, shortWindow: true },
+    { case: 'small phone keeps a 44 touch target', height: 640, keyHeight: 44, shortWindow: true },
+  ])('$case', ({ height, keyHeight, shortWindow }) => {
+    expect(keypadLayoutFor(height)).toEqual({ keyHeight, shortWindow });
   });
 });

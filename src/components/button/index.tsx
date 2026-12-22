@@ -24,24 +24,29 @@ const ACTION_CIRCLE = 36;
 /** The trailing circle on a primary pill is onInk at 16% over the ink. */
 const TRAILING_TINT = 0.16;
 const SECONDARY_PADDING = 18;
+const LABEL_MIN_SCALE = 0.75;
 
 type PrimaryPillProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Looks unavailable but still takes taps, for a button that answers with what is missing. The trailing button keeps working. */
+  dimmed?: boolean;
   /** A leading circle: an icon (Add expense) or a node such as a UPI app logo (Pay with GPay). */
   leading?: { icon: Icon } | { node: ReactNode };
   /** A trailing circle button, such as the UPI app switch chevron. */
   trailing?: { accessibilityLabel: string; onPress: () => void };
   /** Override the visible label for screen readers, for example "Pay 200 rupees with GPay". */
   accessibilityLabel?: string;
+  /** What a dimmed button still needs. A screen reader cannot see that it is dimmed. */
+  accessibilityHint?: string;
   /** 44 tall with 18 side padding, the secondary pill's size, for a pair of buttons that should match. */
   compact?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
 
-export function PrimaryPill({ label, onPress, disabled, leading, trailing, accessibilityLabel, compact, testID, style }: PrimaryPillProps) {
+export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailing, accessibilityLabel, accessibilityHint, compact, testID, style }: PrimaryPillProps) {
   const { colors, size, radii } = useTheme();
   const { pressed, animatedStyle } = usePressScale();
   const hasSides = leading !== undefined || trailing !== undefined;
@@ -57,7 +62,7 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         {
           minHeight: compact ? size.secondaryPill : size.primaryPill,
           borderRadius: radii.pill,
-          backgroundColor: colors.ink,
+          backgroundColor: dimmed ? tint(colors.ink, DISABLED_PRIMARY) : colors.ink,
           paddingHorizontal: hasSides ? 8 : 0,
           opacity: disabled ? DISABLED_PRIMARY : 1,
         },
@@ -67,6 +72,7 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityHint={accessibilityHint}
         aria-disabled={!!disabled}
         disabled={disabled}
         onPress={onPress}
@@ -82,7 +88,14 @@ export function PrimaryPill({ label, onPress, disabled, leading, trailing, acces
         ) : hasSides ? (
           spacer
         ) : null}
-        <AppText variant="primaryPill" style={[styles.grow, styles.centre, { color: colors.onInk }]} numberOfLines={1}>
+        {/* Between two circles "Pay ₹1,00,000 with PhonePe" is wider than a 360 phone allows, so it shrinks before it cuts off. */}
+        <AppText
+          variant="primaryPill"
+          style={[styles.grow, styles.centre, { color: colors.onInk }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit={hasSides}
+          minimumFontScale={hasSides ? LABEL_MIN_SCALE : undefined}
+        >
           {label}
         </AppText>
         {hasSides && !trailing ? spacer : null}

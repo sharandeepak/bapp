@@ -11,6 +11,8 @@ export type ThemeColors = {
   onInk: string;
   text: string;
   textMuted: string;
+  /** Small details that must read outdoors, such as the UPI ID and wallet lines on Pay. 4.5:1 or more on `card` and `canvas`. */
+  textDetail: string;
   hairline: string;
   dash: string;
   success: string;
@@ -60,6 +62,7 @@ export const lightColors: ThemeColors = {
   onInk: '#FFFFFF',
   text: '#1B1B1D',
   textMuted: '#8C8C92',
+  textDetail: '#66666D',
   hairline: '#E6E6E8',
   dash: '#C9C9CE',
   success: '#3BAA8B',
@@ -103,6 +106,7 @@ export const darkColors: ThemeColors = {
   onInk: '#111113',
   text: '#F2F2F3',
   textMuted: '#8A8A92',
+  textDetail: '#A2A2AA',
   hairline: '#2C2C33',
   dash: '#3A3A42',
   success: '#4CC29F',

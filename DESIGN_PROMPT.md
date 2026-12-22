@@ -176,19 +176,20 @@ Rounded viewfinder with four soft corner brackets. Top: close circle button, tor
 
 ### 4. Pay
 
-- Header: back circle, title "Pay", kebab.
-- **Merchant card**: initials circle "ST", "Sharma Tea Stall", UPI ID "sharmatea@ybl", "Change wallet" pill.
-- **Amount card** (notched under the merchant card): label "Amount", Display amount input "₹200". Under it a row of wallet chips, Food selected (its lavender dot filled). A line in muted label: "Food: ₹640 left. After this: ₹440." A notes pill input "Add a note". A checkbox row "Remember Food for this merchant".
-- Bottom, fixed: ink pill "Pay ₹200 with GPay" with the GPay logo and a small chevron to switch app. Under it a text link "Share QR instead".
-- Variant: locked amount (the QR fixed ₹350), with lock icon and muted "Amount set by the shop".
+- Header: back circle, "Sharma Tea Stall" with the UPI ID "sharmatea@ybl" under it.
+- Amount: "₹200" centred at 56 with a caret, and a small "Add a note" link under it.
+- "Pay from Food" with "Suggested for this shop" on the right. Under it a 2-column grid of up to 6 wallet tiles: emoji circle, name, "₹440 left after". The selected tile has a 2 ink ring and a check badge.
+- Ink pill "Pay ₹200 with GPay" with the GPay logo and a small chevron to switch app.
+- In-app keypad at the bottom.
+- Variants: locked amount (the QR fixed ₹350) with a lock circle, "Amount set by the shop" and no keypad; Paytm selected, with a note above the pill that you scan the QR again there.
 
 ### 5. Not enough balance (bottom sheet)
 
-Warning icon circle, title "Not enough in Food", line "You're ₹160 short. Paying anyway takes Food to minus ₹160.", ink pill "Pay anyway", text link "Cancel".
+Warning icon circle, title "Not enough in Food", line "You're ₹160 short. Paying anyway takes Food to minus ₹160.", ink pill "Pay anyway", text link "Pick another wallet".
 
-### 6. Opening GPay (brief overlay, about 1 second)
+### 6. Opening Paytm (brief overlay, about 1 second)
 
-Centered GPay logo in a white circle, line "Scan the shop's QR in GPay".
+Centered Paytm logo in a white circle, line "Scan the QR again in Paytm and pay ₹200". Paytm and PhonePe only; other apps open at once.
 
 ### 7. Payment confirmed by SMS
 

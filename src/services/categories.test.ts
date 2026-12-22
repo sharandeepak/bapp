@@ -63,26 +63,39 @@ const wallet = (id: string, fields: Partial<Wallet> = {}): Wallet => ({
 });
 
 const OTHER = wallet('other', { name: 'Other', isSystem: true, monthlyAmount: 0, sortOrder: 99 });
+/** Edit wallet lets the person give Other a category. */
+const TAGGED_OTHER = wallet('other', { name: 'Other', isSystem: true, monthlyAmount: 0, categoryTag: 'food', sortOrder: -5 });
 const FOOD = wallet('food', { categoryTag: 'food', sortOrder: 0 });
 const FUN = wallet('fun', { categoryTag: 'entertainment', sortOrder: 1 });
 const SNACKS = wallet('snacks', { categoryTag: 'food', sortOrder: 2 });
 const OLD_FOOD = wallet('old-food', { categoryTag: 'food', sortOrder: -1, archivedAt: '2026-11-01T00:00:00.000Z' });
 const WALLETS = [FOOD, FUN, SNACKS, OTHER];
 
-// SPEC.md section 6: suggestion order (category code, then Other). bapp keeps no merchant memory.
+// SPEC.md section 6: suggestion order (brand, then category code, else nothing). bapp keeps no
+// merchant memory and never preselects "Other": no guess means the person picks.
 describe('suggestWallet', () => {
-  it.each<{ case: string; wallets: Wallet[]; mcc: string | null; expected: WalletSuggestion | null }>([
+  type Row = { case: string; wallets: Wallet[]; mcc: string | null; name?: string; upiId?: string; expected: WalletSuggestion | null };
+  it.each<Row>([
     { case: 'code picks the wallet with that tag', wallets: WALLETS, mcc: '7832', expected: { walletId: 'fun', reason: 'category' } },
     { case: 'two wallets share a tag: lowest sort order wins', wallets: [SNACKS, OTHER, FOOD], mcc: '5812', expected: { walletId: 'food', reason: 'category' } },
-    { case: 'archived tagged wallet is never suggested', wallets: [OLD_FOOD, FUN, OTHER], mcc: '5812', expected: { walletId: 'other', reason: 'other' } },
-    { case: 'known code with no wallet for its tag falls to Other', wallets: WALLETS, mcc: '4121', expected: { walletId: 'other', reason: 'other' } },
-    { case: '0000 falls to Other', wallets: WALLETS, mcc: '0000', expected: { walletId: 'other', reason: 'other' } },
-    { case: '7407 falls to Other', wallets: WALLETS, mcc: '7407', expected: { walletId: 'other', reason: 'other' } },
-    { case: 'missing code falls to Other', wallets: WALLETS, mcc: null, expected: { walletId: 'other', reason: 'other' } },
-    { case: 'no Other wallet and no match is null', wallets: [FOOD], mcc: null, expected: null },
+    { case: 'archived tagged wallet is never suggested', wallets: [OLD_FOOD, FUN, OTHER], mcc: '5812', expected: null },
+    { case: 'known code with no wallet for its tag suggests nothing', wallets: WALLETS, mcc: '4121', expected: null },
+    { case: '0000 suggests nothing', wallets: WALLETS, mcc: '0000', expected: null },
+    { case: '7407 suggests nothing', wallets: WALLETS, mcc: '7407', expected: null },
+    { case: 'missing code suggests nothing', wallets: WALLETS, mcc: null, expected: null },
     { case: 'no wallets at all is null', wallets: [], mcc: '5812', expected: null },
-  ])('$case', ({ wallets, mcc, expected }) => {
-    expect(suggestWallet({ wallets, mcc })).toEqual(expected);
+    { case: 'brand in the name, no code', wallets: WALLETS, mcc: null, name: 'SWIGGY LIMITED', expected: { walletId: 'food', reason: 'brand' } },
+    { case: 'brand in the UPI ID, small-merchant code', wallets: WALLETS, mcc: '7407', upiId: 'bookmyshow@icici', expected: { walletId: 'fun', reason: 'brand' } },
+    { case: 'brand wins over the code', wallets: WALLETS, mcc: '5812', name: 'PVR INOX', expected: { walletId: 'fun', reason: 'brand' } },
+    { case: 'brand with no wallet for its tag is not placed by its code: Instamart is not Food', wallets: WALLETS, mcc: '5812', name: 'SWIGGY INSTAMART', expected: null },
+    { case: 'unknown shop name uses the code', wallets: WALLETS, mcc: '5812', name: 'Sharma Tea Stall', expected: { walletId: 'food', reason: 'category' } },
+    { case: 'Other tagged Food is still never suggested by a code', wallets: [TAGGED_OTHER], mcc: '5812', expected: null },
+    { case: 'Other tagged Food is still never suggested by a brand', wallets: [TAGGED_OTHER], mcc: null, name: 'Zomato', expected: null },
+    { case: 'Other tagged Food gives way to a later Food wallet', wallets: [TAGGED_OTHER, FOOD], mcc: '5812', expected: { walletId: 'food', reason: 'category' } },
+    { case: 'brand whose only wallet is archived is not placed by its code', wallets: [OLD_FOOD, FUN], mcc: '7832', name: 'Zomato', expected: null },
+    { case: 'brand picks the lowest sort order too', wallets: [SNACKS, FOOD], mcc: null, name: 'Zomato', expected: { walletId: 'food', reason: 'brand' } },
+  ])('$case', ({ wallets, mcc, name = null, upiId = 'q123@ybl', expected }) => {
+    expect(suggestWallet({ wallets, mcc, payeeName: name, payeeUpiId: upiId })).toEqual(expected);
   });
 });
 

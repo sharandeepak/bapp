@@ -56,7 +56,7 @@ async function decodePng(bytes: Uint8Array): Promise<{ texts: string[]; width: n
 
 const LONG = `upi://pay?pa=merchant.with.a.long.id@okhdfcbank&pn=${'A'.repeat(300)}&am=1.00&cu=INR`;
 
-// SPEC.md section 4 and 6: the shared QR is the scanned string byte for byte
+// SPEC.md section 4 and 6: the QR drawn for a UPI app holds the given string byte for byte
 describe('qrPng', () => {
   it.each<{ case: string; raw: string }>([
     { case: 'plain UPI link', raw: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall' },

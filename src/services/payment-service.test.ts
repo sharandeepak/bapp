@@ -7,7 +7,7 @@ import type { ParsedQr } from '@/types/payments';
 import type { UpiAppId } from '@/types/settings';
 
 import type { AppEvent } from './events';
-import { canPrefill, prefillFillsAmount, quotePayment, type HandOffResult, type PaymentQuote, type ScanResult, type StartPaymentInput, type StartPaymentResult } from './payment-service';
+import { canPrefill, prefillFillsAmount, quoteWallet, type HandOffResult, type ScanResult, type StartPaymentInput, type StartPaymentResult, type WalletQuote } from './payment-service';
 import { parseUpiQr } from './upi-qr';
 
 const NOW = '2026-12-01T04:30:00.000Z';
@@ -73,35 +73,40 @@ function parsed(text: string): ParsedQr {
 const TEA = parsed('upi://pay?pa=Tea@OKAXIS&pn=Tea%20Stall&mc=5812');
 const LOCKED = parsed('upi://pay?pa=shop@ybl&pn=Shop&am=150.00&mc=0000');
 const SIGNED = parsed('upi://pay?pa=shop@ybl&pn=Shop&mc=5411&sign=AbC%3D%3D');
+const SIGNED_LOCKED = parsed('upi://pay?pa=shop@ybl&pn=Shop&mc=5411&am=250.00&cu=INR&sign=AbC%3D%3D');
 /** Where the memory QR image repository "writes" the PNG for `text`. */
 const qrUri = (text: string) => `memory://qr/${encodeURIComponent(text)}.png`;
 
-// SPEC.md section 4, step 3: what's left after this payment
-describe('quotePayment', () => {
-  it.each<{ case: string; available: number; amount: number | null; expected: PaymentQuote }>([
-    { case: 'enough balance', available: 100000, amount: 20000, expected: { leftAfter: 80000, shortfall: 0, isEnough: true } },
-    { case: 'exactly the balance', available: 20000, amount: 20000, expected: { leftAfter: 0, shortfall: 0, isEnough: true } },
-    { case: 'one paisa short', available: 20000, amount: 20001, expected: { leftAfter: -1, shortfall: 1, isEnough: false } },
-    { case: 'F2: Food ₹40 left, paying ₹200 is ₹160 short', available: 4000, amount: 20000, expected: { leftAfter: -16000, shortfall: 16000, isEnough: false } },
-    { case: 'wallet already negative', available: -500, amount: 100, expected: { leftAfter: -600, shortfall: 600, isEnough: false } },
-    { case: 'no amount typed yet', available: 5000, amount: null, expected: { leftAfter: 5000, shortfall: 0, isEnough: true } },
-    { case: 'zero amount', available: 5000, amount: 0, expected: { leftAfter: 5000, shortfall: 0, isEnough: true } },
-  ])('$case', ({ available, amount, expected }) => {
-    expect(quotePayment(available, amount)).toEqual(expected);
+// SPEC.md section 4, step 3: what each wallet tile says before and after an amount is typed
+describe('quoteWallet', () => {
+  it.each<{ case: string; available: number; monthlyAmount?: number; amount: number | null; expected: WalletQuote }>([
+    { case: 'no amount yet', available: 5000, amount: null, expected: { kind: 'left', amount: 5000 } },
+    { case: 'zero amount counts as none', available: 5000, amount: 0, expected: { kind: 'left', amount: 5000 } },
+    { case: 'empty wallet, no amount', available: 0, amount: null, expected: { kind: 'left', amount: 0 } },
+    { case: 'already overspent, no amount', available: -6000, amount: null, expected: { kind: 'over', amount: 6000 } },
+    { case: 'enough balance', available: 100000, amount: 20000, expected: { kind: 'left-after', amount: 80000 } },
+    { case: 'exactly the balance', available: 20000, amount: 20000, expected: { kind: 'left-after', amount: 0 } },
+    { case: 'one paisa short', available: 20000, amount: 20001, expected: { kind: 'short', amount: 1 } },
+    { case: 'F2: Food ₹40 left, paying ₹200 is ₹160 short', available: 4000, amount: 20000, expected: { kind: 'short', amount: 16000 } },
+    { case: 'overspent wallet is short by the debt too', available: -500, amount: 100, expected: { kind: 'short', amount: 600 } },
+    { case: 'no monthly amount, no amount typed', available: 34000, monthlyAmount: 0, amount: null, expected: { kind: 'no-limit' } },
+    { case: 'no monthly amount, spent below zero, is not over', available: -34000, monthlyAmount: 0, amount: null, expected: { kind: 'no-limit' } },
+    { case: 'no monthly amount is never short', available: 0, monthlyAmount: 0, amount: 20000, expected: { kind: 'no-limit' } },
+  ])('$case', ({ available, monthlyAmount = 100000, amount, expected }) => {
+    expect(quoteWallet({ available, monthlyAmount }, amount)).toEqual(expected);
   });
 });
 
-// SPEC.md section 4, step 3 and section 6: wallet chips, suggestion and UPI apps for the Pay screen
+// SPEC.md section 4, step 3 and section 6: wallets, suggestion and UPI apps for the Pay screen
 describe('PaymentService.prepare', () => {
   it.each<{
     case: string;
     qr: ParsedQr;
     apps: UpiAppId[];
     preferred: UpiAppId | null;
-    canShare?: boolean;
     /** A payment to the same payee from this wallet, held before the Pay screen opens. */
     paidBefore?: string;
-    expected: { chips: [string, number][]; suggestion: unknown; apps: UpiAppId[]; app: UpiAppId | null; canShare?: boolean };
+    expected: { chips: [string, number][]; suggestion: unknown; apps: UpiAppId[]; app: UpiAppId | null };
   }>([
     {
       case: 'code suggests Food, archived wallets are hidden, chips carry balances',
@@ -119,23 +124,28 @@ describe('PaymentService.prepare', () => {
       expected: { chips: [['food', 100000], ['fun', 30000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: [], app: null },
     },
     {
-      case: 'personal code falls to Other',
+      case: 'personal code suggests nothing, never Other',
       qr: LOCKED,
       apps: ['bhim'],
       preferred: 'bhim',
-      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'other', reason: 'other' }, apps: ['bhim'], app: 'bhim' },
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: null, apps: ['bhim'], app: 'bhim' },
     },
     {
-      case: 'no share sheet (web) hides Share QR instead',
-      qr: TEA,
+      case: 'a brand in the name suggests its wallet when the code says nothing',
+      qr: parsed('upi://pay?pa=order@hdfcbank&pn=Swiggy&mc=0000'),
       apps: ['gpay'],
-      preferred: 'gpay',
-      canShare: false,
-      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'category' }, apps: ['gpay'], app: 'gpay', canShare: false },
+      preferred: null,
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'food', reason: 'brand' }, apps: ['gpay'], app: 'gpay' },
     },
-  ])('$case', async ({ qr, paidBefore, apps, preferred, canShare = true, expected }) => {
-    const { services, repos } = await setup();
-    repos.sharer.isAvailable = async () => canShare;
+    {
+      case: 'a brand in the UPI ID wins over the code',
+      qr: parsed('upi://pay?pa=bookmyshow@icici&mc=5812'),
+      apps: ['gpay'],
+      preferred: null,
+      expected: { chips: [['food', 100000], ['fun', 50000], ['other', 0]], suggestion: { walletId: 'fun', reason: 'brand' }, apps: ['gpay'], app: 'gpay' },
+    },
+  ])('$case', async ({ qr, paidBefore, apps, preferred, expected }) => {
+    const { services } = await setup();
     if (paidBefore) await services.payments.startPayment({ qr, walletId: paidBefore, amount: 20000, note: null });
     await services.settings.set('upiApps', apps);
     await services.settings.set('preferredUpiApp', preferred);
@@ -145,7 +155,7 @@ describe('PaymentService.prepare', () => {
     expect(setupResult.suggestion).toEqual(expected.suggestion);
     expect(setupResult.apps).toEqual(expected.apps);
     expect(setupResult.app).toEqual(expected.app);
-    expect(setupResult.canShare).toBe(expected.canShare ?? true);
+    expect(setupResult.wallets.map((w) => w.monthlyAmount)).toEqual([100000, 50000, 0]);
   });
 
   it('a pending hold lowers the chip balance', async () => {
@@ -153,6 +163,22 @@ describe('PaymentService.prepare', () => {
     await services.payments.startPayment({ qr: TEA, walletId: 'food', amount: 30000, note: null });
     const { wallets } = await services.payments.prepare(TEA);
     expect(wallets.find((w) => w.id === 'food')?.available).toBe(70000);
+  });
+});
+
+// SPEC.md section 4 step 3 and F2: the line on a tile is what startPayment decides, to the paisa
+describe('quoteWallet agrees with startPayment', () => {
+  it.each<{ case: string; walletId: string; spent?: number; amount: number; quote: WalletQuote; result: StartPaymentResult }>([
+    { case: 'exactly the balance', walletId: 'food', amount: 100000, quote: { kind: 'left-after', amount: 0 }, result: { status: 'held', entryId: 'id-1' } },
+    { case: 'one paisa short', walletId: 'food', amount: 100001, quote: { kind: 'short', amount: 1 }, result: { status: 'not-enough', walletName: 'Food', available: 100000, shortfall: 1 } },
+    { case: 'already overspent', walletId: 'food', spent: 100100, amount: 500, quote: { kind: 'short', amount: 600 }, result: { status: 'not-enough', walletName: 'Food', available: -100, shortfall: 600 } },
+    { case: 'Other has no limit', walletId: 'other', amount: 20000, quote: { kind: 'no-limit' }, result: { status: 'held', entryId: 'id-1' } },
+  ])('$case', async ({ walletId, spent, amount, quote, result }) => {
+    const t = await setup();
+    if (spent) await t.repos.entries.insert({ ...credit('food', spent), id: 'spent', kind: 'debit', source: 'manual', verification: 'manual' }, NOW);
+    const { wallets } = await t.services.payments.prepare(TEA);
+    expect(quoteWallet(wallets.find((w) => w.id === walletId)!, amount)).toEqual(quote);
+    expect(await t.services.payments.startPayment({ qr: TEA, walletId, amount, note: null })).toEqual(result);
   });
 });
 
@@ -306,7 +332,7 @@ describe('PaymentService.startPayment', () => {
   });
 });
 
-// SPEC.md section 4 step 4.4 and section 10: open the UPI app, or tell the person to open it
+// SPEC.md section 4 step 4 and section 10: open the UPI app, or tell the person to open it
 describe('PaymentService.openUpiApp', () => {
   it.each<{ case: string; installed: UpiAppId[]; apps: UpiAppId[]; preferred: UpiAppId | null; choose: UpiAppId | undefined; expected: HandOffResult; opened: UpiAppId[] }>([
     { case: 'opens the preferred app', installed: ['gpay', 'phonepe'], apps: ['gpay', 'phonepe'], preferred: 'gpay', choose: undefined, expected: { opened: true, app: 'gpay', prefilled: false }, opened: ['gpay'] },
@@ -337,7 +363,7 @@ describe('PaymentService.openUpiApp', () => {
   });
 });
 
-// SPEC.md section 4, "Prefilled": open the UPI app with the payee and amount filled in, else fall back to scanning
+// SPEC.md section 4 step 4: open the UPI app with the payee and amount filled in, else fall back to scanning
 describe('PaymentService.openUpiApp with prefill', () => {
   const TEA_QUERY = 'pa=Tea@OKAXIS&pn=Tea%20Stall&mc=5812&am=200.00&cu=INR';
   it.each<{
@@ -363,6 +389,7 @@ describe('PaymentService.openUpiApp with prefill', () => {
     { case: 'GPay gets the QR image with the amount drawn in, never a link', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(`upi://pay?${TEA_QUERY}`) }] },
     { case: 'GPay image carries the note as tn', installed: ['gpay'], prefillWorks: true, qr: TEA, amount: 20000, note: 'Chai', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(`upi://pay?${TEA_QUERY}&tn=Chai`) }] },
     { case: 'GPay gets a signed QR unchanged, so you type the amount there', installed: ['gpay'], prefillWorks: true, qr: SIGNED, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(SIGNED.raw) }] },
+    { case: 'GPay gets a signed, shop-set QR unchanged, with its amount', installed: ['gpay'], prefillWorks: true, qr: SIGNED_LOCKED, amount: 25000, note: 'Chai', expected: { opened: true, app: 'gpay', prefilled: true }, prefilled: [], opened: [], images: [{ app: 'gpay', uri: qrUri(SIGNED_LOCKED.raw) }] },
     { case: 'GPay refusing the image falls back to opening it to scan', installed: ['gpay'], prefillWorks: true, imageWorks: false, qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'gpay', prefilled: false }, prefilled: [], opened: ['gpay'] },
     { case: 'Paytm refuses links from other apps ("UPI risk policy"), so it opens to scan', installed: ['paytm'], prefillWorks: true, choose: 'paytm', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'paytm', prefilled: false }, prefilled: [], opened: ['paytm'] },
     { case: 'PhonePe opens to scan', installed: ['phonepe'], prefillWorks: true, choose: 'phonepe', qr: TEA, amount: 20000, note: '', expected: { opened: true, app: 'phonepe', prefilled: false }, prefilled: [], opened: ['phonepe'] },
@@ -417,7 +444,7 @@ describe('PaymentService.openUpiApp with prefill', () => {
   });
 });
 
-// SPEC.md section 4: the opening overlay says "with ₹200 filled in" only when the hand-off carries the amount
+// SPEC.md section 4 step 4: an app that takes the amount opens at once; for the others the overlay shows first
 describe('prefillFillsAmount', () => {
   it.each<{ case: string; app: UpiAppId | null; qr: ParsedQr; amount: number; expected: boolean }>([
     { case: 'CRED link sets am', app: 'cred', qr: TEA, amount: 20000, expected: true },
@@ -425,6 +452,8 @@ describe('prefillFillsAmount', () => {
     { case: 'GPay image draws am into a plain QR', app: 'gpay', qr: TEA, amount: 20000, expected: true },
     { case: 'GPay image keeps a shop-set amount', app: 'gpay', qr: LOCKED, amount: 15000, expected: true },
     { case: 'GPay gets a signed QR with no amount unchanged: you type it there', app: 'gpay', qr: SIGNED, amount: 20000, expected: false },
+    { case: 'GPay gets a signed QR whose amount the shop set', app: 'gpay', qr: SIGNED_LOCKED, amount: 25000, expected: true },
+    { case: 'CRED link adds am to a signed QR with no amount', app: 'cred', qr: SIGNED, amount: 20000, expected: true },
     { case: 'Paytm opens to scan', app: 'paytm', qr: TEA, amount: 20000, expected: false },
     { case: 'PhonePe opens to scan', app: 'phonepe', qr: TEA, amount: 20000, expected: false },
     { case: 'no app set up', app: null, qr: TEA, amount: 20000, expected: false },
@@ -444,19 +473,6 @@ describe('canPrefill', () => {
     { case: 'no app set up', app: null, expected: false },
   ])('$case', ({ app, expected }) => {
     expect(canPrefill(app)).toBe(expected);
-  });
-});
-
-// SPEC.md section 4: "Share QR instead" shares the scanned string as an image
-describe('PaymentService.shareQr', () => {
-  it.each<{ case: string; available: boolean; expected: { shared: boolean }; shared: { uri: string; mimeType: string }[] }>([
-    { case: 'renders the raw string and shares a PNG', available: true, expected: { shared: true }, shared: [{ uri: `memory://qr/${encodeURIComponent(LOCKED.raw)}.png`, mimeType: 'image/png' }] },
-    { case: 'no share sheet shares nothing', available: false, expected: { shared: false }, shared: [] },
-  ])('$case', async ({ available, expected, shared }) => {
-    const t = testServices(NOW);
-    t.repos.sharer.isAvailable = async () => available;
-    expect(await t.services.payments.shareQr(LOCKED)).toEqual(expected);
-    expect(t.repos.sharer.shared).toEqual(shared);
   });
 });
 
@@ -503,12 +519,12 @@ describe('PaymentService scan sources', () => {
     expect(services.payments.scanLink(text)).toEqual(expected);
   });
 
-  // The Pay route re-parses `qr.raw`, then Prefilled and Share use it, so a typed UPI ID must survive both.
+  // The Pay route re-parses `qr.raw`, then hands it to the UPI app, so a typed UPI ID must survive both.
   // CRED takes a payment link; GPay gets an image instead (see openUpiApp above).
-  it.each<{ case: string; text: string; query: string; shareUri: string }>([
-    { case: 'typed UPI ID', text: ' tea@okaxis ', query: 'pa=tea@okaxis&am=200.00&cu=INR', shareUri: `memory://qr/${encodeURIComponent('upi://pay?pa=tea@okaxis')}.png` },
-    { case: 'pasted link', text: GOOD, query: 'pa=tea@okaxis&pn=Tea&am=200.00&cu=INR', shareUri: `memory://qr/${encodeURIComponent(GOOD)}.png` },
-  ])('scanLink hands off: $case', async ({ text, query, shareUri }) => {
+  it.each<{ case: string; text: string; query: string }>([
+    { case: 'typed UPI ID', text: ' tea@okaxis ', query: 'pa=tea@okaxis&am=200.00&cu=INR' },
+    { case: 'pasted link', text: GOOD, query: 'pa=tea@okaxis&pn=Tea&am=200.00&cu=INR' },
+  ])('scanLink hands off: $case', async ({ text, query }) => {
     const t = testServices(NOW);
     const upi = new MemoryUpiAppsRepository(['cred']);
     t.repos.upiApps = upi;
@@ -517,8 +533,6 @@ describe('PaymentService scan sources', () => {
     expect(t.services.payments.scanText(scan.qr.raw)).toEqual(scan);
     expect(await t.services.payments.openUpiApp('cred', { qr: scan.qr, amount: 20000, note: '' })).toEqual({ opened: true, app: 'cred', prefilled: true });
     expect(upi.prefilled).toEqual([{ app: 'cred', query }]);
-    expect(await t.services.payments.shareQr(scan.qr)).toEqual({ shared: true });
-    expect(t.repos.sharer.shared.map((s) => s.uri)).toEqual([shareUri]);
   });
 
   it.each<{ case: string; codes: Record<string, string>; picked: string | null; expected: ScanResult }>([

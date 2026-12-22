@@ -42,6 +42,10 @@ _Avoid_: External payment, untracked payment
 
 ## Choosing a wallet
 
+**Suggested wallet**:
+The wallet bapp selects before the user picks, from the shop's brand or merchant category. There is none when neither is known; "Other" is never one.
+_Avoid_: Default wallet, remembered wallet
+
 **Wallet card**:
 The small card bapp shows over other apps to place an outside payment in a wallet. It works through the card queue one debit at a time.
 _Avoid_: Overlay, popup, outside-payment card
@@ -51,7 +55,7 @@ The outside payments waiting on the wallet card, oldest first. The card shows th
 _Avoid_: Card stack, backlog
 
 **Overlay**:
-The short message bapp shows while handing off to a UPI app ("Opening GPay with ₹200 filled in").
+The short message bapp shows while handing off to a UPI app ("Scan the QR again in Paytm and pay ₹200").
 _Avoid_: Using it for the wallet card
 
 **Stale debit**:

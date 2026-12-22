@@ -1,5 +1,5 @@
 // `pay-notenough` (SPEC.md F2): between tapping Pay and opening the UPI app. "Not enough in
-// Food. You're ₹160 short." with "Pay anyway" and "Cancel". Quick add reuses it.
+// Food. You're ₹160 short." with "Pay anyway" and a way back. Quick add reuses it.
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -35,9 +35,11 @@ type Props = {
   notEnough: NotEnoughView | null;
   onPayAnyway: () => void;
   onCancel: () => void;
+  /** "Pick another wallet" on Pay, where the wallets are right behind the sheet. */
+  cancelLabel?: string;
 };
 
-export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel }: Props) {
+export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel, cancelLabel = 'Cancel' }: Props) {
   const { colors } = useTheme();
   // Keep the last wallet and shortfall while the sheet slides away, so the text never blanks.
   const [shown, setShown] = useState(notEnough);
@@ -55,11 +57,11 @@ export function NotEnoughSheet({ notEnough, onPayAnyway, onCancel }: Props) {
         <AppText variant="screenTitle" accessibilityRole="header" style={[styles.centre, { color: colors.text }]}>
           Not enough in {walletName}
         </AppText>
-        <AppText variant="body" style={[styles.centre, styles.line, { color: colors.textMuted }]}>
+        <AppText variant="body" style={[styles.centre, styles.line, { color: colors.textDetail }]}>
           {`You're ${short} short.${after}`}
         </AppText>
         <PrimaryPill label="Pay anyway" onPress={onPayAnyway} style={styles.stretch} testID="pay-anyway" />
-        <TextLink label="Cancel" onPress={onCancel} testID="pay-notenough-cancel" />
+        <TextLink label={cancelLabel} onPress={onCancel} testID="pay-notenough-cancel" />
       </View>
     </Sheet>
   );

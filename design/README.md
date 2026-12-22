@@ -29,6 +29,7 @@ Names are the design system's names. The CSS variable in the files is in bracket
 | onInk (`--onink`) | `#FFFFFF` | `#111113` | Text on ink |
 | text (`--text`) | `#1B1B1D` | `#F2F2F3` | Body text |
 | textMuted (`--muted`) | `#8C8C92` | `#8A8A92` | Labels, meta |
+| textDetail (`--soft` in PayFlow) | `#66666D` | `#A2A2AA` | Small details on Pay that must read outdoors |
 | hairline (`--line`) | `#E6E6E8` | `#2C2C33` | Dividers, progress tracks |
 | dash (`--dash`) | `#C9C9CE` | `#3A3A42` | Dashed "Add wallet" border |
 | success (`--ok`) | `#3BAA8B` | `#4CC29F` | Verified, credits |
@@ -153,11 +154,11 @@ The keys come from `PRESETS` in `WalletsApp.dc.html`. Open the prototype and pic
 | `scan-detected` | Scan, detected | Corners locked on the QR |
 | `scan-invalid` | Not a UPI QR | Error toast "This isn't a UPI QR" |
 | `scan-denied` | Camera off | Card "Camera is off" with "Allow camera" pill, gallery and paste pills still shown |
-| `pay` | Pay | Back circle, kebab, merchant card ("Paying", initials circle, name, UPI ID, "Change wallet"), notched amount card (amount input, wallet chips, remaining line, note pill input, "Remember ... for this merchant" checkbox), fixed primary pill "Pay ₹200 with GPay" with app logo and chevron, "Share QR instead" link |
-| `pay-locked` | Amount set by shop | Locked amount input with lock circle and "Amount set by the shop" |
-| `pay-notenough` | Not enough balance | Bottom sheet with warning icon circle, title, shortfall line, "Pay anyway" pill, "Cancel" link |
+| `pay` | Pay | Option A in `Pay Directions.dc.html`, drawn by `PayFlow.dc.html`. Back circle, payee name and UPI ID; big centred amount with "Add a note"; "Pay from Food" line with "Suggested for this shop"; 2-column wallet tiles (36 emoji circle, name, "₹440 left after"), the selected one with a 2 ink ring and check badge; primary pill "Pay ₹200 with GPay" with app logo and chevron; in-app keypad. With more than 6 wallets the sixth tile is "All wallets". A note above the pill shows only when Paytm or PhonePe is the selected app |
+| `pay-locked` | Amount set by shop | Amount with a lock circle and "Amount set by the shop", no keypad, taller tiles (84) |
+| `pay-notenough` | Not enough balance | Bottom sheet with warning icon circle, title, shortfall line, "Pay anyway" pill, "Pick another wallet" link |
 | `pay-apps` | Switch UPI app | Bottom sheet "Pay with" with UPI app picker circles, selected one ringed |
-| `pay-opening` | Opening GPay | Full overlay, app logo in a white circle, "You'll finish the payment in this app." |
+| `pay-opening` | Opening Paytm | Full overlay, app logo in a white circle, "Scan the QR again in Paytm and pay ₹200". Only for an app that cannot take the amount; GPay, CRED and BHIM open at once |
 | `detail` | Wallet detail | Back and edit circles, hero card (accent, peeking layer, progress, "Resets 1 Dec", cut-out "Add expense" pill), pending banner, segmented All / Credit / Debit, date filter chip, in and out summary, entries card grouped by day |
 | `detail-filter` | Date filter | Bottom sheet "Show entries from" with This month, Last month, Last 3 months, Custom rows |
 | `detail-range` | Custom range | Bottom sheet with a month calendar, range in ink pills, Apply pill |
@@ -213,7 +214,8 @@ The prototype's side rail (theme, Reduce motion, "Simulate bank SMS now", jump l
 | Wallet hero | Accent card, peeking layer, white progress on 30% white track, cut-out pill |
 | Entry row | Icon circle (emoji or initials), title, meta "10:24 am, 26 Nov", signed amount, optional tag |
 | Pending banner | Card pill, spinner, text, Cancel pill |
-| Merchant card | Initials circle, name, UPI ID, "Change wallet" |
+| Pay wallet tile | 36 emoji circle on a soft accent tint, name, one line of what the payment does; selected has a 2 ink ring and a check badge |
+| Keypad | 1 to 9, point, 0, delete in 3 columns, keys 44 to 56 high |
 | Bottom sheet | 32 top radius, grab handle, scrim with blur |
 | Toast | Ink pill from the top; success (check), error |
 | Empty state | Icon circle, title, one line |
@@ -245,7 +247,7 @@ In SPEC.md, missing from the design:
 3. Archived wallets list. The row shows "None".
 4. Loading states. Only empty and error states exist.
 5. Paste UPI link input. Only the pill exists.
-6. Share QR flow. Only the "Share QR instead" link exists, which opens the system share sheet.
+6. Share QR flow. Dropped: Pay no longer shares the QR.
 7. Export and Reset app results (share sheet, two-step confirm).
 
 ## How the build resolves these
@@ -258,10 +260,10 @@ The design wins on look and on the items it adds. SPEC.md fills the gaps, built 
 | Floating nav | Four tabs (Home, Review, Activity, Subscriptions) and a centre Scan button that opens `/scan`. Settings is a pushed screen from the Home header circle (section "Subscriptions"). | 2 |
 | Wallet cards setting | New setting key `tileStyle`: `soft` (default), `vivid`, `plain`. | 1 (key), 7 (row) |
 | Low tag | Shown when under 25% of the monthly amount is left. | 6, 8 |
-| Remember checkbox | Shown on Pay, checked by default. Unchecked skips the merchant memory write. | 4, 9 |
+| Remember checkbox | Dropped with merchant memory (SPEC.md A5). | 4, 9 |
 | Entry detail, Add expense | Keep the SPEC.md routes, presented as sheets (`presentation: 'formSheet'`). | 2 |
 | Assign toast, "Couldn't save" | Build as designed. | 9, 6 |
-| Delete manual entry, Manage wallets, Archived list, loading, paste input, share QR, export, reset | Build per SPEC.md with design system components and tokens. | 7, 8, 9 |
+| Delete manual entry, Manage wallets, Archived list, loading, paste input, export, reset | Build per SPEC.md with design system components and tokens. | 7, 8, 9 |
 
 ## Outside payment card
 

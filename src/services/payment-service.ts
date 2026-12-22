@@ -8,7 +8,7 @@ import type { UpiAppId } from '@/types/settings';
 import { walletBalance } from './balance';
 import { suggestWallet, type WalletSuggestion } from './categories';
 import type { Repositories, ServiceDeps } from './index';
-import { LedgerWrites } from './ledger-writes';
+import { LedgerWrites, spendCheck } from './ledger-writes';
 import { parseUpiQr, prefillQrText, prefillQuery, type QrParseResult } from './upi-qr';
 
 /** Display names for the hand-off copy ("Pay ₹200 with GPay", "Open GPay yourself"). */
@@ -42,9 +42,10 @@ export function canPrefill(app: UpiAppId | null): boolean {
 }
 
 /**
- * SPEC.md section 4: whether the "Prefilled" hand-off to `app` carries the amount, for the opening
- * overlay ("Opening GPay with ₹200 filled in"). A link always sets `am`. A QR image for GPay does,
- * except a signed QR with no shop-set amount, which goes out unchanged so you type the amount there.
+ * SPEC.md section 4: whether the hand-off to `app` carries the amount. When it does, the app opens
+ * at once; when not, the opening overlay first says what to enter there. A link always sets `am`. A
+ * QR image for GPay does, except a signed QR with no shop-set amount, which goes out unchanged so you
+ * type the amount there.
  */
 export function prefillFillsAmount(app: UpiAppId | null, prefill: PrefillInput): boolean {
   if (app === null) return false;
@@ -79,33 +80,36 @@ export class PaymentError extends Error {
   }
 }
 
-export type WalletChip = Pick<Wallet, 'id' | 'name' | 'icon' | 'colorKey' | 'isSystem'> & { available: Paise };
+export type PayWallet = Pick<Wallet, 'id' | 'name' | 'icon' | 'colorKey' | 'monthlyAmount'> & { available: Paise };
 
 export type PaymentSetup = {
   /** Active wallets in sort order, each with its available balance. */
-  wallets: WalletChip[];
-  /** Null only when no wallet exists at all. */
+  wallets: PayWallet[];
+  /** Null when neither the brand nor the category code names a wallet. The person picks one. */
   suggestion: WalletSuggestion | null;
   /** The person's UPI apps, preferred first as saved in onboarding. */
   apps: UpiAppId[];
   /** The app named on the Pay button: the preferred app, else the first listed. */
   app: UpiAppId | null;
-  /** A share sheet exists (false on web). "Share QR instead" is hidden when false, so no hold is made for it. */
-  canShare: boolean;
 };
 
-export type PaymentQuote = {
-  /** Balance after this payment. Negative when short. */
-  leftAfter: Paise;
-  /** How much the wallet is short by. 0 when there is enough. */
-  shortfall: Paise;
-  isEnough: boolean;
-};
+/** What a wallet tile says about this payment. `amount` is never negative. */
+export type WalletQuote =
+  /** No monthly amount ("Other"): never short. */
+  | { kind: 'no-limit' }
+  /** No amount typed yet: what is left, or how far the wallet is already overspent. */
+  | { kind: 'left' | 'over'; amount: Paise }
+  /** With an amount: what stays after paying, or how much is missing. */
+  | { kind: 'left-after' | 'short'; amount: Paise };
 
-/** SPEC.md section 4, step 3: "what's left". A missing amount counts as 0. */
-export function quotePayment(available: Paise, amount: Paise | null): PaymentQuote {
-  const leftAfter = available - (amount ?? 0);
-  return { leftAfter, shortfall: Math.max(0, -leftAfter), isEnough: leftAfter >= 0 };
+/** SPEC.md section 4, step 3: each wallet's line. A missing or zero amount counts as none typed. */
+export function quoteWallet(wallet: Pick<PayWallet, 'available' | 'monthlyAmount'>, amount: Paise | null): WalletQuote {
+  const { available } = wallet;
+  if (wallet.monthlyAmount <= 0) return { kind: 'no-limit' };
+  if (!amount) return available < 0 ? { kind: 'over', amount: -available } : { kind: 'left', amount: available };
+  // The same check startPayment makes, so a tile and the not-enough sheet always agree.
+  const { overspend, shortfall } = spendCheck(wallet, available, amount);
+  return overspend ? { kind: 'short', amount: shortfall } : { kind: 'left-after', amount: available - amount };
 }
 
 export type StartPaymentInput = {
@@ -126,7 +130,7 @@ export type StartPaymentResult =
 /** `prefilled`: the app opened on its payment screen with the amount filled in, not on its home screen. */
 export type HandOffResult = { opened: true; app: UpiAppId; prefilled: boolean } | { opened: false; app: UpiAppId | null; message: string };
 
-/** What the "Prefilled" hand-off fills in. `amount` is the held amount. */
+/** What the hand-off fills in. `amount` is the held amount. */
 export type PrefillInput = { qr: ParsedQr; amount: Paise; note: string };
 
 export type ScanResult =
@@ -142,7 +146,7 @@ function toScan(result: QrParseResult): ScanResult {
 }
 
 /**
- * QR parse, wallet suggestion, start payment (pending hold), UPI hand-off, share QR.
+ * QR parse, wallet suggestion, start payment (pending hold), UPI hand-off.
  * SPEC.md sections 4 and 6, F2.
  */
 export class PaymentService {
@@ -189,36 +193,29 @@ export class PaymentService {
     return this.repos.camera.requestPermission();
   }
 
-  /** SPEC.md section 2 balance rules, for each wallet's chip and "left after this". */
-  quote(available: Paise, amount: Paise | null): PaymentQuote {
-    return quotePayment(available, amount);
-  }
-
   /** Everything the Pay screen needs before the person types an amount. */
   async prepare(qr: ParsedQr): Promise<PaymentSetup> {
-    const [all, totals, apps, preferred, canShare] = await Promise.all([
+    const [all, totals, apps, preferred] = await Promise.all([
       this.repos.wallets.list({ includeArchived: true }),
       this.repos.entries.totals(),
       this.deps.settings.get('upiApps'),
       this.deps.settings.get('preferredUpiApp'),
-      this.repos.sharer.isAvailable(),
     ]);
     const periodKey = periodKeyOf(this.deps.clock.now());
     const wallets = all
       .filter((w) => w.archivedAt === null)
-      .map((w) => ({ id: w.id, name: w.name, icon: w.icon, colorKey: w.colorKey, isSystem: w.isSystem, available: walletBalance(totals, w.id, periodKey).available }));
+      .map((w) => ({ id: w.id, name: w.name, icon: w.icon, colorKey: w.colorKey, monthlyAmount: w.monthlyAmount, available: walletBalance(totals, w.id, periodKey).available }));
     return {
       wallets,
-      suggestion: suggestWallet({ wallets: all, mcc: qr.mcc }),
+      suggestion: suggestWallet({ wallets: all, mcc: qr.mcc, payeeName: qr.payeeName, payeeUpiId: qr.payeeUpiId }),
       apps,
       app: preferred ?? apps[0] ?? null,
-      canShare,
     };
   }
 
   /**
-   * SPEC.md section 4 step 4.1 and F2. Checks the balance, then writes the pending debit. Nothing
-   * is remembered for the merchant: the next payment there is suggested by its category code again.
+   * SPEC.md section 4 step 4 and F2. Checks the balance, then writes the pending debit. Nothing
+   * is remembered for the merchant: the next payment there is suggested by its brand or category code again.
    */
   async startPayment(input: StartPaymentInput): Promise<StartPaymentResult> {
     const { qr, amount } = input;
@@ -254,11 +251,10 @@ export class PaymentService {
   }
 
   /**
-   * SPEC.md section 4 step 4.4: open the app chosen for this payment, else the preferred app, else
-   * the first listed. With `prefill` ("Prefilled") the app opens on its payment screen with the
-   * payee and amount filled in, by link or QR image as `PREFILL_MODE` says; for a `scan` app, or when
-   * the app refuses, it opens as for "Scan again". When
-   * it cannot open at all, the screen shows `message` (section 10).
+   * SPEC.md section 4 step 4: open the app chosen for this payment, else the preferred app, else
+   * the first listed. With `prefill` the app opens on its payment screen with the payee and amount
+   * filled in, by link or QR image as `PREFILL_MODE` says. For a `scan` app, or when the app refuses,
+   * it opens on its home screen to scan. When it cannot open at all, the screen shows `message` (section 10).
    */
   async openUpiApp(choice?: UpiAppId, prefill?: PrefillInput): Promise<HandOffResult> {
     const app = choice ?? (await this.deps.settings.get('preferredUpiApp')) ?? (await this.deps.settings.get('upiApps'))[0] ?? null;
@@ -276,16 +272,5 @@ export class PaymentService {
     }
     if (await this.repos.upiApps.open(app)) return { opened: true, app, prefilled: false };
     return { opened: false, app, message: `Open ${UPI_APP_NAMES[app]} yourself and scan the QR` };
-  }
-
-  /**
-   * SPEC.md section 4, "Share QR instead": render `qr.raw` byte for byte and share the PNG. For a
-   * typed UPI ID, `raw` is the `upi://pay?pa=<id>` link `scanLink` built.
-   */
-  async shareQr(qr: ParsedQr): Promise<{ shared: boolean }> {
-    if (!(await this.repos.sharer.isAvailable())) return { shared: false };
-    const uri = await this.repos.qrImage.renderToFile(qr.raw);
-    await this.repos.sharer.shareFile(uri, 'image/png', 'Share QR');
-    return { shared: true };
   }
 }

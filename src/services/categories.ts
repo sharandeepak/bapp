@@ -29,26 +29,24 @@ export function tagForMcc(mcc: string | null): CategoryTag | null {
   return n >= AIRLINES.from && n <= AIRLINES.to ? 'travel' : null;
 }
 
-export type SuggestionReason = 'category' | 'other';
-export type WalletSuggestion = { walletId: string; reason: SuggestionReason };
+export type WalletSuggestion = { walletId: string; reason: 'brand' | 'category' };
 
 const bySortOrder = (a: Wallet, b: Wallet) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id);
 
 /**
- * SPEC.md section 6 suggestion order:
- * 1. the category code's tag, to the active wallet with that tag (lowest sort order first);
- * 2. the "Other" system wallet.
- * Null only when none of these exists.
+ * SPEC.md section 6 suggestion order, for the wallet preselected on the Pay screen:
+ * 1. a brand in the payee name or UPI ID, by the same words the wallet card uses;
+ * 2. for a payee with no known brand, the merchant category code.
+ * Each gives a tag, and the suggestion is the active wallet with that tag (lowest sort order first).
+ * Null when nothing matches, so the person picks. "Other" is never suggested, even when it was given
+ * a category in Edit wallet: it has no limit, so a spend there skips every budget. A known brand decides
+ * alone, so Swiggy Instamart with no groceries wallet is not placed in Food by its code.
  */
-export function suggestWallet(input: { wallets: Wallet[]; mcc: string | null }): WalletSuggestion | null {
-  const active = input.wallets.filter((w) => w.archivedAt === null).sort(bySortOrder);
-
-  const tag = tagForMcc(input.mcc);
-  const tagged = tag && active.find((w) => w.categoryTag === tag);
-  if (tagged) return { walletId: tagged.id, reason: 'category' };
-
-  const other = active.find((w) => w.isSystem);
-  return other ? { walletId: other.id, reason: 'other' } : null;
+export function suggestWallet(input: { wallets: Wallet[]; mcc: string | null; payeeName: string | null; payeeUpiId: string | null }): WalletSuggestion | null {
+  const brandTag = tagForPayee(input.payeeName, input.payeeUpiId);
+  const tag = brandTag ?? tagForMcc(input.mcc);
+  const wallet = tag && activeSorted(input.wallets).find((w) => !w.isSystem && w.categoryTag === tag);
+  return wallet ? { walletId: wallet.id, reason: brandTag ? 'brand' : 'category' } : null;
 }
 
 /** SPEC.md section 5, brands. Earlier groups win, so Swiggy Instamart is groceries, not food. */
@@ -104,7 +102,7 @@ const activeSorted = (wallets: Wallet[]) => wallets.filter((w) => w.archivedAt =
 
 /**
  * SPEC.md section 5, payments made outside bapp: the brand's active wallet, or null. bapp never
- * places a payment by an earlier choice. Unlike `suggestWallet` there is no fallback to "Other".
+ * places a payment by an earlier choice.
  */
 export function knownWallet(input: { wallets: Wallet[]; payeeName: string | null; payeeUpiId: string | null }): KnownWallet | null {
   const branded = brandWallet(brandRules(input.wallets), input.payeeName, input.payeeUpiId);

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import { expect, test } from './fixtures';
+import { typeAmount } from './pay';
 import { seedApp } from './seed';
 
 // SPEC.md section 5, bank email, on web (.scratch/bank-email/spec.md stories 34, 65 and 66): the dev
@@ -14,7 +15,7 @@ test.describe('Bank email', () => {
     await page.getByTestId('scan-link-input').fill(LINK);
     await page.getByTestId('scan-link-submit').click();
     await expect(page.getByTestId('pay-screen')).toBeVisible();
-    await page.getByTestId('pay-amount').fill('200');
+    await typeAmount(page, '200');
     await page.getByRole('button', { name: 'Pay ₹200 with GPay' }).click();
     await page.getByTestId('pay-done').click();
     await expect(page.getByTestId('home-screen')).toBeVisible();
@@ -191,7 +192,7 @@ test.describe('Bank email', () => {
     await page.getByRole('button', { name: 'Scan and pay' }).click();
     await page.getByTestId('scan-link-input').fill(LINK);
     await page.getByTestId('scan-link-submit').click();
-    await page.getByTestId('pay-amount').fill('200');
+    await typeAmount(page, '200');
     await page.getByRole('button', { name: 'Pay ₹200 with GPay' }).click();
     await page.getByTestId('pay-done').click();
     await expect(page.getByTestId('home-screen')).toBeVisible();

@@ -51,8 +51,8 @@ function parseAmount(value: string | undefined): Paise | null | undefined {
 }
 
 /**
- * Parses a UPI payment QR. `raw` is the input string unchanged, so the share path can render the
- * exact QR again (rebuilding it can break a signed QR). Errors, in order: `not_upi`,
+ * Parses a UPI payment QR. `raw` is the input string unchanged, so the QR sent to a UPI
+ * app keeps every pair as scanned (rebuilding it can break a signed QR). Errors, in order: `not_upi`,
  * `missing_payee`, `invalid_amount`, `over_limit` (above ₹1,00,000).
  */
 export function parseUpiQr(text: string): QrParseResult {
@@ -98,7 +98,7 @@ function wellFormed(text: string): string {
 type Pair = { name: string; key: string; value: string | null };
 
 /**
- * SPEC.md section 4, "Prefilled": the query string handed to the UPI app so it opens with the
+ * SPEC.md section 4 step 4: the query string handed to the UPI app so it opens with the
  * payee and amount filled in. Every pair from the scanned QR is kept as written. Each `am` that
  * already equals `amount` stays untouched, so a signed, shop-set QR goes out byte for byte; any
  * other `am` (empty, zero, a second one) is set in place, and one is added when there is none.
@@ -144,7 +144,7 @@ function isSigned(query: string): boolean {
 }
 
 /**
- * SPEC.md section 4, "Prefilled" for apps that take a QR image (GPay): the QR text drawn into the
+ * SPEC.md section 4 step 4, for apps that take a QR image (GPay): the QR text drawn into the
  * image, with the amount and note as in `prefillQuery`. A signed QR goes out unchanged, because
  * adding an amount breaks its signature; `amountFilled` then says whether the shop set it. Null
  * when `raw` is not a `upi://pay` link. Throws when `amount` is not positive whole paise.

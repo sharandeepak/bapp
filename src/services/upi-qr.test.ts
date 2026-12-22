@@ -56,7 +56,7 @@ describe('parseUpiQr', () => {
   });
 });
 
-// SPEC.md section 4, "Prefilled": the query handed to the UPI app with the amount filled in
+// SPEC.md section 4 step 4: the query handed to the UPI app with the amount filled in
 describe('prefillQuery', () => {
   it.each<{ case: string; raw: string; amount: number; note: string; expected: string | null }>([
     { case: 'adds the amount and currency', raw: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall', amount: 20000, note: '', expected: 'pa=tea@okaxis&pn=Tea%20Stall&am=200.00&cu=INR' },
@@ -98,7 +98,7 @@ describe('prefillQuery', () => {
   });
 });
 
-// SPEC.md section 4, "Prefilled" for GPay: the QR drawn into the image sent to the app
+// SPEC.md section 4 step 4, GPay: the QR drawn into the image sent to the app
 describe('prefillQrText', () => {
   it.each<{ case: string; raw: string; amount: number; note: string; expected: { text: string; amountFilled: boolean } | null }>([
     { case: 'adds the amount to a plain QR', raw: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall', amount: 20000, note: '', expected: { text: 'upi://pay?pa=tea@okaxis&pn=Tea%20Stall&am=200.00&cu=INR', amountFilled: true } },

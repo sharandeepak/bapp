@@ -7,6 +7,7 @@ import { type ReactNode, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AmountDisplay } from '@/components/amount-display';
 import { AmountInput } from '@/components/amount-input';
 import { AmountText } from '@/components/amount-text';
 import { AppText } from '@/components/app-text';
@@ -17,7 +18,7 @@ import { DateRangePresets, type DateRangePreset, DateRangeSheet, RangeCalendar }
 import { DaySection } from '@/components/day-section';
 import { EntryRow } from '@/components/entry-row';
 import { BackIcon, CalendarIcon, GearIcon, KebabIcon, PencilIcon, SmileIcon } from '@/components/icons';
-import { MerchantCard } from '@/components/merchant-card';
+import { Keypad } from '@/components/keypad';
 import { PendingBanner } from '@/components/pending-banner';
 import { ProgressBar } from '@/components/progress-bar';
 import { SegmentedControl } from '@/components/segmented-control';
@@ -34,6 +35,7 @@ import { EmojiButton, SwatchRow } from '@/components/wallet-form-pickers';
 import { WalletHeroCard } from '@/components/wallet-hero-card';
 import { type PickerWallet, WalletPickerGrid } from '@/components/wallet-picker-grid';
 import { WalletTile, type WalletTileStatus } from '@/components/wallet-tile';
+import { nextAmountText } from '@/lib/keypad';
 import type { TileStyle } from '@/types/settings';
 import { useLayout, useTheme, type WalletAccent } from '@/theme';
 import { darkColors, lightColors } from '@/theme/colors';
@@ -146,9 +148,7 @@ function Gallery({ choice, onChoice, reduceMotion, onReduceMotion }: GalleryProp
         <HeroSection />
         <EntriesSection />
         <BannerSection />
-        <Section title="Merchant card">
-          <MerchantCard initials="ST" name="Sharma Tea Stall" upiId="sharmatea@ybl" onChangeWallet={() => {}} />
-        </Section>
+        <KeypadSection />
         <MotionSection />
         <Section title="Toast · success, error">
           <Row>
@@ -210,10 +210,17 @@ function ButtonsSection() {
         leading={{ node: <UpiAppLogo app={APPS[0]} size={40} /> }}
         trailing={{ accessibilityLabel: 'Switch UPI app', onPress: noop }}
       />
+      <PrimaryPill
+        label="Pay with GPay"
+        dimmed
+        onPress={noop}
+        leading={{ node: <UpiAppLogo app={APPS[0]} size={40} /> }}
+        trailing={{ accessibilityLabel: 'Switch UPI app', onPress: noop }}
+      />
       <Row wrap>
         <SecondaryPill label="Change" onPress={noop} />
         <SecondaryPill label="Change" onPress={noop} disabled />
-        <TextLink label="Share QR instead" onPress={noop} />
+        <TextLink label="Pick another wallet" onPress={noop} />
         <TextLink label="Archive wallet" onPress={noop} destructive />
       </Row>
       <Row wrap>
@@ -333,16 +340,28 @@ function ControlsSection() {
   );
 }
 
+function KeypadSection() {
+  const [text, setText] = useState('200');
+  return (
+    <Section title="Pay amount and keypad · typing, empty, compact, locked">
+      <AmountDisplay text={text} />
+      <AmountDisplay text="" />
+      <AmountDisplay text="200" compact />
+      <AmountDisplay locked amount={rupees(350)} />
+      <Keypad onKey={(key) => setText((t) => nextAmountText(t, key))} keyHeight={56} />
+    </Section>
+  );
+}
+
 function InputsSection() {
   const [amount, setAmount] = useState('200');
   const [note, setNote] = useState('');
   const [monthly, setMonthly] = useState('1000');
   return (
-    <Section title="Inputs · amount (editing, empty with error, locked), text pill">
+    <Section title="Inputs · amount (editing, empty with error), text pill">
       <Card>
         <AmountInput accessibilityLabel="Amount" text={amount} onChangeText={setAmount} />
         <AmountInput accessibilityLabel="Amount" text="" onChangeText={noop} error="Enter an amount" />
-        <AmountInput accessibilityLabel="Amount" locked amount={rupees(350)} note="Amount set by the shop" />
         <TextPillInput value={note} onChangeText={setNote} placeholder="Add a note" accessibilityLabel="Note" trailingIcon={SmileIcon} trailingAccessibilityLabel="Add emoji" onTrailingPress={noop} />
         <TextPillInput value={monthly} onChangeText={setMonthly} prefix="₹" keyboardType="number-pad" accessibilityLabel="Monthly amount" />
         <TextPillInput value="" onChangeText={noop} placeholder="e.g. Coffee" accessibilityLabel="Name" error="Give the wallet a name" />

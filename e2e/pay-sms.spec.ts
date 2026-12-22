@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { seedApp } from './seed';
+import { typeAmount } from './pay';
 
 // SPEC.md section 4 (scan, pay) and section 5 (SMS auto-confirm) on web: enter a UPI link, pay
 // with the pending hold, then the web dev panel's simulated bank SMS confirms it.
@@ -18,8 +19,10 @@ test.describe('Scan, pay and SMS confirm', () => {
     // Pay: the merchant code 5812 suggests Food.
     await expect(page.getByTestId('pay-screen')).toBeVisible();
     await expect(page.getByText('Sharma Tea Stall')).toBeVisible();
-    await page.getByTestId('pay-amount').fill('200');
-    await expect(page.getByTestId('pay-left-line')).toHaveText('Food: ₹1,000 left. After this: ₹800.');
+    await expect(page.getByTestId('pay-from')).toHaveText('Pay from Food');
+    await expect(page.getByTestId('pay-suggested')).toBeVisible();
+    await typeAmount(page, '200');
+    await expect(page.getByTestId('pay-wallet-Food')).toContainText('₹800 left after');
     await page.getByRole('button', { name: 'Pay ₹200 with GPay' }).click();
 
     // A browser cannot open GPay: the hold is saved and the overlay says what to do.

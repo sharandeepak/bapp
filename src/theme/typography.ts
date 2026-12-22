@@ -29,6 +29,8 @@ export type TypeStyle = {
 };
 
 export const type = {
+  /** The amount on the Pay screen, typed with the in-app keypad. */
+  amountEntry: { fontFamily: fontFamily.medium, fontSize: 56, lineHeight: 64, letterSpacing: -1.6, maxScale: 1.2 },
   display: { fontFamily: fontFamily.medium, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, maxScale: 1.2 },
   /** SemiBold is only for the greeting and onboarding headlines. */
   greeting: { fontFamily: fontFamily.semiBold, fontSize: 24, lineHeight: 30, letterSpacing: -0.4, maxScale: 1.2 },

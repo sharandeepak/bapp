@@ -11,8 +11,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 
 /**
- * Sends a QR image straight to one UPI app, with no share sheet (SPEC.md section 4, "Prefilled"
- * for GPay). The JS side lives in src/repositories/upi-apps/native.ts.
+ * Sends a QR image straight to one UPI app, with no share sheet (SPEC.md section 4
+ * step 4, GPay). The JS side lives in src/repositories/upi-apps/native.ts.
  */
 class UpiShareModule : Module() {
   override fun definition() = ModuleDefinition {

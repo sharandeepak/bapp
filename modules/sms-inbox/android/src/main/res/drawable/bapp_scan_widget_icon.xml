@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ink circle (#1B1B1D, src/theme/colors.ts) with white viewfinder corners around a scan line. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="52dp"
+  android:height="52dp"
+  android:viewportWidth="48"
+  android:viewportHeight="48">
+  <path android:fillColor="#FF1B1B1D" android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+  <path android:fillColor="#FFFFFFFF" android:pathData="M14,14h7v3h-4v4h-3z M27,14h7v7h-3v-4h-4z M14,27h3v4h4v3h-7z M31,27h3v7h-7v-3h4z M14,22.5h20v3h-20z" />
+</vector>

@@ -1,8 +1,7 @@
-// Static app-icon shortcuts (long-press the bapp icon): "Scan & pay" opens `bapp://scan` and
-// "Add payment" opens `bapp://quick-add`, the same deep link as the Quick Settings tile
-// (QuickAddTileService.kt), so the router and its onboarding guard decide what shows. Dragging one
-// out of the menu makes it an icon of its own on the home screen. `android/` is generated, so this
-// plugin writes the shortcut XML, the icons and labels, and the main activity's meta-data on prebuild.
+// Static app-icon shortcuts (long-press the bapp icon). "Add payment" opens `bapp://quick-add`, the
+// same deep link as the Quick Settings tile (QuickAddTileService.kt), so the router and its
+// onboarding guard decide what shows. `android/` is generated, so this plugin writes the shortcut
+// XML, the icons and labels, and the main activity's meta-data on prebuild.
 const fs = require('fs');
 const path = require('path');
 const { AndroidConfig, withAndroidManifest, withDangerousMod, withStringsXml } = require('expo/config-plugins');
@@ -11,15 +10,6 @@ const SHORTCUTS = 'bapp_shortcuts';
 
 // `glyph` is a white path on a 48 x 48 canvas. Launchers list the shortcuts in this order.
 const ITEMS = [
-  {
-    id: 'scan',
-    url: 'bapp://scan',
-    icon: 'bapp_shortcut_scan',
-    labelName: 'bapp_scan_label',
-    label: 'Scan & pay',
-    // Viewfinder corners around a scan line.
-    glyph: 'M14,14h7v3h-4v4h-3z M27,14h7v7h-3v-4h-4z M14,27h3v4h4v3h-7z M31,27h3v7h-7v-3h4z M14,22.5h20v3h-20z',
-  },
   {
     id: 'quick_add',
     url: 'bapp://quick-add',

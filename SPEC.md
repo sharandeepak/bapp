@@ -35,6 +35,7 @@ Status: ready to build. Visual design comes later from your inspiration; this sp
 | D21 | Optional calendar backup: each charge becomes an event in a phone calendar the user picks, synced by Android to Google Calendar. No new Google scope. |
 | D22 | Subscriptions are added by hand for now (section 15). Finding them automatically waits until it is reliable. When it comes, it uses only sources bapp already reads (bank SMS, UPI notifications, bank email from supported bank senders): mandate created, pre-debit notice, mandate revoked. ADR 0001 is unchanged. Merchant email is not read. |
 | D23 | D10 is lifted for the Subscriptions tab only: a monthly subscription spend chart and a charges calendar. Other analytics stay out. |
+| D24 | D10 is lifted for one widget: "Scan & pay", a one-cell home-screen button that opens the scanner. It shows no balances. |
 
 ### Assumed defaults (you did not answer these; change any before we build)
 
@@ -289,7 +290,7 @@ The outside-payment card reads a small copy of wallets, the shop list and pendin
 
 ### Steps
 
-1. Home: tap Scan. Or long-press the bapp icon and tap "Scan & pay", which opens `bapp://scan` straight on the camera. Dragged out of that menu, it is a home-screen icon of its own. Closing Scan goes to Home. Not onboarded: it lands on onboarding.
+1. Home: tap Scan. Or tap the "Scan & pay" home-screen widget (one cell, Android), which opens `bapp://scan` straight on the camera. Closing Scan goes to Home. Not onboarded: it lands on onboarding.
 2. Scan: the camera reads the QR. A switch button at the bottom right, just above the source pills, flips between the back and front camera, and the app remembers the choice (`scanCamera`). The torch shows only for the back camera. Also "Pick from gallery" and a UPI field ("UPI ID or link") with a submit button that takes a pasted `upi://pay` link or a typed UPI ID such as `tea@okaxis` (always shown, including web).
 3. Pay screen: the payee, the amount, the wallets, the Pay button and a keypad, all in view. The amount and the wallet go in either order.
    - Payee: the name and UPI ID from the QR. The name is not verified, so nothing on the screen says it is.
@@ -743,7 +744,7 @@ Expo Router file routes.
 | `/settings/tracked-accounts` | Pick the accounts to track |
 | `/settings/background-checks` | Background checks |
 | `/settings/category-check` | Category check |
-| `/scan` | Scan (modal), also from the "Scan & pay" app-icon shortcut or `bapp://scan` |
+| `/scan` | Scan (modal), also from the "Scan & pay" home-screen widget or `bapp://scan` |
 | `/pay` | Pay |
 | `/wallet/[id]` | Wallet detail with filters |
 | `/wallet/[id]/edit`, `/wallet/new` | Edit or create wallet |
@@ -922,6 +923,7 @@ Emoji sizes are theme tokens: `size.emoji.sm` 16, `size.emoji.md` 20, `size.emoj
 | Display over other apps (`SYSTEM_ALERT_WINDOW`) | Android custom build | Show the wallet card on the Finish setup card, the wallet card offer (F1), or Wallet card on Payment detection. Each opens the system page. | Same as above. On a sideloaded APK, Android 13 and later may grey it out until you tap App info, ⋮, Allow restricted settings. Xiaomi, Oppo and Vivo phones may also need Autostart and "Show pop-up windows while running in background". |
 | Package visibility (`<queries>`) | Android 11+ custom build | Install time, no prompt | Needed to open UPI apps by package. In Expo Go this may fail; the app then says "Open GPay yourself and scan the QR". |
 | Quick Settings tile and app-icon shortcut | Android custom build | Never asked. Add the tile from the Quick Settings edit panel; the shortcut shows on long-press of the icon. | Nothing to deny. Without the tile, the shortcut and "Add expense" still work. |
+| "Scan & pay" home-screen widget | Android custom build | Never asked. Add it from the launcher's Widgets list, under bapp. | Nothing to deny. Without it, Scan on Home still works. |
 
 Android may show a Play Protect warning when you install an APK that reads SMS. You accept it once.
 

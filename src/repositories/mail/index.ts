@@ -32,8 +32,11 @@ export class MailConnectCancelledError extends Error {
   }
 }
 
-/** Message ids, each once, and the units the search cost. */
-export type MailSearch = { messageIds: string[]; units: number };
+/**
+ * Message ids, each once, and the units the search cost. `byDomain`: the ids only a `senderDomains`
+ * term found. A provider may match a domain loosely, so check their sender before reading them.
+ */
+export type MailSearch = { messageIds: string[]; byDomain: string[]; units: number };
 /** One message as plain text, and the units the read cost. */
 export type MailRead = { message: MailMessage; units: number };
 /** One message's sender and received time only, and the units the read cost. */

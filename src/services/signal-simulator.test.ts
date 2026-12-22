@@ -205,7 +205,7 @@ describe('SignalSimulatorService: bank email', () => {
     expect((await services.trackedAccounts.undecided()).map((a) => a.label)).toEqual(expected.questions);
   });
 
-  // Ticket 19 on web: "Simulate unsupported bank email" drops a Canara Bank alert. The day's discovery
+  // Ticket 19 on web: "Simulate unsupported bank email" drops a UCO Bank alert. The day's discovery
   // already ran at app open, so the simulator makes the next Refresh discover again.
   it('unsupported bank email: after a discovery today, the next Refresh still counts it, and nothing reaches To review', async () => {
     const { repos, services } = await emailSetup([]);
@@ -214,7 +214,7 @@ describe('SignalSimulatorService: bank email', () => {
     await expect(services.paymentDetection.unsupportedBanks()).resolves.toEqual([]);
     await services.mailSync.refresh();
     await expect(services.paymentDetection.unsupportedBanks()).resolves.toEqual([
-      { key: 'canara', name: 'Canara Bank', line: 'Found alerts from Canara Bank. Not supported yet', detail: '1 alert' },
+      { key: 'uco', name: 'UCO Bank', line: 'Found alerts from UCO Bank. Not supported yet', detail: '1 alert' },
     ]);
     expect(await repos.paymentSignals.listByStatus('unassigned')).toEqual([]);
   });

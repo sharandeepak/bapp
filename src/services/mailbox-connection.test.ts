@@ -109,7 +109,7 @@ describe('MailSyncService: consent lost', () => {
     expect(phone.posted).toEqual(expected.posted);
     expect(Object.fromEntries(phone.shown)).toEqual(expected.shown);
     await expect(states(mail)).resolves.toEqual(expected.states);
-    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains).map((c) => c.mailboxId)).toEqual(expected.searched);
+    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains?.includes('bank.in')).map((c) => c.mailboxId)).toEqual(expected.searched);
     expect(phone.requests).toBe(expected.requests);
   });
 
@@ -153,7 +153,7 @@ describe('MailSyncService.connect', () => {
     expect(mail.calls).toEqual([]);
     expect(services.mailSync.nextDue()).toBe(searched.length > 0 ? NOW : null);
     await services.mailSync.due();
-    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains).map((c) => c.mailboxId)).toEqual(searched);
+    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains?.includes('bank.in')).map((c) => c.mailboxId)).toEqual(searched);
   });
 
   it('the first sync fails: connect still resolves, the mailbox stays connected, and due() carries the error to the banner', async () => {
@@ -188,7 +188,7 @@ describe('MailSyncService.reconnect', () => {
     await services.mailSync.reconnect('mb1');
     expect(services.mailSync.nextDue()).toBe(NOW);
     await services.mailSync.due();
-    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains)).toHaveLength(1);
+    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains?.includes('bank.in'))).toHaveLength(1);
   });
 
   it('a Refresh that started before Reconnect is not joined: it skipped the disconnected mailbox, so a new fetch runs', async () => {
@@ -215,7 +215,7 @@ describe('MailSyncService.reconnect', () => {
     const due = services.mailSync.due();
     release();
     await Promise.all([refresh, due]);
-    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains).map((c) => c.mailboxId)).toEqual(['mb2', 'mb1', 'mb2']);
+    expect(mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains?.includes('bank.in')).map((c) => c.mailboxId)).toEqual(['mb2', 'mb1', 'mb2']);
   });
 });
 

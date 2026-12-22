@@ -19,13 +19,13 @@ import { MailboxNotConnectedError, MailConnectCancelledError, MailMessageGoneErr
 import type { AccountKey } from '@/types/accounts';
 import type { BackgroundLogEvent } from '@/types/background-log';
 import type { BackgroundFetchState, FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
-import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery } from '@/types/mail';
+import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery, MailSender } from '@/types/mail';
 import type { CardRequest } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
 import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
 import { BANK_DIRECTORY } from './bank-directory';
-import { BANK_PROFILES } from './bank-profiles';
+import { BANK_PROFILES, isBetaEmail } from './bank-profiles';
 import { fetchLogEvent } from './background-log';
 import { callGate, decideFetch, earliestWait, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, nextScheduleAt, recordUnits, repeatInterval, scheduleDue, unitsToday } from './fetch-policy';
 import { configureGmailTrigger, gmailSenderNames } from './gmail-trigger';
@@ -679,11 +679,12 @@ export class MailSyncService {
    * request, oldest first, so the card shows them in the order you paid. Older debits ask nothing;
    * the scan places them by brand or sends them to To review. The native card applies the same
    * rules again with its own clock, its settings and the duplicate rule, and stays shut while bapp
-   * is in front (it records the payments, so their SMS opens no card later).
+   * is in front (it records the payments, so their SMS opens no card later). A beta bank's email asks
+   * nothing (SPEC.md section 5, beta banks): the card adds a brand's payment even when you close it.
    */
   private async openCards(queued: ReadSignal[]): Promise<number> {
     const now = this.deps.clock.now();
-    const fresh = queued.filter((s) => isFreshSignal(s.receivedAt, now, EMAIL_CARD_FRESH_MS, CARD_FRESH_MS)).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id));
+    const fresh = queued.filter((s) => !isBetaEmail(s) && isFreshSignal(s.receivedAt, now, EMAIL_CARD_FRESH_MS, CARD_FRESH_MS)).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id));
     if (fresh.length === 0) return 0;
     // A copy of an alert an earlier fetch queued (read late from the other mailbox) asks nothing:
     // the native card cannot pair two bank emails, they are one source.
@@ -775,6 +776,10 @@ class MailboxFetch {
   private readonly accounts: AccountKey[] = [];
   /** Alerts from banks bapp cannot read yet, found by a discovery's count search. */
   private readonly unsupported: UnsupportedFound[] = [];
+  /** Banks whose debit alert named no account, this fetch's and earlier ones'. */
+  private readonly unnamedBanks: Set<string>;
+  /** Senders of domain matches that no bank bapp reads sent, by message id: checked, never opened. */
+  private readonly others = new Map<string, MailSender>();
   /** The plan's discovery ran in full. */
   private discovered = false;
 
@@ -797,6 +802,7 @@ class MailboxFetch {
     const after = from > mailbox.connectedAt ? from : mailbox.connectedAt;
     this.receivedAfter = this.firstSync && this.monthStart < after ? this.monthStart : after;
     this.read = new Map(Object.entries(this.previous.read));
+    this.unnamedBanks = new Set(this.previous.unnamedBanks);
   }
 
   /**
@@ -844,6 +850,7 @@ class MailboxFetch {
           read: this.keptRead(discoveredAt),
           backoff,
           ...(discoveredAt === undefined ? {} : { discoveredAt }),
+          ...(this.unnamedBanks.size === 0 ? {} : { unnamedBanks: [...this.unnamedBanks] }),
         };
     // Units first: the daily fuse depends on them, whatever fails next.
     await this.deps.settings.set('mailFetch', { ...this.state, mailboxes: { ...this.state.mailboxes, [this.mailbox.id]: mailboxState } });
@@ -901,6 +908,7 @@ class MailboxFetch {
       profiles: BANK_PROFILES,
       directory: BANK_DIRECTORY,
       senderDomainSearch: mail.senderDomainSearch,
+      unnamedBanks: [...this.unnamedBanks],
     });
     const found = plan.read ? await this.readBanks(plan.read) : [];
     if (found === null) return false;
@@ -913,9 +921,9 @@ class MailboxFetch {
   /**
    * Spec, discovery: searches the banks bapp cannot read and checks only the sender of each match
    * not seen before, never its subject or body. Ids the read search found are a supported bank's
-   * own alerts. At most `DISCOVERY.maxSenderChecks` senders per discovery, newest first; the older
-   * rest are not counted, since the next discovery starts 10 minutes before this one. True when it
-   * ran; false when the call gate stopped it.
+   * own alerts. At most `DISCOVERY.maxSenderChecks` senders per discovery, listed senders before
+   * domain matches; the rest are not counted, since the next discovery starts 10 minutes before this
+   * one. True when it ran; false when the call gate stopped it.
    */
   private async countUnsupported(query: MailQuery, readIds: ReadonlySet<string>): Promise<boolean> {
     const { mail } = this.repos;
@@ -926,7 +934,12 @@ class MailboxFetch {
     const seen = new Set(Object.values(store).flatMap((bank) => bank.seen));
     let checks = 0;
     for (const messageId of search.messageIds) {
-      if (readIds.has(messageId) || this.read.has(messageId) || seen.has(`${this.mailbox.id}/${messageId}`)) continue;
+      const checked = this.others.get(messageId);
+      if (readIds.has(messageId) || (this.read.has(messageId) && !checked) || seen.has(`${this.mailbox.id}/${messageId}`)) continue;
+      if (checked) {
+        this.countSender(checked);
+        continue;
+      }
       if (checks >= DISCOVERY.maxSenderChecks) break;
       if (this.stopped()) return false;
       // A check of a deleted email is still a call, so it counts toward the limit.
@@ -939,24 +952,37 @@ class MailboxFetch {
         if (error instanceof MailMessageGoneError) continue;
         throw error;
       }
-      const { sender, units } = read;
-      this.spent(units);
-      const bank = unsupportedBank(sender.from, BANK_PROFILES, BANK_DIRECTORY);
-      if (bank) this.unsupported.push({ ...bank, mailboxId: this.mailbox.id, messageId, receivedAt: sender.receivedAt });
+      this.spent(read.units);
+      this.countSender(read.sender);
     }
     return true;
   }
 
-  /** Searches supported banks and reads each new alert. The ids the search found, or null when the call gate stopped it. */
+  private countSender(sender: MailSender): void {
+    const bank = unsupportedBank(sender.from, BANK_PROFILES, BANK_DIRECTORY);
+    if (bank) this.unsupported.push({ ...bank, mailboxId: this.mailbox.id, messageId: sender.id, receivedAt: sender.receivedAt });
+  }
+
+  /**
+   * Searches supported banks and reads each new alert. The ids of their own emails, or null when the
+   * call gate stopped it. What a provider matches for a domain is unconfirmed (SPEC.md section 5,
+   * Gmail domain search), so a match found only by domain has its sender checked before the email is
+   * opened.
+   */
   private async readBanks(query: MailQuery): Promise<string[] | null> {
     const { mail } = this.repos;
     if (this.stopped()) return null;
     const search = await mail.search(this.mailbox.id, query);
     this.spent(search.units);
+    const byDomain = new Set(search.byDomain);
 
     for (const messageId of search.messageIds) {
       if (this.read.has(messageId)) continue;
       if (this.stopped()) return null;
+      if (byDomain.has(messageId)) {
+        if (!(await this.sentByBank(messageId))) continue;
+        if (this.stopped()) return null;
+      }
       const { message, units } = await mail.read(this.mailbox.id, messageId);
       this.spent(units);
       this.result.read += 1;
@@ -970,6 +996,7 @@ class MailboxFetch {
       }
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
+      if (debit.accountLast4 === null) this.unnamedBanks.add(bank.id);
       const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
       if (this.firstSync && debit.accountLast4 !== null && receivedAt >= this.monthStart) this.accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
       // Spec, first sync: only debits after the connection become signals.
@@ -990,7 +1017,26 @@ class MailboxFetch {
         messageId: message.id,
       });
     }
-    return search.messageIds;
+    return search.messageIds.filter((id) => !this.others.has(id));
+  }
+
+  /**
+   * Whether a bank bapp reads sent `messageId`, from its sender alone. Another sender's email is
+   * noted as read, so later fetches skip it. False too for one deleted since the search.
+   */
+  private async sentByBank(messageId: string): Promise<boolean> {
+    let read: MailSenderRead;
+    try {
+      read = await this.repos.mail.readSender(this.mailbox.id, messageId);
+    } catch (error) {
+      if (error instanceof MailMessageGoneError) return false;
+      throw error;
+    }
+    this.spent(read.units);
+    if (bankForSender(read.sender.from, BANK_PROFILES)) return true;
+    this.read.set(messageId, read.sender.receivedAt);
+    this.others.set(messageId, read.sender);
+    return false;
   }
 
   /** Spec, fetch policy: a spent fuse or pace stops the fetch before the next call. */

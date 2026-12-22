@@ -355,10 +355,10 @@ describe('MailSyncService.background: fuse and back-off', () => {
     expect(s.searches()).toEqual(expected);
   });
 
-  it("discovery's sender checks count toward the fuse: 60 Canara alerts at 70% check 50 senders, then the wakes stop", async () => {
+  it("discovery's sender checks count toward the fuse: 60 UCO alerts at 70% check 50 senders, then the wakes stop", async () => {
     const s = await setup({ fetchState: { mailboxes: {}, day: { key: '2026-12-14', units: 7000 } } });
     for (let i = 0; i < 60; i += 1) {
-      s.mail.deliver('mb1', { id: `c${i}`, from: 'Canara Bank <alerts@canarabank.bank.in>', subject: 'Your account is debited', body: 'Rs.10 debited', sentAt: at(-(i + 1) * MIN), receivedAt: at(-(i + 1) * MIN) });
+      s.mail.deliver('mb1', { id: `c${i}`, from: 'UCO Bank <alerts@uco.bank.in>', subject: 'Your account is debited', body: 'Rs.10 debited', sentAt: at(-(i + 1) * MIN), receivedAt: at(-(i + 1) * MIN) });
     }
     await s.services.mailSync.left();
     await untilClosed(s, at(90 * MIN));

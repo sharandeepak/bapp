@@ -57,7 +57,11 @@ export type BankProfile = {
   id: string;
   name: string;
   senders: readonly string[];
+  /** Domains whose every sender is this bank's, for a bank whose alert address is not known. Used when the provider can search by domain. */
+  senderDomains?: readonly string[];
   subjectWords: readonly string[];
+  /** SPEC.md section 5, beta banks: no real sample has proved this profile. Its emails never place a payment by brand or open a card. */
+  beta?: true;
   parse?: (email: BankEmail) => BankEmailParse;
   /**
    * Ticket 17: the sender names the Gmail app shows for this bank's alerts, when they do not hold

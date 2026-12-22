@@ -32,9 +32,19 @@ describe('unsupportedBank', () => {
     expect(unsupportedBank(from, [HDFC], DIRECTORY)).toEqual(expected);
   });
 
-  it('with the shipped tables, HDFC is supported and Canara is not', () => {
+  // A beta bank's address is unconfirmed. If its alerts come from another one, they must not vanish.
+  it.each<{ case: string; from: string; expected: { key: string; name: string } | null }>([
+    { case: 'a beta bank at its listed address: read, so not counted', from: 'alerts@axis.bank.in', expected: null },
+    { case: 'a beta bank at another address: counted apart', from: 'alerts2@axis.bank.in', expected: { key: 'axis-other', name: 'Axis Bank' } },
+    { case: 'a bank address in the display name of another sender is not that bank', from: '"UCO <alerts@uco.bank.in>" <x@example.com>', expected: null },
+    { case: 'a beta bank matched by domain: read, so not counted', from: 'anything@canarabank.bank.in', expected: null },
+  ])('beta, $case', ({ from, expected }) => {
+    expect(unsupportedBank(from, BANK_PROFILES, BANK_DIRECTORY)).toEqual(expected);
+  });
+
+  it('with the shipped tables, HDFC is supported and UCO is not', () => {
     expect(unsupportedBank('alerts@hdfcbank.bank.in', BANK_PROFILES, BANK_DIRECTORY)).toBeNull();
-    expect(unsupportedBank('alerts@canarabank.bank.in', BANK_PROFILES, BANK_DIRECTORY)).toEqual({ key: 'canara', name: 'Canara Bank' });
+    expect(unsupportedBank('alerts@uco.bank.in', BANK_PROFILES, BANK_DIRECTORY)).toEqual({ key: 'uco', name: 'UCO Bank' });
   });
 });
 
@@ -114,8 +124,18 @@ describe('unsupportedView', () => {
       ],
     },
     { case: 'a count of zero: no row', store: { canara: { name: 'Canara Bank', count: 0, seen: [], latest: latest('m1', T1) } }, expected: [] },
+    {
+      case: 'counted before the bank got a profile: no row, bapp reads it now',
+      store: { hdfc: { name: 'HDFC Bank', count: 4, seen: [], latest: latest('m1', T1) } },
+      expected: [],
+    },
+    {
+      case: 'a beta bank at an address bapp does not read',
+      store: { 'axis-other': { name: 'Axis Bank', count: 1, seen: [], latest: latest('m1', T1) } },
+      expected: [{ key: 'axis-other', name: 'Axis Bank', line: "Found alerts from Axis Bank at an address bapp doesn't read yet", detail: '1 alert' }],
+    },
   ])('$case', ({ store, expected }) => {
-    expect(unsupportedView(store)).toEqual(expected);
+    expect(unsupportedView(store, [HDFC])).toEqual(expected);
   });
 });
 

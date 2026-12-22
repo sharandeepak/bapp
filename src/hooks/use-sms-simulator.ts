@@ -98,7 +98,7 @@ export function useSignalSimulator() {
   };
 }
 
-export type EmailSimulatorKind = 'debit' | 'newAccount' | 'unreadable' | 'unsupported';
+export type EmailSimulatorKind = 'debit' | 'newAccount' | 'unreadable' | 'unsupported' | 'beta';
 export type EmailSimulatorState = { status: 'idle' } | { status: 'loading' } | { status: 'sent' } | { status: 'error'; error: Error };
 
 /**
@@ -132,7 +132,9 @@ export function useEmailSimulator() {
     sendFromNewAccount: () => drop('newAccount', () => simulator.simulateBankEmail(null, '5678')),
     /** Drops an HDFC alert the parser cannot read: Refresh counts it on the Payment detection screen. */
     sendUnreadable: () => drop('unreadable', () => simulator.simulateUnreadableBankEmail()),
-    /** Drops a Canara Bank alert: Refresh counts it on the Payment detection screen as "Not supported yet". */
+    /** Drops a UCO Bank alert: Refresh counts it on the Payment detection screen as "Not supported yet". */
     sendUnsupported: () => drop('unsupported', () => simulator.simulateUnsupportedBankEmail()),
+    /** Drops a Canara Bank alert to Swiggy: Refresh leaves it in To review, since Canara is in beta. */
+    sendBeta: () => drop('beta', () => simulator.simulateBetaBankEmail()),
   };
 }

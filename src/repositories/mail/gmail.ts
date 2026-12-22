@@ -200,22 +200,32 @@ export class GmailMailRepository implements MailRepository {
   }
 
   async search(mailboxId: string, query: MailQuery): Promise<MailSearch> {
-    const ids = new Set<string>();
     let units = 0;
-    for (const q of gmailSearches(query)) {
-      let pageToken: string | null = null;
-      do {
-        const params = new URLSearchParams({ q, maxResults: String(PAGE_SIZE) });
-        if (pageToken) params.set('pageToken', pageToken);
-        const body = (await this.get(mailboxId, `${API}/messages?${params.toString()}`, () => (units += GMAIL_UNITS.list))) as {
-          messages?: { id: string }[];
-          nextPageToken?: string;
-        };
-        for (const m of body.messages ?? []) ids.add(m.id);
-        pageToken = body.nextPageToken ?? null;
-      } while (pageToken);
-    }
-    return { messageIds: [...ids], units };
+    // Searched apart, so the caller knows which matches rest on a domain term alone.
+    const find = async (part: MailQuery) => {
+      const ids = new Set<string>();
+      for (const q of gmailSearches(part)) await this.listAll(mailboxId, q, ids, () => (units += GMAIL_UNITS.list));
+      return ids;
+    };
+    const listed = await find({ ...query, senderDomains: [] });
+    const domains = await find({ ...query, senders: [] });
+    const byDomain = [...domains].filter((id) => !listed.has(id));
+    return { messageIds: [...listed, ...byDomain], byDomain, units };
+  }
+
+  /** Adds every message id `q` finds to `ids`, all pages. */
+  private async listAll(mailboxId: string, q: string, ids: Set<string>, spent: () => void): Promise<void> {
+    let pageToken: string | null = null;
+    do {
+      const params = new URLSearchParams({ q, maxResults: String(PAGE_SIZE) });
+      if (pageToken) params.set('pageToken', pageToken);
+      const body = (await this.get(mailboxId, `${API}/messages?${params.toString()}`, spent)) as {
+        messages?: { id: string }[];
+        nextPageToken?: string;
+      };
+      for (const m of body.messages ?? []) ids.add(m.id);
+      pageToken = body.nextPageToken ?? null;
+    } while (pageToken);
   }
 
   async read(mailboxId: string, messageId: string): Promise<MailRead> {

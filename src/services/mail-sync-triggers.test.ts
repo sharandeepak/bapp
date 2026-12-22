@@ -26,6 +26,7 @@ const WALLETS: Wallet[] = [
   { id: 'other', name: 'Other', icon: '*', colorKey: 'lavender', categoryTag: null, monthlyAmount: 0, unusedMoney: 'expire', period: 'monthly', isSystem: true, sortOrder: 9, archivedAt: null },
 ];
 
+const BETA = 'SBI, Bank of Baroda, Union Bank, PNB, Canara Bank, Kotak, Axis Bank, Indian Bank, ICICI Bank, Bank of India, IDFC FIRST, IndusInd, YES Bank, Federal Bank';
 /** An HDFC UPI debit alert for ₹200 to Sharma Tea Stall, sent and received `ms` after T0. */
 function hdfcEmail(id: string, ms: number, ref = REF): MailMessage {
   return {
@@ -56,7 +57,7 @@ async function setup(over: { mailboxes?: Mailbox[]; entries?: Entry[]; fetchStat
   const search = mail.search.bind(mail);
   const read = mail.read.bind(mail);
   // Only the searches that read banks: a first sync's count search (ticket 19) is checked in mail-sync.test.ts.
-  mail.search = (id, query) => (query.senderDomains ? null : calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
+  mail.search = (id, query) => (query.senderDomains?.includes('bank.in') ? null : calls.push({ kind: 'search', mailboxId: id, at: clock.now() }), search(id, query));
   mail.read = (id, messageId) => (calls.push({ kind: 'read', mailboxId: id, at: clock.now() }), read(id, messageId));
   if (over.authorizeMs) {
     // Authorizing takes a network round trip on the phone: the clock moves on while it runs.
@@ -224,7 +225,7 @@ describe('MailSyncService: fetch state', () => {
     s.clock.set(at(40 * MIN));
     await s.build().mailSync.refresh();
     expect(s.calls.map((c) => `${c.kind} ${c.at}`)).toEqual([`search ${at(0)}`, `read ${at(0)}`, `search ${at(40 * MIN)}`]);
-    expect(s.mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains).map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([MONTH_START, at(-10 * MIN)]);
+    expect(s.mail.calls.filter((c) => c.kind === 'search' && !c.query.senderDomains?.includes('bank.in')).map((c) => (c.kind === 'search' ? c.query.receivedAfter : ''))).toEqual([MONTH_START, at(-10 * MIN)]);
   });
 
   it('clock moved back an hour: the search starts 10 minutes before now, not before the last fetch ahead of it', async () => {
@@ -286,14 +287,14 @@ describe('MailSyncService: fetch state', () => {
 // SPEC.md section 8, Payment detection: the Bank email rows and the paused reason, after real fetches.
 describe('MailSyncService.status', () => {
   it.each<{ case: string; act: (s: Setup) => Promise<void>; expected: unknown }>([
-    { case: 'never fetched', act: async () => undefined, expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: null, canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE } },
+    { case: 'never fetched', act: async () => undefined, expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: null, canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: BETA, connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: `Read-only. Supported: HDFC Bank. In beta: ${BETA}`, backgroundNote: BACKGROUND_NOTE } },
     {
       case: 'Refresh, then 12 minutes later',
       act: async (s) => {
         await s.services.mailSync.refresh();
         s.clock.set(at(12 * MIN));
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 12 min ago', disconnected: false }], paused: null, canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched 12 min ago', disconnected: false }], paused: null, canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: BETA, connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: `Read-only. Supported: HDFC Bank. In beta: ${BETA}`, backgroundNote: BACKGROUND_NOTE },
     },
     {
       case: 'Gmail rate-limits the Refresh',
@@ -301,7 +302,7 @@ describe('MailSyncService.status', () => {
         s.mail.rateLimit(1);
         await s.services.mailSync.refresh();
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: 'Paused: Gmail asked bapp to slow down', canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Not fetched yet', disconnected: false }], paused: 'Paused: Gmail asked bapp to slow down', canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: BETA, connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: `Read-only. Supported: HDFC Bank. In beta: ${BETA}`, backgroundNote: BACKGROUND_NOTE },
     },
     {
       case: 'a Refresh that reaches the daily fuse',
@@ -310,7 +311,7 @@ describe('MailSyncService.status', () => {
         s.mail.deliver('mb1', hdfcEmail('m1', -MIN));
         await s.services.mailSync.refresh();
       },
-      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched just now', disconnected: false }], paused: 'Paused: daily limit reached, resumes at midnight', canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: 'Read-only. Supported: HDFC Bank', backgroundNote: BACKGROUND_NOTE },
+      expected: { mailboxes: [{ id: 'mb1', address: 'mb1@example.com', line: 'Last fetched just now', disconnected: false }], paused: 'Paused: daily limit reached, resumes at midnight', canConnect: true, connectLabel: 'Add Gmail account', supportedBanks: ['HDFC Bank'], supportedBanksText: 'HDFC Bank', betaBanksText: BETA, connectedAddresses: ['mb1@example.com'], reconnectId: null, reconnectAddress: null, connectedText: 'Connected: mb1@example.com', addAnotherLabel: 'Add Gmail account', connectHint: `Read-only. Supported: HDFC Bank. In beta: ${BETA}`, backgroundNote: BACKGROUND_NOTE },
     },
   ])('$case', async ({ act, expected }) => {
     const s = await setup();

@@ -120,9 +120,9 @@ export class PaymentDetectionService {
     return { count: view.count, shared, fileName };
   }
 
-  /** "Found alerts from Canara Bank. Not supported yet", one row per bank (ticket 19). Reads no email. */
+  /** "Found alerts from UCO Bank. Not supported yet", one row per bank (ticket 19). Reads no email. */
   async unsupportedBanks(): Promise<UnsupportedBankView[]> {
-    return unsupportedView(await this.deps.settings.get('unsupportedBanks'));
+    return unsupportedView(await this.deps.settings.get('unsupportedBanks'), BANK_PROFILES);
   }
 
   /**

@@ -16,6 +16,7 @@ export type MailboxStatusRow = { id: string; address: string; line: string; disc
  * `canConnect`: fewer than `MAILBOX_LIMIT` are listed, so the Connect row shows, labelled
  * `connectLabel`: "Connect Gmail" with none listed, "Add Gmail account" with one. `supportedBanks`:
  * names, for the list shown before connecting, and `supportedBanksText` joined (null when none).
+ * `betaBanksText`: the beta banks' names, joined (SPEC.md section 5, beta banks), null when none.
  * `connectedAddresses`: the connected mailboxes in connect order, for onboarding's "Connected: ...".
  * `reconnectId` and `reconnectAddress`: the first disconnected mailbox, which onboarding offers to
  * reconnect. `connectedText`: "Connected: a and b", null with none connected. `addAnotherLabel`:
@@ -31,6 +32,7 @@ export type MailStatusView = {
   connectLabel: 'Connect Gmail' | 'Add Gmail account';
   supportedBanks: string[];
   supportedBanksText: string | null;
+  betaBanksText: string | null;
   connectedAddresses: string[];
   reconnectId: string | null;
   reconnectAddress: string | null;
@@ -63,7 +65,7 @@ export function pausedText(reasons: FetchSkipReason[]): string | null {
  * Mailboxes in connect order, removed ones left out. 75% of the fuse is not shown: app open and
  * Refresh still fetch. A disconnected mailbox counts toward the limit: Reconnect brings it back.
  */
-export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now: string, banks: readonly { name: string }[]): MailStatusView {
+export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now: string, banks: readonly { name: string; beta?: true }[]): MailStatusView {
   const reasons: FetchSkipReason[] = [];
   if (unitsToday(state, now) >= FETCH_LIMITS.dailyFuseUnits) reasons.push('fuse');
   const listed = mailboxes.filter((m) => m.state !== 'removed');
@@ -74,8 +76,10 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
   if (listed.some((m) => backingOff(m.id))) reasons.push('backoff');
   const connected = listed.filter((m) => m.state === 'connected').map((m) => m.address);
   const disconnected = listed.find((m) => m.state === 'needs-reconnect');
-  const names = banks.map((b) => b.name);
-  const banksText = names.length > 0 ? names.join(', ') : null;
+  const joined = (list: string[]) => (list.length > 0 ? list.join(', ') : null);
+  const names = banks.filter((b) => !b.beta).map((b) => b.name);
+  const banksText = joined(names);
+  const betaText = joined(banks.filter((b) => b.beta).map((b) => b.name));
   return {
     mailboxes: listed.map((m) => {
       if (m.state === 'needs-reconnect') return { id: m.id, address: m.address, line: 'Gmail disconnected', disconnected: true };
@@ -87,12 +91,13 @@ export function mailStatusView(mailboxes: Mailbox[], state: MailFetchState, now:
     connectLabel: listed.length === 0 ? 'Connect Gmail' : 'Add Gmail account',
     supportedBanks: names,
     supportedBanksText: banksText,
+    betaBanksText: betaText,
     connectedAddresses: connected,
     reconnectId: disconnected?.id ?? null,
     reconnectAddress: disconnected?.address ?? null,
     connectedText: connected.length > 0 ? `Connected: ${connected.join(' and ')}` : null,
     addAnotherLabel: connected.length === 0 ? null : disconnected ? 'Reconnect Gmail' : listed.length < MAILBOX_LIMIT ? 'Add Gmail account' : null,
-    connectHint: banksText ? `Read-only. Supported: ${banksText}` : 'Read-only',
+    connectHint: ['Read-only', banksText && `Supported: ${banksText}`, betaText && `In beta: ${betaText}`].filter(Boolean).join('. '),
     backgroundNote: listed.some((m) => m.state === 'connected') ? BACKGROUND_NOTE : null,
   };
 }

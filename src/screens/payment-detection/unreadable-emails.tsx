@@ -1,9 +1,10 @@
 // Settings > Payment detection, the "Bank email" section (SPEC.md section 8; stories 58 and 59;
-// ticket 19): "3 bank emails couldn't be read" with Share sample, and one "Found alerts from Canara
-// Bank. Not supported yet" row per bank bapp cannot read, each with its own Share sample. Shown only
-// when there is something to say. Share sample sends a masked sample only when tapped. Kept in its
+// ticket 19): "3 bank emails couldn't be read" with Share sample, and one "Found alerts from UCO
+// Bank. Not supported yet" row per bank bapp cannot read, or "Found alerts from Axis Bank at an
+// address bapp doesn't read yet" for a beta bank, each with its own Share sample. Shown only when
+// there is something to say. Share sample sends a masked sample only when tapped. Kept in its
 // own file so the Bank email source rows (ticket 08) can land on the same screen without touching it.
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
@@ -12,14 +13,18 @@ import { useUnreadableEmails } from '@/hooks/use-unreadable-emails';
 import { useUnsupportedBanks } from '@/hooks/use-unsupported-banks';
 import { useTheme } from '@/theme';
 
-import { useCrossfadeIn } from '../onboarding/parts';
+import { rowDivider, useCrossfadeIn } from '../onboarding/parts';
 import { DownloadIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section } from '../settings/rows';
 
 const HINT = 'The sample hides every digit';
+/** The gap between a row's icon and its text. */
+const ROW_GAP = 12;
+/** A text link's own side padding: the link starts this far left so its text lines up with the label. */
+const LINK_INSET = 8;
 
 export function UnreadableEmailsSection() {
-  const { colors } = useTheme();
+  const { colors, size } = useTheme();
   const unreadable = useUnreadableEmails();
   const unsupported = useUnsupportedBanks();
   const fadeIn = useCrossfadeIn();
@@ -82,26 +87,28 @@ export function UnreadableEmailsSection() {
           const busy = mine && unsupported.shareState.status === 'running';
           const failed = mine && unsupported.shareState.status === 'error';
           const last = i === banks.length - 1;
+          const detail = `${bank.detail}. ${HINT}`;
           return (
             <Animated.View key={bank.key} entering={fadeIn}>
               <Row
                 icon={MailIcon}
                 label={bank.line}
-                status={{ text: `${bank.detail}. ${HINT}`, color: colors.textMuted }}
-                control={
-                  <TextLink
-                    label={busy ? 'Sharing…' : 'Share sample'}
-                    onPress={() => void unsupported.share(bank.key)}
-                    disabled={unsupported.shareState.status === 'running'}
-                    accessibilityLabel={busy ? undefined : `Share a sample from ${bank.name}, digits hidden`}
-                    testID={`unsupported-share-${bank.key}`}
-                  />
-                }
-                // A row with a control is not one accessible element: the reader reads the label, the
-                // status line and the link in turn, so no row label is set.
-                divider={!last && !failed}
+                status={{ text: detail, color: colors.textMuted }}
+                // A row without a control reads only its label by default; include the second line.
+                accessibilityLabel={`${bank.line}. ${detail}`}
+                divider={false}
                 testID={`unsupported-bank-${bank.key}`}
               />
+              {/* Under the text, so the link never squeezes the line on a narrow phone or at large text. */}
+              <View style={[styles.links, rowDivider(last || failed, colors.hairline), { paddingLeft: size.iconButtonInRow + ROW_GAP - LINK_INSET }]}>
+                <TextLink
+                  label={busy ? 'Sharing…' : 'Share sample'}
+                  onPress={() => void unsupported.share(bank.key)}
+                  disabled={unsupported.shareState.status === 'running'}
+                  accessibilityLabel={busy ? undefined : `Share a sample from ${bank.name}, digits hidden`}
+                  testID={`unsupported-share-${bank.key}`}
+                />
+              </View>
               {failed && unsupported.shareState.status === 'error' ? (
                 <ShareFailure text={`Couldn't share the sample. ${unsupported.shareState.error.message}`} divider={!last} />
               ) : null}
@@ -129,4 +136,5 @@ function ShareFailure({ text, divider }: { text: string; divider: boolean }) {
 
 const styles = StyleSheet.create({
   failure: { paddingVertical: 12 },
+  links: { flexDirection: 'row', marginTop: -8 },
 });

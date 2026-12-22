@@ -48,6 +48,23 @@ test.describe('Bank email', () => {
     await expect(card).toContainText('₹85');
   });
 
+  // SPEC.md section 5, beta banks: Swiggy is a Food brand, but a beta bank's email never places it.
+  test('a beta bank email to a known brand waits in To review', async ({ page }) => {
+    await seedApp(page);
+    await page.getByTestId('notif-simulator-open').click();
+    await page.getByTestId('email-simulate-beta').click();
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('Bank email in the fake mailbox. Tap Refresh.');
+    await page.getByTestId('notif-simulator-close').click();
+
+    await page.getByTestId('nav-review').click();
+    await expect(page.getByTestId('review-empty')).toBeVisible();
+    await page.getByTestId('review-refresh').click();
+    const card = page.getByTestId(/^review-card-e-web-/);
+    await expect(card).toContainText('Canara Bank · XX8765');
+    await expect(card).toContainText('swiggy@okaxis');
+    await expect(card).toContainText('₹95');
+  });
+
   // SPEC.md section 5, tracked accounts: the first sync lists the account; you pick it once.
   test('the first sync asks to pick accounts, and Payment detection shows the pick', async ({ page }) => {
     await seedApp(page);
@@ -130,20 +147,20 @@ test.describe('Bank email', () => {
     await seedApp(page);
     await page.getByTestId('notif-simulator-open').click();
     await page.getByTestId('email-simulate-unsupported').click();
-    await expect(page.getByTestId('email-simulator-status')).toHaveText('Canara Bank alert in the fake mailbox. Tap Refresh, then open Payment detection.');
+    await expect(page.getByTestId('email-simulator-status')).toHaveText('UCO Bank alert in the fake mailbox. Tap Refresh, then open Payment detection.');
     await page.getByTestId('notif-simulator-close').click();
     await page.getByTestId('home-refresh').click();
 
     await page.getByTestId('nav-settings').click();
     await page.getByTestId('payment-detection-row').click();
-    await expect(page.getByTestId('unsupported-bank-canara')).toContainText('Found alerts from Canara Bank. Not supported yet');
+    await expect(page.getByTestId('unsupported-bank-uco')).toContainText('Found alerts from UCO Bank. Not supported yet');
 
     const downloading = page.waitForEvent('download');
-    await page.getByTestId('unsupported-share-canara').click();
+    await page.getByTestId('unsupported-share-uco').click();
     const download = await downloading;
     expect(download.suggestedFilename()).toMatch(/^bapp-unsupported-bank-sample-\d{4}-\d{2}-\d{2}\.txt$/);
     const text = await readFile((await download.path())!, 'utf8');
-    expect(text).toContain('Canara Bank: 1 alert, not supported yet');
+    expect(text).toContain('UCO Bank: 1 alert, not supported yet');
     expect(text).toContain('Your A/c XX#### is debited for Rs.###.## on ##-##-##');
     // Only the count carries a digit: nothing from the email does.
     expect(text.replace('1 alert', '')).not.toMatch(/\d/);
@@ -166,7 +183,7 @@ test.describe('Bank email', () => {
     await page.getByTestId('detection-mailbox-web-confirm-remove').click();
     await expect(page.getByTestId('detection-mailbox-web')).toHaveCount(0);
     await expect(page.getByTestId('detection-mail-connect')).toContainText('Connect Gmail');
-    await expect(page.getByTestId('detection-mail-connect')).toContainText('Supported: HDFC Bank');
+    await expect(page.getByTestId('detection-mail-connect')).toContainText('Supported: HDFC Bank. In beta: SBI, Bank of Baroda, Union Bank, PNB, Canara Bank');
 
     await page.getByTestId('detection-mail-connect').click();
     await expect(page.getByTestId('detection-mailbox-mb2')).toContainText('mailbox2@example.com');

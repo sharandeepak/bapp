@@ -248,15 +248,15 @@ describe('PaymentDetectionService unreadable bank emails', () => {
   });
 });
 
-// .scratch/bank-email/spec.md, "Finding banks with unknown senders": "Found alerts from Canara Bank.
+// .scratch/bank-email/spec.md, "Finding banks with unknown senders": "Found alerts from UCO Bank.
 // Not supported yet" with Share sample. The alert's body is read only when Share is tapped, and
 // shared with every digit masked.
 describe('PaymentDetectionService unsupported banks', () => {
   const MB = { id: 'mb1', address: 'me@example.com', state: 'connected' as const, connectedAt: '2026-12-01T00:00:00.000Z' };
-  const canara: UnsupportedBanks = {
-    canara: { name: 'Canara Bank', count: 2, seen: ['mb1/c1', 'mb1/c2'], latest: { mailboxId: 'mb1', messageId: 'c2', receivedAt: NOW } },
+  const uco: UnsupportedBanks = {
+    uco: { name: 'UCO Bank', count: 2, seen: ['mb1/c1', 'mb1/c2'], latest: { mailboxId: 'mb1', messageId: 'c2', receivedAt: NOW } },
   };
-  const message = { id: 'c2', from: 'Canara Bank <alerts@canarabank.bank.in>', subject: 'Debit alert 09-12-26', body: 'A/c XX1234 debited Rs 50.00', receivedAt: NOW, sentAt: NOW };
+  const message = { id: 'c2', from: 'UCO Bank <alerts@uco.bank.in>', subject: 'Debit alert 09-12-26', body: 'A/c XX1234 debited Rs 50.00', receivedAt: NOW, sentAt: NOW };
 
   function withMail(mailboxes = [MB]) {
     const s = setup();
@@ -268,7 +268,7 @@ describe('PaymentDetectionService unsupported banks', () => {
 
   it.each<{ case: string; store: UnsupportedBanks | null; expected: unknown }>([
     { case: 'never found: no rows', store: null, expected: [] },
-    { case: 'Canara found twice', store: canara, expected: [{ key: 'canara', name: 'Canara Bank', line: 'Found alerts from Canara Bank. Not supported yet', detail: '2 alerts' }] },
+    { case: 'UCO found twice', store: uco, expected: [{ key: 'uco', name: 'UCO Bank', line: 'Found alerts from UCO Bank. Not supported yet', detail: '2 alerts' }] },
   ])('view: $case', async ({ store, expected }) => {
     const { service, settings, mail } = withMail();
     if (store) await settings.set('unsupportedBanks', store);
@@ -278,18 +278,18 @@ describe('PaymentDetectionService unsupported banks', () => {
 
   it('share: reads the newest alert only now, and shares it with every digit masked', async () => {
     const { service, settings, repos, mail } = withMail();
-    await settings.set('unsupportedBanks', canara);
-    await expect(service.shareUnsupportedSample('canara')).resolves.toEqual({ count: 2, shared: true, fileName: 'bapp-unsupported-bank-sample-2026-12-09.txt' });
+    await settings.set('unsupportedBanks', uco);
+    await expect(service.shareUnsupportedSample('uco')).resolves.toEqual({ count: 2, shared: true, fileName: 'bapp-unsupported-bank-sample-2026-12-09.txt' });
     expect(mail.calls.map((c) => `${c.kind} ${'messageId' in c ? c.messageId : ''}`)).toEqual(['read c2']);
     expect(repos.files.written.get('bapp-unsupported-bank-sample-2026-12-09.txt')).toBe(
-      'Canara Bank: 2 alerts, not supported yet\nFrom: alerts@canarabank.bank.in\nSubject: Debit alert ##-##-##\n\nA/c XX#### debited Rs ##.##\n',
+      'UCO Bank: 2 alerts, not supported yet\nFrom: alerts@uco.bank.in\nSubject: Debit alert ##-##-##\n\nA/c XX#### debited Rs ##.##\n',
     );
     expect(repos.sharer.shared).toEqual([{ uri: 'memory://files/bapp-unsupported-bank-sample-2026-12-09.txt', mimeType: 'text/plain' }]);
   });
 
   it('share: a bank with nothing found shares nothing and reads nothing', async () => {
     const { service, mail, repos } = withMail();
-    await expect(service.shareUnsupportedSample('canara')).resolves.toEqual({ count: 0, shared: false, fileName: null });
+    await expect(service.shareUnsupportedSample('uco')).resolves.toEqual({ count: 0, shared: false, fileName: null });
     expect(mail.calls).toEqual([]);
     expect(repos.files.written.size).toBe(0);
   });
@@ -307,18 +307,18 @@ describe('PaymentDetectionService unsupported banks', () => {
     },
   ])('share: $case, so the email cannot be read: a plain reason, nothing is shared', async ({ act }) => {
     const { service, settings, repos, mail } = withMail();
-    await settings.set('unsupportedBanks', canara);
+    await settings.set('unsupportedBanks', uco);
     await act(mail);
-    const error: unknown = await service.shareUnsupportedSample('canara').catch((e: unknown) => e);
+    const error: unknown = await service.shareUnsupportedSample('uco').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SampleUnavailableError);
-    expect((error as Error).message).toBe("That alert can't be read now. Share works again after the next alert from Canara Bank, or after you reconnect Gmail if it was disconnected.");
+    expect((error as Error).message).toBe("That alert can't be read now. Share works again after the next alert from UCO Bank, or after you reconnect Gmail if it was disconnected.");
     expect(repos.sharer.shared).toEqual([]);
   });
 
   it('share: another failure (a rate limit) is thrown as it is', async () => {
     const { service, settings, mail } = withMail();
-    await settings.set('unsupportedBanks', canara);
+    await settings.set('unsupportedBanks', uco);
     mail.rateLimit();
-    await expect(service.shareUnsupportedSample('canara')).rejects.toBeInstanceOf(MailRateLimitError);
+    await expect(service.shareUnsupportedSample('uco')).rejects.toBeInstanceOf(MailRateLimitError);
   });
 });

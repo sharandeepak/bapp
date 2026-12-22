@@ -44,7 +44,7 @@ export type Settings = {
   unreadableEmails: UnreadableEmails;
   /**
    * .scratch/bank-email/spec.md, finding banks with unknown senders: alerts from banks bapp cannot
-   * read yet, counted from their senders, for "Found alerts from Canara Bank. Not supported yet".
+   * read yet, counted from their senders, for "Found alerts from UCO Bank. Not supported yet".
    * Device only.
    */
   unsupportedBanks: UnsupportedBanks;

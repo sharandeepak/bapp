@@ -183,8 +183,31 @@ export class SignalSimulatorService {
   }
 
   /**
-   * Ticket 19: drops a Canara Bank debit alert, sent now, into the first connected fake mailbox.
-   * Canara has no profile, so Refresh counts it from its sender for "Not supported yet". The day's
+   * SPEC.md section 5, beta banks: drops a Canara Bank debit alert of ₹95 to swiggy@okaxis, sent now,
+   * into the first connected fake mailbox. Swiggy is a Food brand, so from HDFC it would go to that
+   * wallet; from a beta bank it waits in To review. Dev panel only.
+   */
+  async simulateBetaBankEmail(): Promise<MailMessage> {
+    const { mail } = this.repos;
+    const mailbox = (await mail.listMailboxes()).find((m) => m.state === 'connected');
+    if (!mail.deliver || !mailbox) throw new EmailSimulatorUnavailableError();
+    const id = `sim-${this.deps.ids.next()}`;
+    const now = this.deps.clock.now();
+    const message: MailMessage = {
+      id,
+      from: 'Canara Bank <alerts@canarabank.bank.in>',
+      subject: 'Transaction alert',
+      body: `Dear Customer,\n\nRs.95.00 has been debited from your A/c XX8765 on ${istDate(now)} for UPI payment to swiggy@okaxis. UPI Ref ${sampleRef(id)}.\n\nCanara Bank`,
+      receivedAt: now,
+      sentAt: now,
+    };
+    mail.deliver(mailbox.id, message);
+    return message;
+  }
+
+  /**
+   * Ticket 19: drops a UCO Bank debit alert, sent now, into the first connected fake mailbox.
+   * UCO has no profile, so Refresh counts it from its sender for "Not supported yet". The day's
    * discovery has usually run already (bapp fetches at open), so this also makes the mailbox's next
    * fetch a discovery. Dev panel only.
    */
@@ -196,9 +219,9 @@ export class SignalSimulatorService {
     const now = this.deps.clock.now();
     const message: MailMessage = {
       id,
-      from: 'Canara Bank <alerts@canarabank.bank.in>',
+      from: 'UCO Bank <alerts@uco.bank.in>',
       subject: 'Transaction alert: your account has been debited',
-      body: `Dear Customer,\n\nYour A/c XX1234 is debited for Rs.120.00 on ${istDate(now)} towards UPI Ref ${sampleRef(id)}.\n\nCanara Bank`,
+      body: `Dear Customer,\n\nYour A/c XX1234 is debited for Rs.120.00 on ${istDate(now)} towards UPI Ref ${sampleRef(id)}.\n\nUCO Bank`,
       receivedAt: now,
       sentAt: now,
     };

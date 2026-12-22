@@ -10,6 +10,7 @@ import type { Settings } from '@/types/settings';
 import type { NotificationSignal } from '@/types/signals';
 
 import * as bankEmailParse from './bank-email-parse';
+import { BANK_PROFILES, HDFC } from './bank-profiles';
 import { movableClock } from './clock';
 import { sequentialIds } from './ids';
 import { createServices } from './index';
@@ -261,7 +262,7 @@ describe('MailSyncService.refresh: a bank email to an entry', () => {
 describe('MailSyncService.fetch: searches, reads and units', () => {
   it.each<{ case: string; settings?: Partial<Settings>; steps: Step[]; expected: { searches: string[]; reads: string[]; fetch: MailFetchResult } }>([
     {
-      case: 'first sync searches HDFC from the start of the budget month and reads the alert',
+      case: 'first sync searches every bank with a profile from the start of the budget month and reads the alert',
       steps: [{ ms: 3 * MIN, emails: [hdfcEmail('m1', MIN)] }],
       expected: { searches: [MONTH_START], reads: ['m1'], fetch: { read: 1, queued: 1, unreadable: {}, units: FIRST_SYNC_UNITS, needsReconnect: [], skipped: {}, waitUntil: null, mailboxes: 1, cards: 1 } },
     },
@@ -294,9 +295,9 @@ describe('MailSyncService.fetch: searches, reads and units', () => {
   ])('$case', async ({ settings, steps, expected }) => {
     const { mail, results } = await run({ settings, steps });
     // The first sync is also the day's discovery: its count search is checked in "daily discovery" below.
-    const searches = mail.calls.flatMap((c) => (c.kind === 'search' && !c.query.senderDomains ? [c.query] : []));
+    const searches = mail.calls.flatMap((c) => (c.kind === 'search' && !c.query.senderDomains?.includes('bank.in') ? [c.query] : []));
     expect(searches.map((q) => q.receivedAfter)).toEqual(expected.searches);
-    for (const q of searches) expect(q.senders).toEqual(['alerts@hdfcbank.bank.in', 'alerts@hdfcbank.net']);
+    for (const q of searches) expect(q.senders).toEqual(q.receivedAfter === MONTH_START ? BANK_PROFILES.flatMap((p) => p.senders) : HDFC.senders);
     expect(mail.calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : []))).toEqual(expected.reads);
     expect(results[results.length - 1].fetch).toEqual(expected.fetch);
   });
@@ -380,7 +381,7 @@ describe('MailSyncService: first sync lists accounts', () => {
     await services.mailSync.refresh();
     return {
       after1,
-      searches: mail.calls.flatMap((c) => (c.kind === 'search' && !c.query.senderDomains ? [c.query.receivedAfter] : [])),
+      searches: mail.calls.flatMap((c) => (c.kind === 'search' && !c.query.senderDomains?.includes('bank.in') ? [c.query.receivedAfter] : [])),
       secondReads: reads().slice(after1.reads),
       readTwice: reads().length - new Set(reads()).size,
       accounts: await accounts(),
@@ -588,9 +589,9 @@ describe('MailSyncService: unreadable alerts are stored', () => {
 // banks bapp cannot read yet, from the sender alone: their bodies are never read.
 describe('MailSyncService: daily discovery', () => {
   const HOUR = 60 * MIN;
-  /** A Canara Bank debit alert: no profile, so only its sender may be read. */
-  const canara = (id: string, ms: number, from = 'Canara Bank <alerts@canarabank.bank.in>'): MailMessage => ({
-    id, from, subject: 'Debit alert: A/c XX1234 debited', body: 'Zqcanarabody A/c XX1234 debited Rs 50.00', sentAt: at(ms), receivedAt: at(ms),
+  /** A UCO Bank debit alert: no profile, so only its sender may be read. */
+  const uco = (id: string, ms: number, from = 'UCO Bank <alerts@uco.bank.in>'): MailMessage => ({
+    id, from, subject: 'Debit alert: A/c XX1234 debited', body: 'Zqucobody A/c XX1234 debited Rs 50.00', sentAt: at(ms), receivedAt: at(ms),
   });
   /** The default HDFC alert (account 4321), with "debited" in its subject so the count search finds it too. */
   const hdfcDebited = (id: string, ms: number, ref = REF) => ({ ...hdfcEmail(id, ms, { ref }), subject: 'Rs.200.00 debited via UPI' });
@@ -616,7 +617,7 @@ describe('MailSyncService: daily discovery', () => {
       const calls = mail.calls.slice(before);
       fetches.push({
         // "read <from>" searches supported banks to read them; "count <from>" searches the rest to count them.
-        searches: calls.flatMap((c) => (c.kind === 'search' ? [`${c.query.senderDomains ? 'count' : 'read'} ${c.query.receivedAfter}`] : [])),
+        searches: calls.flatMap((c) => (c.kind === 'search' ? [`${c.query.senderDomains?.includes('bank.in') ? 'count' : 'read'} ${c.query.receivedAfter}`] : [])),
         reads: calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : [])),
         senders: calls.flatMap((c) => (c.kind === 'sender' ? [c.messageId] : [])),
         units: fetch.units,
@@ -625,19 +626,19 @@ describe('MailSyncService: daily discovery', () => {
     return { repos, mail, fetches, unsupported: await repos.settings.get('unsupportedBanks'), state: await repos.settings.get('mailFetch') };
   }
 
-  const canaraStore = (count: number, seen: string[], latestId: string, latestMs: number) => ({
-    canara: { name: 'Canara Bank', count, seen, latest: { mailboxId: 'mb1', messageId: latestId, receivedAt: at(latestMs) } },
+  const ucoStore = (count: number, seen: string[], latestId: string, latestMs: number) => ({
+    uco: { name: 'UCO Bank', count, seen, latest: { mailboxId: 'mb1', messageId: latestId, receivedAt: at(latestMs) } },
   });
 
-  it('the first sync is the day\'s discovery: HDFC read, Canara counted from its sender, its body never read', async () => {
-    const { fetches, unsupported, state } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), canara('c1', 2 * MIN)] }]);
+  it('the first sync is the day\'s discovery: HDFC read, UCO counted from its sender, its body never read', async () => {
+    const { fetches, unsupported, state } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), uco('c1', 2 * MIN)] }]);
     expect(fetches).toEqual([{ searches: [`read ${MONTH_START}`, `count ${MONTH_START}`], reads: ['m1'], senders: ['c1'], units: 2 * SEARCH_UNITS + READ_UNITS + SENDER_UNITS }]);
-    expect(unsupported).toEqual(canaraStore(1, ['mb1/c1'], 'c1', 2 * MIN));
+    expect(unsupported).toEqual(ucoStore(1, ['mb1/c1'], 'c1', 2 * MIN));
     expect(state?.mailboxes.mb1.discoveredAt).toBe(at(3 * MIN));
   });
 
   it('a regular fetch later that day searches only HDFC, the bank with an undecided account', async () => {
-    const { mail, fetches } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN)] }, { ms: 40 * MIN, emails: [canara('c1', 30 * MIN)] }]);
+    const { mail, fetches } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN)] }, { ms: 40 * MIN, emails: [uco('c1', 30 * MIN)] }]);
     expect(fetches[1]).toEqual({ searches: [`read ${at(-7 * MIN)}`], reads: [], senders: [], units: SEARCH_UNITS });
     const last = mail.calls.filter((c) => c.kind === 'search').at(-1);
     expect(last?.kind === 'search' && last.query.senders).toEqual(['alerts@hdfcbank.bank.in', 'alerts@hdfcbank.net']);
@@ -650,14 +651,14 @@ describe('MailSyncService: daily discovery', () => {
 
   it('the next local day discovers again from 10 minutes before the last discovery, and counts only new alerts', async () => {
     const { fetches, unsupported } = await days([
-      { ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), canara('c1', 2 * MIN)] },
+      { ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), uco('c1', 2 * MIN)] },
       { ms: 2 * HOUR },
-      { ms: 24 * HOUR, emails: [canara('c2', 20 * HOUR), hdfcDebited('m2', 21 * HOUR, '634800000002')] },
+      { ms: 24 * HOUR, emails: [uco('c2', 20 * HOUR), hdfcDebited('m2', 21 * HOUR, '634800000002')] },
     ]);
     expect(fetches[1].searches).toEqual([`read ${at(-7 * MIN)}`]);
     // m1 and c1 are inside the window again: m1 was read and c1 counted, so neither is read twice.
     expect(fetches[2]).toEqual({ searches: [`read ${at(-7 * MIN)}`, `count ${at(-7 * MIN)}`], reads: ['m2'], senders: ['c2'], units: 2 * SEARCH_UNITS + READ_UNITS + SENDER_UNITS });
-    expect(unsupported).toEqual(canaraStore(2, ['mb1/c1', 'mb1/c2'], 'c2', 20 * HOUR));
+    expect(unsupported).toEqual(ucoStore(2, ['mb1/c1', 'mb1/c2'], 'c2', 20 * HOUR));
   });
 
   it('every account at HDFC ignored: a regular fetch searches nothing, the next day still discovers', async () => {
@@ -713,14 +714,14 @@ describe('MailSyncService: daily discovery', () => {
   });
 
   it("a supported bank's other address (an offer from HDFC) is checked, not counted", async () => {
-    const { fetches, unsupported } = await days([{ ms: 3 * MIN, emails: [canara('o1', MIN, 'HDFC Bank <emailers@hdfcbank.bank.in>')] }]);
+    const { fetches, unsupported } = await days([{ ms: 3 * MIN, emails: [uco('o1', MIN, 'HDFC Bank <emailers@hdfcbank.bank.in>')] }]);
     expect(fetches[0].senders).toEqual(['o1']);
     expect(unsupported).toBeNull();
   });
 
   it('a known sender of a bank with no profile is counted under that bank', async () => {
-    const { unsupported } = await days([{ ms: 3 * MIN, emails: [canara('s1', MIN, 'SBI <cbsalerts.sbi@alerts.sbi.bank.in>')] }]);
-    expect(unsupported).toEqual({ sbi: { name: 'State Bank of India', count: 1, seen: ['mb1/s1'], latest: { mailboxId: 'mb1', messageId: 's1', receivedAt: at(MIN) } } });
+    const { unsupported } = await days([{ ms: 3 * MIN, emails: [uco('s1', MIN, 'RBL <alerts@rbl.bank.in>')] }]);
+    expect(unsupported).toEqual({ rbl: { name: 'RBL Bank', count: 1, seen: ['mb1/s1'], latest: { mailboxId: 'mb1', messageId: 's1', receivedAt: at(MIN) } } });
   });
 
   it.each<{ case: string; alerts: number; expected: number }>([
@@ -728,17 +729,17 @@ describe('MailSyncService: daily discovery', () => {
     { case: `one past ${DISCOVERY.maxSenderChecks}: the newest ${DISCOVERY.maxSenderChecks} checked`, alerts: DISCOVERY.maxSenderChecks + 1, expected: DISCOVERY.maxSenderChecks },
   ])('sender checks per discovery, $case, and the discovery still finishes', async ({ alerts, expected }) => {
     // c0 is the oldest, so the one past the limit leaves c0 unchecked.
-    const many = Array.from({ length: alerts }, (_, i) => canara(`c${i}`, MIN + i));
+    const many = Array.from({ length: alerts }, (_, i) => uco(`c${i}`, MIN + i));
     const { fetches, unsupported, state } = await days([{ ms: 3 * MIN, emails: many }]);
     expect(fetches[0].senders).toHaveLength(expected);
     expect(fetches[0].senders.includes('c0')).toBe(alerts === expected);
-    expect(unsupported?.canara.count).toBe(expected);
+    expect(unsupported?.uco.count).toBe(expected);
     expect(state?.mailboxes.mb1.discoveredAt).toBe(at(3 * MIN));
   });
 
   it('the daily fuse stops the count search: the reads are a successful fetch, the discovery is not stamped and runs the next day', async () => {
     const { fetches, state } = await days([
-      { ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), canara('c1', 2 * MIN)], fetchState: { mailboxes: {}, day: { key: '2026-12-14', units: 9_990 } } },
+      { ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), uco('c1', 2 * MIN)], fetchState: { mailboxes: {}, day: { key: '2026-12-14', units: 9_990 } } },
       { ms: 24 * HOUR },
     ]);
     // The read search and one read pass the gate (9,990 is under the fuse); the count search does not.
@@ -752,8 +753,8 @@ describe('MailSyncService: daily discovery', () => {
     const mail = new MemoryMailRepository([MAILBOX]);
     const repos = { ...memoryRepositories(), mail };
     await repos.settings.set('onboardedAt', CONNECTED, at(0));
-    mail.deliver('mb1', canara('c1', MIN));
-    mail.deliver('mb1', canara('c2', 2 * MIN));
+    mail.deliver('mb1', uco('c1', MIN));
+    mail.deliver('mb1', uco('c2', 2 * MIN));
     const readSender = mail.readSender.bind(mail);
     mail.readSender = async (mailboxId, messageId) => {
       if (messageId === 'c2') throw new MailMessageGoneError();
@@ -761,7 +762,7 @@ describe('MailSyncService: daily discovery', () => {
     };
     const result = await createServices(repos, { clock, ids: sequentialIds() }).mailSync.refresh();
     expect(result.paused).toBeNull();
-    expect((await repos.settings.get('unsupportedBanks'))?.canara.seen).toEqual(['mb1/c1']);
+    expect((await repos.settings.get('unsupportedBanks'))?.uco.seen).toEqual(['mb1/c1']);
     expect((await repos.settings.get('mailFetch'))?.mailboxes.mb1.discoveredAt).toBe(at(3 * MIN));
   });
 
@@ -772,7 +773,7 @@ describe('MailSyncService: daily discovery', () => {
     await repos.settings.set('onboardedAt', CONNECTED, at(0));
     // c0 is the oldest; the newest is deleted between the count search and its sender check.
     const gone = `c${DISCOVERY.maxSenderChecks}`;
-    for (let i = 0; i <= DISCOVERY.maxSenderChecks; i++) mail.deliver('mb1', canara(`c${i}`, MIN + i));
+    for (let i = 0; i <= DISCOVERY.maxSenderChecks; i++) mail.deliver('mb1', uco(`c${i}`, MIN + i));
     const asked: string[] = [];
     const readSender = mail.readSender.bind(mail);
     mail.readSender = async (mailboxId, messageId) => {
@@ -783,7 +784,7 @@ describe('MailSyncService: daily discovery', () => {
     await createServices(repos, { clock, ids: sequentialIds() }).mailSync.refresh();
     expect(asked).toHaveLength(DISCOVERY.maxSenderChecks);
     expect(asked).not.toContain('c0');
-    expect((await repos.settings.get('unsupportedBanks'))?.canara.count).toBe(DISCOVERY.maxSenderChecks - 1);
+    expect((await repos.settings.get('unsupportedBanks'))?.uco.count).toBe(DISCOVERY.maxSenderChecks - 1);
   });
 
   it('a provider that cannot search by domain: the count search holds known senders only', async () => {
@@ -792,11 +793,65 @@ describe('MailSyncService: daily discovery', () => {
     Object.defineProperty(mail, 'senderDomainSearch', { value: false });
     const repos = { ...memoryRepositories(), mail };
     await repos.settings.set('onboardedAt', CONNECTED, at(0));
-    mail.deliver('mb1', canara('c1', MIN));
-    mail.deliver('mb1', canara('s1', MIN, 'cbsalerts.sbi@alerts.sbi.bank.in'));
+    mail.deliver('mb1', uco('c1', MIN));
+    mail.deliver('mb1', uco('s1', MIN, 'alerts@rbl.bank.in'));
     await createServices(repos, { clock, ids: sequentialIds() }).mailSync.refresh();
     const count = mail.calls.find((c) => c.kind === 'search' && c.query.senderDomains);
     expect(count?.kind === 'search' && count.query.senderDomains).toEqual([]);
     expect(mail.calls.flatMap((c) => (c.kind === 'sender' ? [c.messageId] : []))).toEqual(['s1']);
+  });
+
+  // SPEC.md section 5, Gmail domain search: Google does not say what `from:<domain>` matches, so bapp
+  // checks a domain match's sender before it opens the email. A looser match costs only sender reads.
+  it('a loose domain match from someone else is never opened, and is not checked again', async () => {
+    const clock = movableClock(at(3 * MIN));
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    mail.deliver('mb1', { ...uco('p1', MIN, 'Canara Bank fan <friend@example.com>'), subject: 'UPI transaction' });
+    mail.deliver('mb1', { ...uco('u1', MIN), subject: 'UPI txn debited' });
+    mail.deliver('mb1', { ...uco('c1', 2 * MIN, 'Canara Bank <x@canarabank.bank.in>'), subject: 'UPI transaction' });
+    const search = mail.search.bind(mail);
+    // The provider matches any sender for a domain term.
+    mail.search = async (mailboxId, query) => {
+      const found = await search(mailboxId, query);
+      return query.senderDomains?.includes('canarabank.bank.in') ? { ...found, messageIds: ['c1', 'u1', 'p1'], byDomain: ['c1', 'u1', 'p1'] } : found;
+    };
+    const { mailSync } = createServices(repos, { clock, ids: sequentialIds() });
+    await mailSync.refresh();
+    const calls = () => mail.calls.flatMap((c) => (c.kind === 'search' ? [] : [`${c.kind} ${c.messageId}`]));
+    // u1's sender was read once: the count uses it, with no second call.
+    expect(calls()).toEqual(['sender c1', 'read c1', 'sender u1', 'sender p1']);
+    expect((await repos.settings.get('unsupportedBanks'))?.uco.count).toBe(1);
+    clock.set(at(8 * MIN));
+    await mailSync.refresh();
+    expect(calls()).toHaveLength(4);
+  });
+
+  it('a domain match deleted before its sender check is skipped, and the rest are read', async () => {
+    const mail = new MemoryMailRepository([MAILBOX]);
+    const repos = { ...memoryRepositories(), mail };
+    await repos.settings.set('onboardedAt', CONNECTED, at(0));
+    for (const id of ['c1', 'c2']) mail.deliver('mb1', { ...uco(id, MIN, 'Canara Bank <x@canarabank.bank.in>'), subject: 'UPI transaction' });
+    const readSender = mail.readSender.bind(mail);
+    mail.readSender = async (mailboxId, messageId) => {
+      if (messageId === 'c1') throw new MailMessageGoneError();
+      return readSender(mailboxId, messageId);
+    };
+    const { fetch } = await createServices(repos, { clock: movableClock(at(3 * MIN)), ids: sequentialIds() }).mailSync.refresh();
+    expect(fetch.read).toBe(1);
+    expect(mail.calls.flatMap((c) => (c.kind === 'read' ? [c.messageId] : []))).toEqual(['c2']);
+  });
+
+  // SPEC.md section 5, beta banks: an alert that names no account (Canara and ICICI print three
+  // digits) leaves no account to search by, so the bank itself is remembered.
+  it('a beta bank whose alert named no account is searched between discoveries too', async () => {
+    const canara = (id: string, ms: number): MailMessage => ({
+      id, from: 'Canara Bank <x@canarabank.bank.in>', subject: 'Transaction alert', sentAt: at(ms), receivedAt: at(ms),
+      body: `INR ${id === 'c1' ? '90.00' : '91.00'} has been DEBITED to your account XXX321 on 14/12/2026.`,
+    });
+    const { fetches, state } = await days([{ ms: 3 * MIN, emails: [hdfcDebited('m1', MIN), canara('c1', 2 * MIN)] }, { ms: 40 * MIN, emails: [canara('c2', 30 * MIN)] }]);
+    expect(fetches.map((f) => f.reads)).toEqual([['c1', 'm1'], ['c2']]);
+    expect(state?.mailboxes.mb1.unnamedBanks).toEqual(['canara']);
   });
 });

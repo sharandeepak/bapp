@@ -99,13 +99,12 @@ export class MemoryMailRepository implements MailRepository {
     const senders = new Set(query.senders.map((s) => s.toLowerCase()));
     const domains = (query.senderDomains ?? []).map((d) => d.toLowerCase());
     const words = query.subjectWords.map((w) => w.toLowerCase());
-    const messageIds = (this.messages.get(mailboxId) ?? [])
+    const found = (this.messages.get(mailboxId) ?? [])
       .filter((m) => senders.has(addressOf(m.from)) || domains.some((d) => underDomain(addressOf(m.from), d)))
       .filter((m) => words.length === 0 || words.some((w) => m.subject.toLowerCase().includes(w)))
       .filter((m) => m.receivedAt >= query.receivedAfter)
-      .sort((a, b) => (a.receivedAt > b.receivedAt ? -1 : a.receivedAt < b.receivedAt ? 1 : 0))
-      .map((m) => m.id);
-    return { messageIds, units: SEARCH_UNITS };
+      .sort((a, b) => (a.receivedAt > b.receivedAt ? -1 : a.receivedAt < b.receivedAt ? 1 : 0));
+    return { messageIds: found.map((m) => m.id), byDomain: found.filter((m) => !senders.has(addressOf(m.from))).map((m) => m.id), units: SEARCH_UNITS };
   }
 
   async read(mailboxId: string, messageId: string): Promise<MailRead> {

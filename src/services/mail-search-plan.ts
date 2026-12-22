@@ -42,6 +42,8 @@ export type SearchPlanInput = {
   directory: readonly DirectoryBank[];
   /** Whether the provider can search by sender domain (`MailRepository.senderDomainSearch`). */
   senderDomainSearch: boolean;
+  /** Banks whose alerts in this mailbox named no account (`MailboxFetchState.unnamedBanks`). */
+  unnamedBanks: readonly string[];
 };
 
 /**
@@ -76,26 +78,31 @@ function discoveryFrom(i: SearchPlanInput): string {
 /**
  * Banks a regular fetch searches: those with a tracked or undecided account. Until any account at a
  * supported bank is known, every supported bank: bapp cannot yet tell which you use, and a pending
- * payment's follow-ups must find its email the same day.
+ * payment's follow-ups must find its email the same day. After that, a bank whose alerts name no
+ * account counts as one you use while bapp knows no account there.
  */
 function regularBanks(i: SearchPlanInput): readonly BankProfile[] {
   const supported = new Set(i.profiles.map((p) => p.id));
   if (!i.accounts.some((a) => supported.has(a.bankId))) return i.profiles;
-  const banks = new Set(i.accounts.filter((a) => a.state !== 'ignored').map((a) => a.bankId));
+  const unnamed = i.unnamedBanks.filter((id) => !i.accounts.some((a) => a.bankId === id));
+  const banks = new Set([...unnamed, ...i.accounts.filter((a) => a.state !== 'ignored').map((a) => a.bankId)]);
   return i.profiles.filter((p) => banks.has(p.id));
 }
 
-function readQuery(profiles: readonly BankProfile[], receivedAfter: string): MailQuery | null {
-  if (profiles.length === 0) return null;
-  return { senders: profiles.flatMap((p) => p.senders), subjectWords: [...new Set(profiles.flatMap((p) => p.subjectWords))], receivedAfter };
+/** Null with no sender to search. A bank with no known address is searched by its domain, when the provider can. */
+function readQuery(profiles: readonly BankProfile[], receivedAfter: string, domainSearch: boolean): MailQuery | null {
+  const senders = profiles.flatMap((p) => p.senders);
+  const senderDomains = domainSearch ? profiles.flatMap((p) => p.senderDomains ?? []) : [];
+  if (senders.length === 0 && senderDomains.length === 0) return null;
+  return { senders, ...(senderDomains.length > 0 ? { senderDomains } : {}), subjectWords: [...new Set(profiles.flatMap((p) => p.subjectWords))], receivedAfter };
 }
 
 export function planSearch(i: SearchPlanInput): SearchPlan {
-  if (!discoveryDue(i)) return { discovery: false, read: readQuery(regularBanks(i), i.receivedAfter), count: null };
+  if (!discoveryDue(i)) return { discovery: false, read: readQuery(regularBanks(i), i.receivedAfter, i.senderDomainSearch), count: null };
   const from = discoveryFrom(i);
   const supported = new Set(i.profiles.map((p) => p.id));
   const senders = i.directory.filter((b) => !supported.has(b.id)).flatMap((b) => b.senders);
   const senderDomains = i.senderDomainSearch ? [...DISCOVERY.senderDomains] : [];
   const count = senders.length === 0 && senderDomains.length === 0 ? null : { senders, senderDomains, subjectWords: [...DISCOVERY.subjectWords], receivedAfter: from };
-  return { discovery: true, read: readQuery(i.profiles, from), count };
+  return { discovery: true, read: readQuery(i.profiles, from, i.senderDomainSearch), count };
 }

@@ -127,6 +127,20 @@ describe('MailSyncService.fetch: which bank emails ask the wallet card to open',
     expect(walletCard.shown.map((r) => r.signalId)).toEqual(expected);
   });
 
+  // SPEC.md section 5, beta banks: the card preselects a brand's wallet and adds it even when closed,
+  // so a beta bank's email never opens one. The scan sends it to To review.
+  it('a beta bank email asks for no card and lands in To review; an HDFC one in the same fetch asks', async () => {
+    const { clock, repos, services, walletCard } = await setup({ emails: [{ id: 'm1', ms: 0 }] });
+    repos.mail.deliver('mb1', {
+      id: 'c1', from: 'Canara Bank <canaraalerts@canarabank.bank.in>', subject: 'Transaction alert', sentAt: at(MIN), receivedAt: at(MIN),
+      body: 'INR 90.00 has been debited from your account XX8765 on 14/12/2026 for UPI payment to swiggy@okaxis.',
+    });
+    clock.set(at(3 * MIN));
+    await services.mailSync.refresh();
+    expect(walletCard.shown.map((r) => r.signalId)).toEqual([id('m1')]);
+    expect(await repos.paymentSignals.get(id('c1'))).toMatchObject({ status: 'unassigned', amount: 9000, bankId: 'canara', accountLast4: '8765', payeeUpiId: 'swiggy@okaxis' });
+  });
+
   it('the request carries the payment, its signal time, "Bank email" and the account', async () => {
     const { clock, services, walletCard } = await setup({ emails: [{ id: 'm1', ms: 0 }] });
     clock.set(at(3 * MIN));

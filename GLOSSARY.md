@@ -28,6 +28,10 @@ _Avoid_: Linked account, source account
 A bank whose bank emails bapp knows how to find and read.
 _Avoid_: Integrated bank, partner bank
 
+**Beta bank**:
+A bank whose bank emails bapp reads before a real sample proved their address and wording. Its emails can confirm a payment started in bapp; any other debit waits in To review.
+_Avoid_: Unsupported bank, experimental bank
+
 **Pending payment**:
 A payment started in bapp that holds its amount until a signal confirms it or 30 minutes pass.
 _Avoid_: Hold (in user-facing text), in-flight payment
@@ -93,7 +97,7 @@ An email from a supported bank's sender that looks like a debit alert, but whose
 _Avoid_: Failed email, parse error, broken email
 
 **Daily discovery**:
-The one fetch a day per mailbox that searches every supported bank, not only banks with tracked or undecided accounts, and counts alerts from unsupported banks. A mailbox's first sync is its discovery for that day.
+The one fetch a day per mailbox that searches every supported and beta bank, not only banks with tracked or undecided accounts, and counts alerts from unsupported banks. A mailbox's first sync is its discovery for that day.
 _Avoid_: Full scan, deep sync
 
 **Unsupported bank**:

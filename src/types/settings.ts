@@ -1,5 +1,6 @@
 // Setting keys and value types from SPEC.md section 3.
-import type { BackgroundFetchState, MailFetchState, QueuedEmailSignal } from './fetch';
+import type { BackgroundFetchState, DayUnits, MailFetchState, QueuedEmailSignal } from './fetch';
+import type { SavingsGoal } from './goal';
 import type { Paise } from './ledger';
 import type { UnreadableEmails, UnsupportedBanks } from './mail';
 import type { ReminderOffset } from './subscriptions';
@@ -39,6 +40,8 @@ export type Settings = {
    * the fetch policy. Device only.
    */
   mailFetch: MailFetchState;
+  /** Units the 30-day read (past-mail.ts) spent on its last local day. Its allowance is apart from `mailFetch`'s. Device only. */
+  pastMailUnits: DayUnits | null;
   /**
    * SPEC.md section 5, bank email: unreadable alerts per bank, with one masked sample each, for
    * "3 bank emails couldn't be read" and Share sample. Device only.
@@ -69,6 +72,10 @@ export type Settings = {
    * asks for a fetch when a notification's sender name is a supported bank. Off until you turn it on.
    */
   emailFaster: boolean;
+  /** What the money set free each month is for. Null when there is none. Device only until sync. */
+  savingsGoal: SavingsGoal | null;
+  /** Home's Finish setup card was closed for good. */
+  setupHidden: boolean;
   /** Reminders a new subscription starts with. */
   subscriptionReminders: ReminderOffset[];
   /** The last reminder before a charge of this much or more rings as an alarm. */

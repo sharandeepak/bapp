@@ -15,7 +15,7 @@ import { Toggle } from '@/components/toggle';
 import { type FasterEmailView, useFasterEmail } from '@/hooks/use-faster-email';
 import { fontFamily, useTheme } from '@/theme';
 
-import { Card, rowDivider, useCrossfadeIn } from '../onboarding/parts';
+import { Card, rowDivider, useCrossfadeIn } from '@/components/card-parts';
 import { MailIcon } from '../settings/icons';
 import { Row, Section } from '../settings/rows';
 

@@ -1,98 +1,65 @@
-// Onboarding You're set, design `onb-9` (SPEC.md F1): what is on and off, with Fix popping back
-// to that step, the Quick add hint, and "Go to Home", which saves wallets and UPI apps, runs the
-// first cycle and fires the success haptic.
-import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+// Step 8: the wallets it made, and what was set free. "Go to Home" saves it all.
+import { StyleSheet } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { TextLink } from '@/components/button';
-import { PlusIcon } from '@/components/icons';
-import { ErrorState, LoadingState } from '@/components/states';
-import { UpiAppLogo } from '@/components/upi-app';
-import { useHaptics } from '@/hooks/use-haptics';
-import { useFinishOnboarding, useOnboardingNav, useSetupSummary } from '@/hooks/use-onboarding';
-import type { SetupRow } from '@/hooks/use-payment-detection';
-import { fontFamily, useTheme } from '@/theme';
+import { BubbleField, type FieldBubble } from '@/components/bubble-field';
+import { PrimaryPill } from '@/components/button';
+import { GoalPicture } from '@/components/goal-picture';
+import type { Onboarding } from '@/hooks/use-onboarding';
+import { bubbleRadii } from '@/lib/bubble-physics';
+import { useTheme } from '@/theme';
 
-import { BellIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
-import { OnboardingFrame } from './frame';
-import { Card, IconCircle, Pill, rowDivider, stepHref } from './parts';
+import { fieldBubble, Rise, Stage, useFieldWidth } from './stage';
+import { shared } from './styles';
 
-/** App rows show the app's logo; the bell is only a fallback for an app row with no app id. */
-const ROW_ICONS: Record<SetupRow['kind'], typeof BellIcon> = { notifications: BellIcon, app: BellIcon, sms: MessageIcon, email: MailIcon, card: LayersIcon };
+const AREA = 0.42;
+/** Two bubbles should not look like a full month. */
+const FEW_AREA = 0.24;
+const FEW = 3;
 
-export function OnboardingDone() {
-  const { colors, size } = useTheme();
-  const haptics = useHaptics();
-  const nav = useOnboardingNav('done');
-  const summary = useSetupSummary();
-  const done = useFinishOnboarding();
-
-  const running = done.state.status === 'running';
-  const failure = done.state.status === 'error' ? done.state.error.message : done.problem;
-
-  const fix = (row: SetupRow) => {
-    if (!row.fix) return;
-    void haptics.selection();
-    router.dismissTo(stepHref(row.fix));
-  };
+export function DoneStep({ flow }: { flow: Onboarding }) {
+  const { colors, radii } = useTheme();
+  const field = useFieldWidth();
+  const { done, finishState } = flow;
+  const goal: FieldBubble[] = done.goal ? [{ id: 'goal', fill: colors.card, ink: colors.text, amount: '', picture: <GoalPicture kind={done.goal.kind} />, accessibilityLabel: `${done.goal.name}, ${done.goal.amountLabel} a month` }] : [];
+  const amounts = [...done.wallets.map((w) => w.amount), ...(done.goal ? [done.goal.amount] : [])];
 
   return (
-    <OnboardingFrame
-      step="done"
-      title="You're set"
-      subtitle="bapp adds your UPI payments from now on. Change any of this in Settings."
-      cta={running ? 'Setting up…' : done.state.status === 'error' ? 'Try again' : nav.cta}
-      onNext={() => void done.finish()}
-      ctaDisabled={running}
-      footerNote={
-        failure ? (
-          <AppText variant="label" style={[styles.center, { color: colors.dangerInk }]} accessibilityLiveRegion="polite" testID="onboarding-error">
-            {`Couldn't finish setup. ${failure}`}
-          </AppText>
-        ) : null
-      }
+    <Stage
       testID="onboarding-done-screen"
+      words={
+        <Rise>
+          <AppText variant="finale" accessibilityRole="header" style={[shared.centredText, { color: colors.text }]}>
+            {done.title}
+          </AppText>
+          <AppText variant="body" style={[shared.centredText, { color: colors.textDetail }]} testID="done-line">
+            {done.line}
+          </AppText>
+        </Rise>
+      }
+      footer={
+        <>
+          {finishState.status === 'error' ? (
+            <AppText variant="body" accessibilityRole="alert" style={[shared.centredText, styles.error, { color: colors.dangerInk, backgroundColor: colors.card, borderRadius: radii.tile }]} testID="done-error">
+              {`Couldn't finish setup. ${finishState.error.message}`}
+            </AppText>
+          ) : null}
+          <PrimaryPill large label={finishState.status === 'error' ? 'Try again' : 'Go to Home'} onPress={flow.finish} disabled={finishState.status === 'running'} testID="onboarding-next" />
+        </>
+      }
     >
-      {summary.state.status === 'loading' ? (
-        <LoadingState rows={4} />
-      ) : summary.state.status === 'error' ? (
-        <ErrorState title="Couldn't check your setup" line="You can still go to Home and check it in Settings." onRetry={summary.retry} testID="setup-summary-error" />
-      ) : (
-        <Card row testID="setup-summary">
-          {summary.state.data.map((row, i, rows) => (
-            <View key={row.id} style={[styles.row, { minHeight: size.minTouch }, rowDivider(i === rows.length - 1, colors.hairline)]} testID={`setup-${row.id}`}>
-              {row.app ? <UpiAppLogo app={{ id: row.app, name: row.label, short: row.short ?? '' }} size={40} /> : <IconCircle icon={ROW_ICONS[row.kind]} />}
-              <AppText variant="body" style={[styles.grow, { color: colors.text }]}>{row.label}</AppText>
-              <Pill pill={row.pill} />
-              {row.fix ? (
-                <View style={{ minWidth: size.minTouch }}>
-                  <TextLink label="Fix" onPress={() => fix(row)} testID={`setup-${row.id}-fix`} />
-                </View>
-              ) : null}
-            </View>
-          ))}
-        </Card>
-      )}
-      <Card notch>
-        <View style={styles.hint}>
-          <View style={[styles.plus, { width: size.iconButton, height: size.iconButton, backgroundColor: colors.cardAlt }]}>
-            <PlusIcon color={colors.text} size={22} />
-          </View>
-          <View style={styles.grow}>
-            <AppText variant="cardTitle" style={{ fontFamily: fontFamily.medium, color: colors.text }}>Missed a payment?</AppText>
-            <AppText variant="label" style={{ color: colors.textMuted }}>Add it in 3 taps from the Quick add tile, or long-press the bapp icon.</AppText>
-          </View>
-        </View>
-      </Card>
-    </OnboardingFrame>
+      <BubbleField
+        bubbles={[...done.wallets.map((w) => fieldBubble(w, colors)), ...goal]}
+        radii={(w, h) => bubbleRadii(amounts, amounts.reduce((a, b) => a + b, 0), w, h, amounts.length < FEW ? FEW_AREA : AREA)}
+        mode="toss"
+        style={[shared.fill, field]}
+        testID="done-bubbles"
+      />
+    </Stage>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  grow: { flex: 1, minWidth: 0 },
-  center: { textAlign: 'center' },
-  hint: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  plus: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  // Danger ink is under 4.5:1 on this step's light ground, so it sits on a card.
+  error: { paddingVertical: 10, paddingHorizontal: 14, overflow: 'hidden' },
 });

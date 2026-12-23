@@ -10,7 +10,7 @@ import { InitialsBadge } from '@/components/initials-badge';
 import type { SubscriptionDetailView, TrackStopView } from '@/hooks/subscription-view';
 import { tint, useTheme } from '@/theme';
 
-import { useCrossfadeIn } from '../onboarding/parts';
+import { useCrossfadeIn } from '@/components/card-parts';
 import { BellIcon } from '../settings/icons';
 import { Countdown, CountdownFill, PlanTag, tailRoom, useNameLines } from '../subscriptions/countdown';
 import { PANEL_INK } from '../subscriptions/up-next';

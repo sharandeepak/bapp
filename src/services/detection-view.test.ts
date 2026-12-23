@@ -2,7 +2,7 @@ import type { PermissionState } from '@/types/device';
 import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 import { NO_LISTENER_STATUS, type NotificationListenerStatus } from '@/types/signals';
 
-import { appNotifState, appRows, detectionView, detectionWarning, QUIET_AFTER_MS, timeAgo, type AppNotifState, type DetectionInput } from './detection-view';
+import { appNotifState, appRows, canDetectOnDevice, detectionView, detectionWarning, QUIET_AFTER_MS, timeAgo, type AppNotifState, type DetectionInput } from './detection-view';
 
 const NOW = '2026-12-09T12:00:00.000Z';
 const ago = (ms: number) => new Date(Date.parse(NOW) - ms).toISOString();
@@ -152,5 +152,17 @@ describe('detectionView', () => {
   it('leaves out every notification row with notification reading off', () => {
     const view = detectionView(input({ reading: false, access: 'unavailable', apps: ['gpay', 'cred'], answers: { gpay: 'off' } }));
     expect(view).toEqual({ notifications: null, card: { line: 'Display over other apps', pill: { text: 'On', tone: 'success' }, action: null }, apps: [], warning: null });
+  });
+});
+
+describe('canDetectOnDevice', () => {
+  it.each<{ case: string; settingsAvailable: boolean; access: 'granted' | 'denied' | 'undetermined' | 'unavailable'; expected: boolean }>([
+    { case: 'web: no settings openers, no notification access', settingsAvailable: false, access: 'unavailable', expected: false },
+    { case: 'Android: settings openers present', settingsAvailable: true, access: 'unavailable', expected: true },
+    { case: 'Android: notification access not turned on yet', settingsAvailable: false, access: 'undetermined', expected: true },
+    { case: 'Android: notification access granted', settingsAvailable: false, access: 'granted', expected: true },
+    { case: 'both present', settingsAvailable: true, access: 'granted', expected: true },
+  ])('$case', ({ settingsAvailable, access, expected }) => {
+    expect(canDetectOnDevice(settingsAvailable, access)).toBe(expected);
   });
 });

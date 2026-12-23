@@ -22,14 +22,10 @@ export type Layout = {
   viewfinder: number;
   /** Diameter of the Home summary ring. */
   summaryRing: number;
-  /** Uniform scale for the Welcome stage drawn at `WELCOME_STAGE_WIDTH`. At most 1. */
-  welcomeScale: number;
 };
 
 const VIEWFINDER = 270;
 const SUMMARY_RING = 104;
-/** Design width of the Welcome stage: the 390 design frame minus two 20 gutters. */
-export const WELCOME_STAGE_WIDTH = 350;
 
 type ClassTokens = Pick<Layout, 'gutter' | 'contentMaxWidth' | 'walletColumns'>;
 
@@ -64,7 +60,6 @@ export function layoutFor({ width, fontScale }: { width: number; fontScale: numb
     walletColumns,
     viewfinder: Math.min(VIEWFINDER, inner),
     summaryRing: Math.min(SUMMARY_RING, Math.floor(contentWidth / 3)),
-    welcomeScale: Math.min(1, contentWidth / WELCOME_STAGE_WIDTH),
   };
 }
 

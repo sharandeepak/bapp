@@ -177,3 +177,21 @@ _Avoid_: Calendar sync, Google Calendar integration
 **Reminder health**:
 Whether reminders can fire: notification permission, the Alarms & reminders permission and battery optimisation.
 _Avoid_: Reminder status, notification health
+
+## Saving
+
+**Savings goal**:
+The one thing the user is saving for: a name, what it costs, and how much they set free for it each month. It is a promise kept by smaller wallets; bapp holds no money for it.
+_Avoid_: Savings account, pot, jar
+
+**Set free**:
+Money taken out of the monthly wallets for the savings goal. "₹1,200 set free a month."
+_Avoid_: Saved (nothing has been saved yet), cut, reduced
+
+**Spending source**:
+A place bapp can read the last 30 days of payments from: bank SMS or Gmail. A signal source tells of new payments; a spending source is read once, for the picture.
+_Avoid_: Integration, provider
+
+**Spending picture**:
+The last 30 days of payments added up by shop and category. It is shown and thrown away, never added to a wallet.
+_Avoid_: Report, history

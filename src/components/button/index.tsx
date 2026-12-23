@@ -93,13 +93,13 @@ export function PrimaryPill({ label, onPress, disabled, dimmed, leading, trailin
           spacer
         ) : null}
         {IconComponent ? <IconComponent color={colors.onInk} size={20} /> : null}
-        {/* Between two circles "Pay ₹1,00,000 with PhonePe" is wider than a 360 phone allows, so it shrinks before it cuts off. */}
+        {/* Between two circles "Pay ₹1,00,000 with PhonePe" is wider than a 360 phone allows, and so is a long label with large system text. It shrinks before it cuts off. */}
         <AppText
           variant={large ? 'subsPill' : 'primaryPill'}
           style={[IconComponent ? styles.shrink : styles.grow, styles.centre, { color: colors.onInk }]}
           numberOfLines={1}
-          adjustsFontSizeToFit={hasSides}
-          minimumFontScale={hasSides ? LABEL_MIN_SCALE : undefined}
+          adjustsFontSizeToFit={!IconComponent}
+          minimumFontScale={IconComponent ? undefined : LABEL_MIN_SCALE}
         >
           {label}
         </AppText>

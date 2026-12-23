@@ -38,6 +38,11 @@ export type ThemeColors = {
   logoDark: string;
   sheet: string;
   scrim: string;
+  /** Onboarding's ground while you pick a goal, and once you are done. */
+  groundGoal: string;
+  groundDone: string;
+  /** Onboarding's coins. `onWalletSmall` reads on all three. */
+  coins: readonly string[];
   wallet: Record<WalletAccent, string>;
   /** Text and icon colour on a solid wallet accent. */
   onWallet: Record<WalletAccent, string>;
@@ -87,6 +92,9 @@ export const lightColors: ThemeColors = {
   logoDark: '#000000',
   sheet: '#FFFFFF',
   scrim: 'rgba(20,20,24,0.28)',
+  groundGoal: '#E4DFFD',
+  groundDone: '#FFE9C7',
+  coins: ['#FFC97A', '#FFD394', '#F6B95A'],
   wallet: {
     lavender: '#8B7CF6',
     apricot: '#FFC97A',
@@ -132,6 +140,9 @@ export const darkColors: ThemeColors = {
   logoDark: '#000000',
   sheet: '#1F1F24',
   scrim: 'rgba(0,0,0,0.55)',
+  groundGoal: '#1D1930',
+  groundDone: '#2A2013',
+  coins: ['#FFC97A', '#FFD394', '#F6B95A'],
   wallet: {
     lavender: '#9D90FF',
     apricot: '#FFD394',

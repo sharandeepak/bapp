@@ -32,6 +32,9 @@ export const type = {
   /** The amount on the Pay screen, typed with the in-app keypad. */
   amountEntry: { fontFamily: fontFamily.medium, fontSize: 56, lineHeight: 64, letterSpacing: -1.6, maxScale: 1.2 },
   display: { fontFamily: fontFamily.medium, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, maxScale: 1.2 },
+  /** Onboarding: what to do on the squeeze step, and the last screen's title. */
+  prompt: { fontFamily: fontFamily.medium, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, maxScale: 1.2 },
+  finale: { fontFamily: fontFamily.medium, fontSize: 38, lineHeight: 44, letterSpacing: -0.9, maxScale: 1.2 },
   /** SemiBold is for the greeting, onboarding headlines and the Subscriptions screens. */
   greeting: { fontFamily: fontFamily.semiBold, fontSize: 24, lineHeight: 30, letterSpacing: -0.4, maxScale: 1.2 },
   /** Title of a tab that leads with a number, such as Subscriptions. */

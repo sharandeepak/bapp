@@ -35,6 +35,12 @@ export const ArchiveIcon = (p: IconProps) => (
   </Line>
 );
 
+export const FlagIcon = (p: IconProps) => (
+  <Line {...p}>
+    <Path d="M5 21V4M5 4h13l-3 4.5L18 13H5" />
+  </Line>
+);
+
 export const PhoneIcon = (p: IconProps) => (
   <Line {...p}>
     <Rect x={5} y={2} width={14} height={20} rx={2} />

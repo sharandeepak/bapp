@@ -103,33 +103,6 @@ describe('PaymentDetectionService.detection', () => {
   });
 });
 
-// SPEC.md F1, You're set: uses the apps picked in step 3, which are not saved until Go to Home.
-describe('PaymentDetectionService.setupSummary', () => {
-  it.each<{ case: string; sms: PermissionState; smsEnabled: boolean; expected: string }>([
-    { case: 'SMS allowed and on', sms: 'granted', smsEnabled: true, expected: 'On' },
-    { case: 'SMS not allowed', sms: 'undetermined', smsEnabled: false, expected: 'Not now' },
-  ])('$case', async ({ sms, smsEnabled, expected }) => {
-    const { service, settings } = setup({ access: 'granted', overlay: 'granted' });
-    await settings.set('smsEnabled', smsEnabled);
-    const rows = await service.setupSummary(['bhim'], sms);
-    expect(rows.map((r) => r.label)).toEqual(['Bank SMS', 'Bank email', 'Wallet card']);
-    expect(rows.find((r) => r.id === 'sms')?.pill.text).toBe(expected);
-  });
-
-  // .scratch/bank-email/spec.md, onboarding: Connect Gmail is a step, so You're set shows it.
-  it.each<{ case: string; state: 'connected' | 'needs-reconnect' | 'removed' | null; expected: string }>([
-    { case: 'no Gmail connected: Not now', state: null, expected: 'Not now' },
-    { case: 'Gmail connected: On', state: 'connected', expected: 'On' },
-    { case: 'Gmail disconnected: Not now', state: 'needs-reconnect', expected: 'Not now' },
-    { case: 'Gmail removed: Not now', state: 'removed', expected: 'Not now' },
-  ])('$case', async ({ state, expected }) => {
-    const { service, repos } = setup({ access: 'granted', overlay: 'granted' });
-    if (state) repos.mail = new MemoryMailRepository([{ id: 'mb1', address: 'me@gmail.com', state, connectedAt: NOW }]);
-    const rows = await service.setupSummary([], 'granted');
-    expect(rows.find((r) => r.id === 'email')?.pill.text).toBe(expected);
-  });
-});
-
 // SPEC.md section 10: READ_SMS permission, and the "Read bank SMS" setting it turns on.
 describe('PaymentDetectionService.requestSmsPermission', () => {
   it.each<{ case: string; sms: PermissionState; smsEnabled: boolean }>([

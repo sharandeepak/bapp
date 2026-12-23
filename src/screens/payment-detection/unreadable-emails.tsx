@@ -13,7 +13,7 @@ import { useUnreadableEmails } from '@/hooks/use-unreadable-emails';
 import { useUnsupportedBanks } from '@/hooks/use-unsupported-banks';
 import { useTheme } from '@/theme';
 
-import { rowDivider, useCrossfadeIn } from '../onboarding/parts';
+import { rowDivider, useCrossfadeIn } from '@/components/card-parts';
 import { DownloadIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section } from '../settings/rows';
 

@@ -26,7 +26,7 @@ import { useSmsSetting } from '@/hooks/use-settings';
 import { NOTIFICATION_READING } from '@/lib/features';
 import { useScrollColumn, useTheme } from '@/theme';
 
-import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '../onboarding/parts';
+import { IconCircle, Pill, rowDivider, useCrossfadeIn, WarningNote } from '@/components/card-parts';
 import { BellIcon, CardIcon, DownloadIcon, LayersIcon, MailIcon, MessageIcon } from '../settings/icons';
 import { Row, Section, SubScreenHeader } from '../settings/rows';
 import { AppNotifSheet } from './app-notif-sheet';

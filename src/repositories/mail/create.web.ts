@@ -1,5 +1,6 @@
 import type { MailRepository } from './index';
 import { MemoryMailRepository } from './memory';
+import { sampleEmails } from './samples';
 
 let shared: MailRepository | null = null;
 
@@ -8,6 +9,6 @@ export const WEB_MAILBOX = { id: 'web', address: 'you@example.com', state: 'conn
 
 /** One shared instance, so the dev panel delivers into the mailbox a fetch searches. */
 export function createMailRepository(): MailRepository {
-  shared ??= new MemoryMailRepository([{ ...WEB_MAILBOX }]);
+  shared ??= Object.assign(new MemoryMailRepository([{ ...WEB_MAILBOX }]), __DEV__ ? { sampleMonth: sampleEmails } : {});
   return shared;
 }

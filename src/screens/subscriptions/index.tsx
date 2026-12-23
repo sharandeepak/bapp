@@ -18,7 +18,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { type SubscriptionsOverview, useReminderWarning, useSubscriptionActions, useSubscriptions } from '@/hooks/use-subscriptions';
 import { fontScaleCap, navClearance, radii, tint, tintAlpha, type, useContentColumn, useLayout, useTheme } from '@/theme';
 
-import { useCrossfadeIn } from '../onboarding/parts';
+import { useCrossfadeIn } from '@/components/card-parts';
 import { EmptyRunway } from './empty-runway';
 import { MonthDial } from './month-dial';
 import { Runway, StoppedPlans } from './runway';

@@ -1,5 +1,5 @@
 // Settings, design `settings` and SPEC.md section 8, opened from Home's header: Subscriptions,
-// Payments and Data. Wallets open from Home's "All wallets". The theme button sits in the header and
+// Savings, Payments and Data. Wallets open from Home's "All wallets". The theme button sits in the header and
 // opens a sheet with System, Light and Dark. A footer says the data stays on the phone. Each row reads and writes through its hook.
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import { StickyHeader, useScrolled } from '@/components/sticky-header';
 import { Toast, type ToastMessage } from '@/components/toast';
 import { Toggle } from '@/components/toggle';
 import { UpiAppLogo } from '@/components/upi-app';
+import { useSavingsGoal } from '@/hooks/use-savings-goal';
 import { useSetting } from '@/hooks/use-setting';
 import { useExport, useSettingWriter, useSmsSetting } from '@/hooks/use-settings';
 import { useSubscriptionSettings } from '@/hooks/use-subscriptions';
@@ -26,6 +27,7 @@ import type { ThemePreference } from '@/types/settings';
 import { AccountQuestionsSection } from './account-questions';
 import { BellIcon, ContrastIcon, DownloadIcon, MessageIcon, MoonIcon, PhoneIcon, SunIcon } from './icons';
 import { Row, Section } from './rows';
+import { SavingsGoalSection, SavingsGoalSheet } from './savings-goal';
 import { type SubscriptionSheet, SubscriptionSheets, SubscriptionsSection } from './subscriptions';
 
 export { ArchivedWallets } from './archived-wallets';
@@ -47,6 +49,8 @@ export function Settings() {
   const writer = useSettingWriter();
   const exporter = useExport();
   const subscriptions = useSubscriptionSettings();
+  const goal = useSavingsGoal();
+  const [goalOpen, setGoalOpen] = useState(false);
   const [sheet, setSheet] = useState<SubscriptionSheet | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
@@ -81,6 +85,8 @@ export function Settings() {
 
         <SubscriptionsSection state={subscriptions.state} retry={subscriptions.retry} onOpen={setSheet} />
 
+        <SavingsGoalSection goal={goal} onOpen={() => setGoalOpen(true)} />
+
         <PaymentsSection />
 
         <Section title="Data">
@@ -100,6 +106,7 @@ export function Settings() {
         ) : null}
       </ScrollView>
       <SubscriptionSheets state={subscriptions.state} sheet={sheet} onClose={() => setSheet(null)} />
+      <SavingsGoalSheet goal={goal} isPresented={goalOpen} onClose={() => setGoalOpen(false)} />
       <Toast toast={toast} onHide={() => setToast(null)} testID="settings-toast" />
     </View>
   );

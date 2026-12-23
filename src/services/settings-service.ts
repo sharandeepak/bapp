@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   upiNotifAnswers: {},
   notificationSamples: false,
   mailFetch: EMPTY_FETCH_STATE,
+  pastMailUnits: null,
   unreadableEmails: {},
   unsupportedBanks: {},
   trackedAccountsPicked: false,
@@ -25,6 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   emailQueue: [],
   backgroundFetch: EMPTY_BACKGROUND_STATE,
   emailFaster: false,
+  savingsGoal: null,
+  setupHidden: false,
   subscriptionReminders: [
     { daysBefore: 3, time: '09:00' },
     { daysBefore: 1, time: '20:00' },

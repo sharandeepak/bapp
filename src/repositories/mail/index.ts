@@ -83,4 +83,6 @@ export interface MailRepository {
   readSender(mailboxId: string, messageId: string): Promise<MailSenderRead>;
   /** Fake mailboxes only (web, tests): the "Simulate bank email" dev panel drops an email here. */
   deliver?(mailboxId: string, message: MailMessage): void;
+  /** Development builds on a fake mailbox only: a made-up month of bank emails. `search` never returns them. */
+  sampleMonth?(now: string): MailMessage[];
 }

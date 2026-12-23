@@ -4,13 +4,14 @@
 // Until you pick tracked accounts, a note asks once (SPEC.md section 5, tracked accounts).
 // Another says when subscription reminders may not fire (SPEC.md section 15).
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { IconButton, SecondaryPill, TextLink } from '@/components/button';
+import { useCrossfadeIn, WarningNote } from '@/components/card-parts';
 import { EntryRow } from '@/components/entry-row';
 import { GearIcon, RefreshIcon } from '@/components/icons';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
@@ -28,8 +29,8 @@ import { RiseIn } from '@/screens/activity/entry-list';
 import { motion, navClearance, useContentColumn, useLayout, useTheme } from '@/theme';
 import type { TileStyle } from '@/types/settings';
 
-import { useCrossfadeIn, WarningNote } from '../onboarding/parts';
 import { PendingSlot } from './pending-slot';
+import { SetupCard, SetupSheet, useSetupSheet } from './setup-card';
 
 export function Home() {
   const { colors, spacing } = useTheme();
@@ -38,6 +39,7 @@ export function Home() {
   const haptics = useHaptics();
   const { state, recent, retry, retryRecent, cancelPending, markPaid } = useHome();
   const refresh = useRefresh();
+  const setup = useSetupSheet();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const scroll = useScrolled();
 
@@ -88,8 +90,9 @@ export function Home() {
       <ScrollView {...scroll.scrollProps} contentContainerStyle={[column, { paddingTop: spacing.sectionGap - spacing.cardGap, paddingBottom: insets.bottom + navClearance, gap: spacing.sectionGap }]}>
         {state.status === 'loading' ? <LoadingState rows={4} /> : null}
         {state.status === 'error' ? <ErrorState title="Couldn't load your wallets" line="Your data is still on this phone." onRetry={retry} /> : null}
-        {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} /> : null}
+        {state.status === 'ready' ? <Ready view={state.view} recent={recent} onRetryRecent={retryRecent} onCancel={onCancel} onPaid={onPaid} busy={busy} setupCard={<SetupCard {...setup} />} /> : null}
       </ScrollView>
+      <SetupSheet {...setup} />
       <Toast toast={toast} onHide={() => setToast(null)} />
     </View>
   );
@@ -111,9 +114,9 @@ function Greeting({ view, refreshing, onRefresh }: { view: HomeView; refreshing:
   );
 }
 
-type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void; onPaid: (id: string) => void; busy: boolean };
+type ReadyProps = { view: HomeView; recent: RecentState; onRetryRecent: () => void; onCancel: (id: string) => void; onPaid: (id: string) => void; busy: boolean; setupCard: ReactNode };
 
-function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyProps) {
+function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy, setupCard }: ReadyProps) {
   const { colors, spacing, reduceMotion } = useTheme();
   const haptics = useHaptics();
   const askPick = usePickPrompt();
@@ -162,6 +165,8 @@ function Ready({ view, recent, onRetryRecent, onCancel, onPaid, busy }: ReadyPro
         />
         <PendingSlot pending={view.pending} onCancel={onCancel} onPaid={onPaid} busy={busy} topGap={spacing.cardGap} />
       </View>
+
+      {setupCard}
 
       <View style={{ gap: spacing.cardGap }}>
         <View style={styles.sectionHeader}>

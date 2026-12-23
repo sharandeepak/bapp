@@ -9,7 +9,6 @@ import { useServiceQuery } from './use-service-query';
 import { useServices } from './use-services';
 
 export type { AppRowView, DetectionView, DetectionWarning, StatusPill } from '@/services/detection-view';
-export type { SetupRow } from '@/services/setup-summary';
 
 /**
  * "Open settings" for one UPI app, then "Are <app> notifications on now?" when you come back

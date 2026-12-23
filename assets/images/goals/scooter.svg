@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+<rect width="400" height="400" fill="#A9DAFB"/><circle cx="312" cy="118" r="34" fill="#FFF0CF"/>
+<g fill="#FFFFFF"><rect x="48" y="112" width="84" height="22" rx="11"/><rect x="74" y="96" width="44" height="26" rx="13"/></g>
+<path d="M0 236c80-50 160-46 236-14s120 22 164-2v180H0z" fill="#D7EE7A"/><path d="M0 268c110-26 250-14 400-4v136H0z" fill="#B9D75A"/>
+<rect y="296" width="400" height="104" fill="#2B2B30"/><g fill="#FFF0CF"><rect x="20" y="342" width="56" height="7" rx="3.500"/><rect x="122" y="342" width="56" height="7" rx="3.500"/><rect x="224" y="342" width="56" height="7" rx="3.500"/><rect x="326" y="342" width="56" height="7" rx="3.500"/></g>
+<g fill="#1B1B1D"><circle cx="128" cy="290" r="29"/><circle cx="282" cy="290" r="29"/></g><g fill="#E6E6E8"><circle cx="128" cy="290" r="12"/><circle cx="282" cy="290" r="12"/></g>
+<path d="M92 272c0-44 26-66 66-66h30c8 26 16 46 26 58h24l-8-98h22c12 26 24 62 34 98 4 16-6 24-20 24H102c-7 0-10-6-10-16z" fill="#FF7F69"/>
+<path d="M92 272c0-44 26-66 66-66h14c-34 10-50 34-50 82h-20c-7 0-10-6-10-16z" fill="#E8604B"/>
+<rect x="112" y="192" width="88" height="17" rx="8.500" fill="#1B1B1D"/><path d="M230 166l-4-28 22-4" fill="none" stroke="#1B1B1D" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="256" cy="182" r="10" fill="#FFF0CF"/>
+</svg>

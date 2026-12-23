@@ -1,14 +1,16 @@
-// SPEC.md section 7 (F1, "Where it goes") and section 8 (Category check): the last 30 days of bank
-// SMS, grouped by shop. It is read on the phone and shown. Nothing here is saved or added to a wallet.
+// SPEC.md section 7 (F1, "Where it goes") and section 8 (Category check): the last 30 days of
+// payments, from every source that is on (spending-sources/), grouped by shop. It is read on the phone and shown. Nothing here is saved or added to a wallet.
 import { CATEGORY_TAGS, type CategoryTag, type Paise, type WalletColorKey } from '@/types/ledger';
 import type { ParsedDebitSms } from '@/types/payments';
+import type { ReadSignal } from '@/types/signals';
 
 import { tagForMcc } from './categories';
 import type { Repositories, ServiceDeps } from './index';
 import { shopKind, type ShopKind } from './payee';
-import { smsSignals } from './signal-readers';
+import type { PastWindow } from './past-mail';
 import { debitsBetween } from './sms-service';
-import { CATEGORY_LABELS, type WalletDraft } from './wallet-setup';
+import { mergePast, type SpendingSource, type SpendingSourceId } from './spending-sources';
+import { CATEGORY_LABELS } from './wallet-setup';
 
 export const SPENDING_DAYS = 30;
 /** Bubbles show categories only when at least this share of the money has one, else shops. */
@@ -17,12 +19,7 @@ export const CATEGORY_SHARE = 0.6;
 export const MIN_CATEGORIES = 3;
 const MAX_SHOP_BUBBLES = 5;
 /** The "Everything else" bubble. Shop keys are lower case, so no payee can share it. */
-const REST_KEY = 'REST';
-/** A wallet is offered for at most this many categories, each at least this share of the money. */
-const MAX_OFFERS = 3;
-const OFFER_SHARE = 0.05;
-/** Offered amounts round up to a whole ₹100. */
-const OFFER_STEP: Paise = 100_00;
+export const REST_KEY = 'REST';
 
 export type Shop = ShopKind & { key: string; label: string; amount: Paise; payments: number };
 /** `shops`: the most money first. */
@@ -88,20 +85,6 @@ export const CATEGORY_LOOK: Record<CategoryTag, { icon: string; colorKey: Wallet
   health: { icon: '💊', colorKey: 'coral' },
 };
 
-export type WalletOffer = { tag: CategoryTag; draft: WalletDraft };
-
-/** Wallets worth adding: the biggest categories with no wallet in `drafts`, each at what was spent, rounded up. */
-export function walletOffers(picture: SpendingPicture, drafts: readonly WalletDraft[]): WalletOffer[] {
-  const names = new Set(drafts.map((d) => d.name.trim().toLowerCase()));
-  return categories(picture)
-    .filter((b) => b.amount >= picture.amount * OFFER_SHARE && !drafts.some((d) => d.categoryTag === b.tag) && !names.has(b.label.toLowerCase()))
-    .slice(0, MAX_OFFERS)
-    .map(({ tag, label, amount }) => ({
-      tag,
-      draft: { name: label, ...CATEGORY_LOOK[tag], categoryTag: tag, amountText: String((Math.ceil(amount / OFFER_STEP) * OFFER_STEP) / 100), unusedMoney: 'expire' },
-    }));
-}
-
 export type Share = { part: number; whole: number };
 export type CheckScore = {
   /** Payments bapp was sure of, or guessed, that you did not mark wrong. */
@@ -127,40 +110,66 @@ export function shareText({ part, whole }: Share): string {
   return whole === 0 ? 'None yet' : `${Math.floor((part * 100) / whole)}%`;
 }
 
-/** `off`: bapp may not read SMS, because the permission or "Read bank SMS" is off. */
-export type SpendingRead = { status: 'off' } | { status: 'ready'; picture: SpendingPicture };
-export type CategoryCheck = { status: 'off' } | { status: 'ready'; picture: SpendingPicture; /** Payments scanned in bapp whose QR code said what the shop is. */ codes: Share };
+/**
+ * `off`: no source may be read. `complete` is false while more payments may come: a source is still
+ * reading, stopped early, or failed. `failed`: sources that could not be read, while another was.
+ */
+export type SpendingRead = { status: 'off' } | { status: 'ready'; picture: SpendingPicture; complete: boolean; sources: SpendingSourceId[]; failed: SpendingSourceId[] };
+export type CategoryCheck = { status: 'off' } | { status: 'ready'; picture: SpendingPicture; /** Every source was read to the end. */ complete: boolean; /** Payments scanned in bapp whose QR code said what the shop is. */ codes: Share };
+
+export type LastMonthOptions = { onUpdate?: (read: SpendingRead) => void; stop?: AbortSignal };
 
 export class SpendingService {
   constructor(
-    private readonly repos: Pick<Repositories, 'smsInbox' | 'entries'>,
-    private readonly deps: Pick<ServiceDeps, 'clock' | 'settings'>,
+    private readonly repos: Pick<Repositories, 'entries'>,
+    private readonly deps: Pick<ServiceDeps, 'clock'>,
+    /** In the order the screen offers them. */
+    readonly sources: readonly SpendingSource[],
   ) {}
 
-  /** The last 30 days of bank SMS on this phone. Read again on every call; never stored. */
-  async lastMonth(): Promise<SpendingRead> {
-    if (!(await this.canRead())) return { status: 'off' };
-    const { smsInbox } = this.repos;
-    const messages = [...(await smsInbox.readSince(this.from())), ...(smsInbox.sampleMonth?.(this.deps.clock.now()) ?? [])];
-    return { status: 'ready', picture: spendingPicture(smsSignals(messages)) };
+  /**
+   * The last 30 days from every source that is on, one payment each. Read again on every call; never
+   * stored. `onUpdate` gets the picture so far each time a source finds more, so a slow one shows as
+   * it grows. Throws when every source failed.
+   */
+  async lastMonth({ onUpdate, stop = new AbortController().signal }: LastMonthOptions = {}): Promise<SpendingRead> {
+    const states = await Promise.all(this.sources.map((s) => s.state()));
+    const ready = this.sources.filter((_, i) => states[i] === 'ready');
+    if (ready.length === 0) return { status: 'off' };
+    const window = this.window();
+    const found: ReadSignal[][] = ready.map(() => []);
+    const read = (complete: boolean, failed: SpendingSourceId[]): SpendingRead => ({ status: 'ready', picture: spendingPicture(mergePast(found)), complete, sources: ready.map((s) => s.id), failed });
+
+    const results = await Promise.allSettled(
+      ready.map((source, i) =>
+        source.readPast(
+          window,
+          (debits) => {
+            found[i].push(...debits);
+            if (debits.length > 0 && !stop.aborted) onUpdate?.(read(false, []));
+          },
+          stop,
+        ),
+      ),
+    );
+    const failures = results.flatMap((r) => (r.status === 'rejected' ? [r] : []));
+    if (failures.length === ready.length) throw failures[0].reason;
+    return read(
+      results.every((r) => r.status === 'fulfilled' && r.value.complete),
+      ready.flatMap((s, i) => (results[i].status === 'rejected' ? [s.id] : [])),
+    );
   }
 
   /** Category check: the same picture, and how often a scanned QR carried a useful category code. */
-  async check(): Promise<CategoryCheck> {
-    const [read, debits] = await Promise.all([this.lastMonth(), debitsBetween(this.repos.entries, { from: this.from(), to: this.deps.clock.now() })]);
-    if (read.status === 'off') return read;
-    const scanned = debits.filter((e) => e.kind === 'debit' && e.source === 'qr' && e.status !== 'cancelled');
-    return { ...read, codes: { part: scanned.filter((e) => tagForMcc(e.merchantMcc) !== null).length, whole: scanned.length } };
+  async check({ onUpdate, stop }: { onUpdate?: (check: CategoryCheck) => void; stop?: AbortSignal } = {}): Promise<CategoryCheck> {
+    const scanned = (await debitsBetween(this.repos.entries, this.window())).filter((e) => e.kind === 'debit' && e.source === 'qr' && e.status !== 'cancelled');
+    const codes = { part: scanned.filter((e) => tagForMcc(e.merchantMcc) !== null).length, whole: scanned.length };
+    const checkOf = (read: SpendingRead): CategoryCheck => (read.status === 'off' ? read : { status: 'ready', picture: read.picture, complete: read.complete, codes });
+    return checkOf(await this.lastMonth({ stop, onUpdate: onUpdate && ((read) => onUpdate(checkOf(read))) }));
   }
 
-  private from(): string {
-    return new Date(Date.parse(this.deps.clock.now()) - SPENDING_DAYS * 24 * 60 * 60_000).toISOString();
-  }
-
-  /** The fake reader (web, Expo Go) has no permission to ask for, so the dev panels can fill it. */
-  private async canRead(): Promise<boolean> {
-    const { smsInbox } = this.repos;
-    if (smsInbox.simulate) return true;
-    return (await this.deps.settings.get('smsEnabled')) && (await smsInbox.permission()) === 'granted';
+  private window(): PastWindow {
+    const to = this.deps.clock.now();
+    return { from: new Date(Date.parse(to) - SPENDING_DAYS * 24 * 60 * 60_000).toISOString(), to };
   }
 }

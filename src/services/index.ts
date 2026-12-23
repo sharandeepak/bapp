@@ -37,16 +37,22 @@ import type { IdGenerator } from './ids';
 import { LedgerService } from './ledger-service';
 import { FasterEmailService } from './gmail-trigger';
 import { EmailSignalQueue, MailSyncService } from './mail-sync';
+import { OnboardingService } from './onboarding-service';
+import { PastMailReader } from './past-mail';
 import { PaymentDetectionService } from './payment-detection-service';
 import { PaymentService } from './payment-service';
 import { RepeatingJob } from './repeating-job';
 import { ReviewService } from './review-service';
+import { SavingsGoalService } from './savings-goal';
+import { SetupCardService } from './setup-card';
 import { SettingsService } from './settings-service';
 import { SignalSimulatorService } from './signal-simulator';
 import { SmsService } from './sms-service';
 import { SubscriptionService } from './subscription-service';
 import { TrackedAccountsService } from './tracked-accounts';
 import { SpendingService } from './spending';
+import { spendingSources } from './spending-sources';
+import { timerWait, type Wait } from './wait';
 import { WalletService } from './wallet-service';
 
 export type Repositories = {
@@ -102,10 +108,16 @@ export type Services = {
   settings: SettingsService;
   haptics: HapticsService;
   wallets: WalletService;
+  /** Onboarding's last step: saves the wallets, the UPI apps and the goal. */
+  onboarding: OnboardingService;
+  /** The savings goal: Settings reads, edits and removes it. */
+  savingsGoal: SavingsGoalService;
+  /** Home's Finish setup card: bank SMS, Gmail and the wallet card. */
+  setupCard: SetupCardService;
   ledger: LedgerService;
   cycle: CycleService;
   payments: PaymentService;
-  /** Payment detection setup: onboarding steps 4 to 8 and Settings > Payment detection. */
+  /** Payment detection setup: onboarding, the Finish setup card and Settings > Payment detection. */
   paymentDetection: PaymentDetectionService;
   /** The scan: reads every signal source, matches, pairs and places signals. */
   sms: SmsService;
@@ -123,7 +135,7 @@ export type Services = {
   fasterEmail: FasterEmailService;
   /** Settings > Payment detection > Background checks: the background log. */
   backgroundLog: BackgroundLogService;
-  /** The last 30 days of bank SMS by shop: onboarding's "Where it goes" and Category check. */
+  /** The last 30 days of payments by shop, from bank SMS and Gmail: onboarding's "Where it goes" and Category check. */
   spending: SpendingService;
   /** Subscriptions: add, answer, cancel, and the reminders, events and charges that follow. */
   subscriptions: SubscriptionService;
@@ -131,25 +143,32 @@ export type Services = {
 };
 
 /** Builds every service from repository interfaces. Pass memory repositories in tests. */
-export function createServices(repos: Repositories, base: { clock: Clock; ids: IdGenerator }): Services {
+export function createServices(repos: Repositories, base: { clock: Clock; ids: IdGenerator; /** How a slow read waits. Tests move the clock instead. */ wait?: Wait }): Services {
   const settings = new SettingsService(repos.settings, base.clock);
   const haptics = new HapticsService(repos.haptics);
   const events = new AppEvents();
-  const deps: ServiceDeps = { ...base, settings, haptics, events };
+  const deps: ServiceDeps = { clock: base.clock, ids: base.ids, settings, haptics, events };
   const emailQueue = new EmailSignalQueue(settings);
   const sms = new SmsService(repos, deps, emailQueue);
   const repeatingJob = new RepeatingJob(repos, deps);
   const mailSync = new MailSyncService(repos, deps, emailQueue, sms, repeatingJob);
+  const wallets = new WalletService(repos, deps);
+  const paymentDetection = new PaymentDetectionService(repos, deps);
+  const pastMail = new PastMailReader(repos, deps, base.wait ?? timerWait);
+  const sources = spendingSources(repos, { settings, paymentDetection, mailSync, pastMail });
   return {
     events,
     auth: new AuthService(repos.auth),
     settings,
     haptics,
-    wallets: new WalletService(repos, deps),
+    wallets,
+    onboarding: new OnboardingService(repos, deps, wallets),
+    savingsGoal: new SavingsGoalService(deps),
+    setupCard: new SetupCardService(deps, sources, paymentDetection),
     ledger: new LedgerService(repos, deps),
     cycle: new CycleService(repos, deps),
     payments: new PaymentService(repos, deps),
-    paymentDetection: new PaymentDetectionService(repos, deps),
+    paymentDetection,
     sms,
     review: new ReviewService(repos, deps),
     mailSync,
@@ -158,7 +177,7 @@ export function createServices(repos: Repositories, base: { clock: Clock; ids: I
     trackedAccounts: new TrackedAccountsService(repos, deps, sms),
     fasterEmail: new FasterEmailService(repos, deps),
     backgroundLog: new BackgroundLogService(repos, base.clock),
-    spending: new SpendingService(repos, deps),
+    spending: new SpendingService(repos, deps, sources),
     subscriptions: new SubscriptionService(repos, deps, repeatingJob),
     data: new DataService(repos, deps),
   };

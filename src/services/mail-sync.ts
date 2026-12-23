@@ -19,14 +19,15 @@ import { MailboxNotConnectedError, MailConnectCancelledError, MailMessageGoneErr
 import type { AccountKey } from '@/types/accounts';
 import type { BackgroundLogEvent } from '@/types/background-log';
 import type { BackgroundFetchState, FetchSkipReason, FetchTrigger, MailboxFetchState, MailFetchState } from '@/types/fetch';
-import type { BankEmailParse, BankProfile, Mailbox, MailMessage, MailQuery, MailSender } from '@/types/mail';
+import type { Mailbox, MailQuery, MailSender } from '@/types/mail';
 import type { CardRequest } from '@/types/payments';
 import type { ReadSignal } from '@/types/signals';
 
-import { bankForSender, emailSignalTime, parseBankEmail } from './bank-email-parse';
+import { bankForSender } from './bank-email-parse';
 import { BANK_DIRECTORY } from './bank-directory';
 import { BANK_PROFILES, isBetaEmail } from './bank-profiles';
 import { fetchLogEvent } from './background-log';
+import { emailDebitSignal, parseBankEmailSafely } from './email-signal';
 import { callGate, decideFetch, earliestWait, emptyRetryAt, EMPTY_MAILBOX_STATE, FETCH_LIMITS, followUpTimes, nextBackoff, nextScheduleAt, recordUnits, scheduleDue, unitsToday } from './fetch-policy';
 import { configureGmailTrigger, gmailSenderNames } from './gmail-trigger';
 import type { Repositories, ServiceDeps } from './index';
@@ -48,9 +49,6 @@ export const EMAIL_CARD_LABEL = 'Bank email';
 export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
 
 const shift = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
-
-/** Spec, signal identity: namespaced by mailbox and message, so it never clashes with an SMS or notification id. */
-export const emailSignalId = (mailboxId: string, messageId: string) => `e-${mailboxId}-${messageId}`;
 
 /**
  * Email signals a fetch found, waiting for the scan. Each keeps the time it was queued; the scan
@@ -962,7 +960,7 @@ class MailboxFetch {
       this.read.set(messageId, message.receivedAt);
       const bank = bankForSender(message.from, BANK_PROFILES);
       if (!bank) continue;
-      const parsed = safeParse(bank, message);
+      const parsed = parseBankEmailSafely(bank, message);
       if (parsed.kind === 'unreadable') {
         this.result.unreadable[bank.id] = (this.result.unreadable[bank.id] ?? 0) + 1;
         this.unreadable.push({ bankId: bank.id, key: `${this.mailbox.id}/${message.id}`, sample: maskedSample(message) });
@@ -970,25 +968,11 @@ class MailboxFetch {
       if (parsed.kind !== 'debit') continue;
       const { debit } = parsed;
       if (debit.accountLast4 === null) this.unnamedBanks.add(bank.id);
-      const receivedAt = emailSignalTime(debit.printed, message.sentAt, message.receivedAt);
-      if (this.firstSync && debit.accountLast4 !== null && receivedAt >= this.monthStart) this.accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
+      const signal = emailDebitSignal(this.mailbox.id, bank, message, debit);
+      if (this.firstSync && debit.accountLast4 !== null && signal.receivedAt >= this.monthStart) this.accounts.push({ bankId: bank.id, last4: debit.accountLast4 });
       // Spec, first sync: only debits after the connection become signals.
-      if (receivedAt < this.mailbox.connectedAt) continue;
-      this.signals.push({
-        id: emailSignalId(this.mailbox.id, message.id),
-        source: 'email',
-        app: null,
-        sender: bank.name,
-        receivedAt,
-        amount: debit.amount,
-        payeeUpiId: debit.payeeUpiId,
-        payeeName: debit.payeeName,
-        upiRef: debit.upiRef,
-        bankId: bank.id,
-        accountLast4: debit.accountLast4,
-        mailboxId: this.mailbox.id,
-        messageId: message.id,
-      });
+      if (signal.receivedAt < this.mailbox.connectedAt) continue;
+      this.signals.push(signal);
     }
     return search.messageIds.filter((id) => !this.others.has(id));
   }
@@ -1068,17 +1052,5 @@ async function cancelledAsNull<T>(call: Promise<T>): Promise<T | null> {
   } catch (error) {
     if (error instanceof MailConnectCancelledError) return null;
     throw error;
-  }
-}
-
-/**
- * SPEC.md section 5, bank email privacy: a bank parse function that throws is an unreadable alert.
- * Its error is dropped, never rethrown or logged, because a parser's message can quote the email.
- */
-function safeParse(bank: BankProfile, message: MailMessage): BankEmailParse {
-  try {
-    return parseBankEmail(bank, message);
-  } catch {
-    return { kind: 'unreadable' };
   }
 }

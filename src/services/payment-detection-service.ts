@@ -1,7 +1,7 @@
-// Payment detection setup (SPEC.md F1 steps 4 to 7, section 8 Payment detection, section 10
+// Payment detection setup (SPEC.md F1, section 8 Payment detection, section 10
 // permissions). Asks for the SMS and card permissions, opens the Android pages bapp needs, keeps
 // your answers about each UPI app's notifications and the notification samples (story 28), and
-// builds the views for You're set and Settings > Payment detection.
+// builds the view for Settings > Payment detection.
 import { NOTIFICATION_READING } from '@/lib/features';
 import { MailboxNotConnectedError, MailMessageGoneError } from '@/repositories/mail';
 import type { PermissionState } from '@/types/device';
@@ -11,11 +11,9 @@ import type { UpiAppId, UpiNotifAnswer } from '@/types/settings';
 import type { NotificationSample } from '@/types/signals';
 
 import { BANK_PROFILES } from './bank-profiles';
-import { appRows, detectionView, type AppRowView, type DetectionView } from './detection-view';
+import { canDetectOnDevice, detectionView, type DetectionView } from './detection-view';
 import type { Repositories, ServiceDeps } from './index';
-import { canDetectOnDevice } from './onboarding-steps';
 import { UPI_APP_NAMES } from './payment-service';
-import { setupSummary, type SetupRow } from './setup-summary';
 import { configureListener, LISTENER_KEYS } from './signal-readers';
 import { unreadableSampleText, unreadableView } from './unreadable-emails';
 import { unsupportedSampleText, unsupportedView, type UnsupportedBankView } from './unsupported-banks';
@@ -150,7 +148,7 @@ export class PaymentDetectionService {
     return { count: bank.count, shared, fileName };
   }
 
-  /** True in the Android custom build, where onboarding steps 5 to 7 run. */
+  /** True in the Android custom build, where payments can be detected. */
   async onDevice(): Promise<boolean> {
     return canDetectOnDevice(this.repos.deviceSettings.available(), await this.repos.paymentNotifications.access());
   }
@@ -200,12 +198,6 @@ export class PaymentDetectionService {
     await this.deps.haptics.notify(answer === 'on' ? 'success' : 'warning');
   }
 
-  /** Onboarding step 6: rows for the apps picked in step 3 (not saved yet). */
-  async appRows(apps: readonly UpiAppId[]): Promise<AppRowView[]> {
-    const [onDevice, answers, status] = await Promise.all([this.onDevice(), this.deps.settings.get('upiNotifAnswers'), this.repos.paymentNotifications.status()]);
-    return appRows(apps, answers, status.lastPaymentByApp, this.deps.clock.now(), onDevice);
-  }
-
   /** Settings > Payment detection, for the saved UPI apps. */
   async detection(): Promise<DetectionView> {
     const [onDevice, access, status, overlay, apps, answers] = await Promise.all([
@@ -217,20 +209,5 @@ export class PaymentDetectionService {
       this.deps.settings.get('upiNotifAnswers'),
     ]);
     return detectionView({ onDevice, reading: NOTIFICATION_READING, access, status, overlay, apps, answers, now: this.deps.clock.now() });
-  }
-
-  /** You're set, for the apps picked in step 3. `sms` is the READ_SMS permission from `smsPermission`. */
-  async setupSummary(apps: readonly UpiAppId[], sms: PermissionState): Promise<SetupRow[]> {
-    const [onDevice, notificationAccess, status, overlay, answers, smsEnabled, mailboxes] = await Promise.all([
-      this.onDevice(),
-      this.repos.paymentNotifications.access(),
-      this.repos.paymentNotifications.status(),
-      this.repos.deviceSettings.overlayAccess(),
-      this.deps.settings.get('upiNotifAnswers'),
-      this.deps.settings.get('smsEnabled'),
-      this.repos.mail.listMailboxes(),
-    ]);
-    const gmail = mailboxes.some((m) => m.state === 'connected');
-    return setupSummary({ onDevice, reading: NOTIFICATION_READING, notificationAccess, apps, answers, seen: status.lastPaymentByApp, sms, smsEnabled, overlay, gmail, now: this.deps.clock.now() });
   }
 }

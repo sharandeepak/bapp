@@ -3,8 +3,6 @@ import { seedApp } from './seed';
 
 // SPEC.md P1 "done when": create wallets, see the first credit, add an expense, filter entries by
 // direction and date. Seeds through /dev/seed (design sample wallets).
-// TODO: once PR7's onboarding UI is on master, add one test that onboards through the UI; keep
-// the seed here for speed.
 test.describe('Wallets', () => {
   test('adds an expense, filters it in wallet detail and sees it on Home', async ({ page }) => {
     await seedApp(page);

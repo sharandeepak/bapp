@@ -22,7 +22,7 @@ import { useHaptics } from '@/hooks/use-haptics';
 import { type SubscriptionDetail as Detail, useOpenUpiApp, useSubscription, useSubscriptionActions } from '@/hooks/use-subscriptions';
 import { motion, radii, tint, tintAlpha, useContentColumn, useTheme } from '@/theme';
 
-import { useCrossfadeIn } from '../onboarding/parts';
+import { useCrossfadeIn } from '@/components/card-parts';
 import { BellIcon, PhoneIcon } from '../settings/icons';
 import { useLeaveOnce } from '../subscription-form/sheet-screen';
 import { useNameLines } from '../subscriptions/countdown';

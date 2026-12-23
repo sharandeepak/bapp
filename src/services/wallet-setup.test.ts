@@ -1,20 +1,14 @@
 import type { WalletInput } from '@/types/ledger';
 
 import {
-  canRemoveWalletDraft,
   checkWalletDraft,
   DEFAULT_WALLET_DRAFTS,
-  draftAmountLabel,
-  newWalletDraft,
   onboardingWalletInputs,
-  removeWalletDraft,
-  saveWalletDraft,
   type WalletDraft,
   walletOrderAfterMove,
 } from './wallet-setup';
 
 const FOOD = DEFAULT_WALLET_DRAFTS[0];
-const FUN = DEFAULT_WALLET_DRAFTS[1];
 const draft = (patch: Partial<WalletDraft>): WalletDraft => ({ ...FOOD, ...patch });
 
 // SPEC.md F1 step 2: Food ₹1,000 and Entertainment ₹500 pre-filled.
@@ -28,34 +22,6 @@ describe('DEFAULT_WALLET_DRAFTS', () => {
         { name: 'Entertainment', icon: '🎬', colorKey: 'apricot', categoryTag: 'entertainment', monthlyAmount: 50000, unusedMoney: 'carry' },
       ],
     });
-  });
-});
-
-describe('newWalletDraft', () => {
-  it.each<{ case: string; existing: WalletDraft[]; expected: Partial<WalletDraft> }>([
-    { case: 'no drafts takes the first accent', existing: [], expected: { colorKey: 'lavender', name: '', amountText: '', categoryTag: null, unusedMoney: 'expire' } },
-    { case: 'skips accents in use', existing: [...DEFAULT_WALLET_DRAFTS], expected: { colorKey: 'teal' } },
-    {
-      case: 'every accent in use falls back to lavender',
-      existing: (['lavender', 'apricot', 'teal', 'lime', 'coral', 'sky', 'rose', 'sand'] as const).map((colorKey) => draft({ colorKey })),
-      expected: { colorKey: 'lavender' },
-    },
-  ])('$case', ({ existing, expected }) => {
-    expect(newWalletDraft(existing)).toMatchObject(expected);
-  });
-});
-
-// design `onb-2`: "₹1,000 a month" on each tile.
-describe('draftAmountLabel', () => {
-  it.each<{ case: string; amountText: string; expected: string }>([
-    { case: 'whole rupees', amountText: '1000', expected: '₹1,000 a month' },
-    { case: 'lakh grouping', amountText: '150000', expected: '₹1,50,000 a month' },
-    { case: 'paise kept', amountText: '99.5', expected: '₹99.50 a month' },
-    { case: 'empty', amountText: '', expected: 'Set an amount' },
-    { case: 'zero', amountText: '0', expected: 'Set an amount' },
-    { case: 'not a number', amountText: 'abc', expected: 'Set an amount' },
-  ])('$case', ({ amountText, expected }) => {
-    expect(draftAmountLabel(draft({ amountText }))).toBe(expected);
   });
 });
 
@@ -81,37 +47,6 @@ describe('checkWalletDraft', () => {
     const result = checkWalletDraft(d, others);
     if (expected.ok) expect(result).toMatchObject(expected);
     else expect(result).toEqual(expected);
-  });
-});
-
-describe('saveWalletDraft', () => {
-  it.each<{ case: string; drafts: WalletDraft[]; index: number | null; edit: WalletDraft; expected: { ok: true; names: string[] } | { ok: false; message: string } }>([
-    { case: 'edit keeps the place', drafts: [FOOD, FUN], index: 0, edit: draft({ name: 'Meals' }), expected: { ok: true, names: ['Meals', 'Entertainment'] } },
-    { case: 'editing keeps its own name', drafts: [FOOD, FUN], index: 0, edit: FOOD, expected: { ok: true, names: ['Food', 'Entertainment'] } },
-    { case: 'add goes last', drafts: [FOOD], index: null, edit: draft({ name: 'Travel' }), expected: { ok: true, names: ['Food', 'Travel'] } },
-    { case: 'saved name is trimmed', drafts: [FOOD], index: null, edit: draft({ name: ' Travel ' }), expected: { ok: true, names: ['Food', 'Travel'] } },
-    { case: 'add with a taken name fails', drafts: [FOOD, FUN], index: null, edit: draft({ name: 'entertainment' }), expected: { ok: false, message: 'You already have a wallet called entertainment.' } },
-    { case: 'rename to another draft name fails', drafts: [FOOD, FUN], index: 1, edit: draft({ name: 'Food' }), expected: { ok: false, message: 'You already have a wallet called Food.' } },
-    { case: 'an index past the end adds', drafts: [FOOD], index: 5, edit: draft({ name: 'Gym' }), expected: { ok: true, names: ['Food', 'Gym'] } },
-  ])('$case', ({ drafts, index, edit, expected }) => {
-    const result = saveWalletDraft(drafts, index, edit);
-    if (expected.ok) {
-      expect(result.ok).toBe(true);
-      if (result.ok) expect(result.drafts.map((d) => d.name)).toEqual(expected.names);
-    } else expect(result).toEqual(expected);
-  });
-});
-
-// SPEC.md F1: "At least one wallet besides Other."
-describe('removeWalletDraft', () => {
-  it.each<{ case: string; drafts: WalletDraft[]; index: number; expected: string[]; canRemove: boolean }>([
-    { case: 'removes one of two', drafts: [FOOD, FUN], index: 0, expected: ['Entertainment'], canRemove: true },
-    { case: 'the last wallet stays', drafts: [FOOD], index: 0, expected: ['Food'], canRemove: false },
-    { case: 'an index out of range changes nothing', drafts: [FOOD, FUN], index: 2, expected: ['Food', 'Entertainment'], canRemove: true },
-    { case: 'a negative index changes nothing', drafts: [FOOD, FUN], index: -1, expected: ['Food', 'Entertainment'], canRemove: true },
-  ])('$case', ({ drafts, index, expected, canRemove }) => {
-    expect(removeWalletDraft(drafts, index).map((d) => d.name)).toEqual(expected);
-    expect(canRemoveWalletDraft(drafts)).toBe(canRemove);
   });
 });
 

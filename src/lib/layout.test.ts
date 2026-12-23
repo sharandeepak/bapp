@@ -73,20 +73,6 @@ describe('SPEC.md section 9, Screen size and text size: Home summary ring', () =
   });
 });
 
-// SPEC.md section 9, "Screen size and text size": the Welcome stage (350 wide) scales down to the content width, never up.
-describe('SPEC.md section 9, Screen size and text size: Welcome picture scale', () => {
-  it.each<{ case: string; width: number; expected: number }>([
-    { case: 'cover screen', width: 280, expected: 0.708571 },
-    { case: 'small phone', width: 320, expected: 0.822857 },
-    { case: 'one below the full size', width: 389, expected: 0.997143 },
-    { case: 'exact width where it reaches 1', width: 390, expected: 1 },
-    { case: 'normal phone never scales up', width: 412, expected: 1 },
-    { case: 'tablet never scales up', width: 1200, expected: 1 },
-  ])('$case', ({ width, expected }) => {
-    expect(layoutFor({ width, fontScale: 1 }).welcomeScale).toBeCloseTo(expected, 5);
-  });
-});
-
 // SPEC.md section 9, "Screen size and text size": layout follows the window width, so the width itself passes through.
 describe('SPEC.md section 9, Screen size and text size: window width', () => {
   it.each<{ case: string; width: number; fontScale: number; expected: number }>([

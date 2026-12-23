@@ -157,3 +157,11 @@ export function detectionView({ onDevice, reading, access, status, overlay, apps
     warning: detectionWarning(onDevice, access, status, now),
   };
 }
+
+/**
+ * Payment detection needs the Android custom build: the settings openers are there, or the
+ * notification listener reports an access state. Web, iOS and Expo Go have neither.
+ */
+export function canDetectOnDevice(settingsAvailable: boolean, notificationAccess: PermissionState): boolean {
+  return settingsAvailable || notificationAccess !== 'unavailable';
+}

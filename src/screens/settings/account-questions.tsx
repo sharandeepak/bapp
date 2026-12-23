@@ -12,7 +12,7 @@ import { useAccountQuestions } from '@/hooks/use-tracked-accounts';
 import { motion, useTheme } from '@/theme';
 import type { AccountKey } from '@/types/accounts';
 
-import { IconCircle, rowDivider, useCrossfadeIn } from '../onboarding/parts';
+import { IconCircle, rowDivider, useCrossfadeIn } from '@/components/card-parts';
 import { CardIcon } from './icons';
 import { Section } from './rows';
 

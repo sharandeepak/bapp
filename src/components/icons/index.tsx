@@ -130,6 +130,12 @@ export const PlusIcon = (p: IconProps) => (
   </LineIcon>
 );
 
+export const MinusIcon = (p: IconProps) => (
+  <LineIcon {...p}>
+    <Path d="M5 12h14" />
+  </LineIcon>
+);
+
 export const CheckIcon = (p: IconProps) => (
   <LineIcon {...p} strokeWidth={2}>
     <Path d="M20 6 9 17l-5-5" />

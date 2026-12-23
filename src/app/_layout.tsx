@@ -36,8 +36,8 @@ function RootStack() {
   if (state.status === "error")
     return <StartupError message={state.error.message} />;
 
-  // Until onboarding sets `onboardedAt`, only the onboarding routes exist, so every
-  // other URL lands on /onboarding/welcome.
+  // Until onboarding sets `onboardedAt`, only the onboarding route exists, so every
+  // other URL lands on /onboarding.
   const onboarded = state.data !== null;
   const sheet = {
     presentation: "formSheet" as const,

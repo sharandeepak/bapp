@@ -2,14 +2,16 @@ import type { Entry } from '@/types/ledger';
 import type { InboxSms, ParsedDebitSms } from '@/types/payments';
 import { sampleSms } from '@/repositories/sms-inbox/samples';
 import { testServices } from '@/testing/services';
+import type { ReadSignal } from '@/types/signals';
 
-import { checkScore, shareText, spendingBubbles, spendingPicture, walletOffers, type CheckScore } from './spending';
-import { DEFAULT_WALLET_DRAFTS, type WalletDraft } from './wallet-setup';
+import { fixedClock } from './clock';
+import { checkScore, shareText, spendingBubbles, spendingPicture, SpendingService, type CheckScore } from './spending';
+import type { SpendingSource } from './spending-sources';
 
 const paid = (rupees: number, payeeName: string | null, over: Partial<ParsedDebitSms> = {}): ParsedDebitSms => ({ amount: rupees * 100, payeeName, payeeUpiId: null, upiRef: null, ...over });
 const shops = (debits: ParsedDebitSms[]) => spendingPicture(debits).shops.map((s) => [s.label, s.tag, s.amount / 100, s.payments]);
 
-// SPEC.md section 7, F1 "Where it goes": 30 days of bank SMS, one line per shop.
+// SPEC.md section 7, F1, the real number: 30 days of payments, one line per shop.
 describe('spendingPicture', () => {
   it.each<{ case: string; debits: ParsedDebitSms[]; expected: unknown[] }>([
     { case: 'no payments', debits: [], expected: [] },
@@ -57,24 +59,6 @@ describe('spendingBubbles', () => {
   });
 });
 
-const draft = (over: Partial<WalletDraft>): WalletDraft => ({ ...DEFAULT_WALLET_DRAFTS[0], ...over });
-
-describe('walletOffers', () => {
-  it.each<{ case: string; debits: ParsedDebitSms[]; drafts?: readonly WalletDraft[]; expected: [string, string][] }>([
-    { case: 'no spending, no offers', debits: [], expected: [] },
-    { case: 'categories without a wallet, biggest first', debits: THREE, expected: [['Transport', '200'], ['Bills', '100']] },
-    { case: 'rounds up to a whole ₹100', debits: [paid(201, 'Uber')], expected: [['Transport', '300']] },
-    { case: 'at most three', debits: [paid(400, 'Uber'), paid(300, 'Airtel'), paid(200, 'Amazon'), paid(100, 'Blinkit')], expected: [['Transport', '400'], ['Bills', '300'], ['Shopping', '200']] },
-    { case: 'exactly 5% of the money is offered', debits: [paid(950, 'Swiggy'), paid(50, 'Uber')], expected: [['Transport', '100']] },
-    { case: 'under 5% is not', debits: [paid(951, 'Swiggy'), paid(49, 'Uber')], expected: [] },
-    { case: 'a wallet with that tag exists', debits: THREE, drafts: [draft({ name: 'Rides', categoryTag: 'travel' })], expected: [['Food', '300'], ['Bills', '100']] },
-    { case: 'a wallet with that name exists', debits: THREE, drafts: [draft({ name: ' transport ', categoryTag: null })], expected: [['Food', '300'], ['Bills', '100']] },
-    { case: 'unknown payees are never offered', debits: [PEOPLE(5000)], expected: [] },
-  ])('$case', ({ debits, drafts = DEFAULT_WALLET_DRAFTS, expected }) => {
-    expect(walletOffers(spendingPicture(debits), drafts).map((o) => [o.draft.name, o.draft.amountText])).toEqual(expected);
-  });
-});
-
 // SPEC.md section 8, Category check: four numbers, counted in payments.
 describe('checkScore', () => {
   const picture = spendingPicture([paid(100, 'Swiggy'), paid(100, 'Swiggy'), paid(300, 'Uber'), paid(200, 'Sharma Tea Stall'), PEOPLE(400)]);
@@ -114,6 +98,7 @@ describe('SpendingService', () => {
     const inbox = repos.smsInbox;
     for (const m of [sms('1', '2026-11-20T04:59:59.999Z', 'Too Old'), sms('2', '2026-11-20T05:00:00.000Z', 'Uber'), sms('3', NOW, 'Swiggy')]) inbox.simulate(m);
     inbox.simulate({ id: '4', sender: 'AX-HDFCBK', receivedAt: NOW, body: 'Your OTP is 123456' });
+    Object.assign(inbox, { sampleMonth: () => [] });
     if (opts.android) Object.assign(inbox, { simulate: undefined, permission: async () => opts.permission ?? 'granted' });
     return { repos, services, smsEnabled: opts.smsEnabled ?? true };
   }
@@ -126,6 +111,7 @@ describe('SpendingService', () => {
   ])('$case', async ({ opts, expected }) => {
     const { services, smsEnabled } = setup(opts);
     await services.settings.set('smsEnabled', smsEnabled);
+    if (!opts?.android) await services.spending.sources[0].turnOn();
     const read = await services.spending.lastMonth();
     expect(read.status === 'off' ? 'off' : read.picture.shops.map((s) => s.label)).toEqual(expected);
   });
@@ -133,6 +119,7 @@ describe('SpendingService', () => {
   it('reads the sample month of a development build, which no scan sees', async () => {
     const { repos, services } = setup();
     Object.assign(repos.smsInbox, { sampleMonth: sampleSms });
+    await services.spending.sources[0].turnOn();
     const read = await services.spending.lastMonth();
     expect(read.status === 'ready' && spendingBubbles(read.picture).by).toBe('category');
     await expect(repos.smsInbox.readSince('2026-01-01T00:00:00.000Z')).resolves.toHaveLength(4);
@@ -140,6 +127,7 @@ describe('SpendingService', () => {
 
   it('saves nothing', async () => {
     const { repos, services } = setup();
+    await services.spending.sources[0].turnOn();
     await services.spending.check();
     await expect(repos.paymentSignals.listByStatus('unassigned')).resolves.toEqual([]);
     await expect(repos.entries.totals()).resolves.toEqual([]);
@@ -150,6 +138,73 @@ describe('SpendingService', () => {
     for (const e of [entry('a', { merchantMcc: '5812' }), entry('b', { merchantMcc: '0000' }), entry('c'), entry('d', { merchantMcc: '5812', status: 'cancelled' }), entry('e', { merchantMcc: '5812', source: 'manual' }), entry('f', { merchantMcc: '5812', occurredAt: '2026-11-01T05:00:00.000Z' })]) {
       await repos.entries.insert(e, NOW);
     }
-    await expect(services.spending.check()).resolves.toMatchObject({ codes: { part: 1, whole: 3 } });
+    await services.spending.sources[0].turnOn();
+    const seen: number[] = [];
+    await expect(services.spending.check({ onUpdate: (check) => check.status === 'ready' && seen.push(check.codes.whole) })).resolves.toMatchObject({ codes: { part: 1, whole: 3 } });
+    // The shops so far come with the same count.
+    expect(new Set(seen)).toEqual(new Set([3]));
+  });
+
+  // SPEC.md section 8, Category check: it says when some messages were not read.
+  it.each([{ complete: true }, { complete: false }])('Category check passes on complete: $complete', async ({ complete }) => {
+    const { repos } = testServices(NOW);
+    const source: SpendingSource = { id: 'email', state: async () => 'ready', turnOn: async () => 'ready', readPast: async () => ({ complete }) };
+    await expect(new SpendingService(repos, { clock: fixedClock(NOW) }, [source]).check()).resolves.toMatchObject({ complete });
+  });
+
+  // SPEC.md section 7, F1: a slow source shows as it grows.
+  describe('several sources', () => {
+    const debit = (id: string, source: 'sms' | 'email', rupees: number, payeeName: string, over: Partial<ReadSignal> = {}): ReadSignal => ({
+      id, source, app: null, sender: 'HDFC Bank', receivedAt: NOW, amount: rupees * 100, payeeName, payeeUpiId: null, upiRef: id.slice(1), bankId: 'hdfc', accountLast4: '1', mailboxId: null, messageId: null, ...over,
+    });
+    type Fake = { id: 'sms' | 'email'; state?: 'off' | 'unavailable'; batches?: ReadSignal[][]; complete?: boolean; error?: string };
+    const fake = ({ id, state, batches = [], complete = true, error }: Fake): SpendingSource => ({
+      id,
+      state: async () => state ?? 'ready',
+      turnOn: async () => 'ready',
+      readPast: async (_window, onBatch) => {
+        for (const b of batches) {
+          await Promise.resolve();
+          onBatch(b);
+        }
+        if (error) throw new Error(error);
+        return { complete };
+      },
+    });
+    const SLOW: ReadSignal[][] = [[debit('e1', 'email', 100, 'Swiggy')], [debit('e2', 'email', 200, 'Uber')], [debit('e3', 'email', 300, 'Amazon')]];
+    const run = async (sources: Fake[]) => {
+      const { repos } = testServices(NOW);
+      const service = new SpendingService(repos, { clock: fixedClock(NOW) }, sources.map(fake));
+      const updates: number[] = [];
+      const read = await service.lastMonth({ onUpdate: (r) => updates.push(r.status === 'ready' ? r.picture.amount / 100 : -1) });
+      return { read, updates };
+    };
+
+    it('three batches from a slow source', async () => {
+      const { read, updates } = await run([{ id: 'email', batches: SLOW }]);
+      expect(updates).toEqual([100, 300, 600]);
+      expect(read).toMatchObject({ status: 'ready', complete: true, sources: ['email'], picture: { payments: 3, amount: 600_00 } });
+    });
+
+    // An empty picture would read as "No UPI payments found" while Gmail is still going.
+    it('a source with no payments sends no update', async () => {
+      const { read, updates } = await run([{ id: 'sms', batches: [[]] }, { id: 'email', batches: SLOW }]);
+      expect(updates).toEqual([100, 300, 600]);
+      expect(read).toMatchObject({ complete: true, picture: { payments: 3 } });
+    });
+
+    it.each<{ case: string; sources: Fake[]; expected: object }>([
+      { case: 'every source off', sources: [{ id: 'sms', state: 'off' }, { id: 'email', state: 'unavailable' }], expected: { status: 'off' } },
+      { case: 'a source that is off is not read', sources: [{ id: 'sms', state: 'off', batches: [[debit('s9', 'sms', 5, 'X')]] }, { id: 'email', batches: SLOW }], expected: { sources: ['email'], picture: { payments: 3 } } },
+      { case: 'the same payment from both counts once', sources: [{ id: 'sms', batches: [[debit('s1', 'sms', 100, 'Swiggy')]] }, { id: 'email', batches: SLOW }], expected: { complete: true, picture: { payments: 3, amount: 600_00 } } },
+      { case: 'one stopped early', sources: [{ id: 'sms', batches: [[]] }, { id: 'email', batches: SLOW, complete: false }], expected: { complete: false, failed: [], picture: { payments: 3 } } },
+      { case: 'one failed after a batch: what was found stays', sources: [{ id: 'sms', batches: [[debit('s8', 'sms', 50, 'Tea')]] }, { id: 'email', batches: [SLOW[0]], error: 'No network' }], expected: { complete: false, failed: ['email'], picture: { payments: 2 } } },
+    ])('$case', async ({ sources, expected }) => {
+      expect((await run(sources)).read).toMatchObject(expected);
+    });
+
+    it('throws when every source failed', async () => {
+      await expect(run([{ id: 'email', error: 'No network' }])).rejects.toThrow('No network');
+    });
   });
 });

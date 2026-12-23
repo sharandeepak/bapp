@@ -40,6 +40,11 @@ export function CategoryCheck() {
           ListHeaderComponent={
             <View style={{ gap: spacing.cardGap, paddingBottom: spacing.cardGap }}>
               {intro}
+              {view.note ? (
+                <AppText variant="label" accessibilityLiveRegion="polite" style={{ color: colors.textDetail }} testID="category-check-note">
+                  {view.note}
+                </AppText>
+              ) : null}
               <View style={[styles.numbers, { backgroundColor: colors.card, borderRadius: radii.card }]}>
                 {view.numbers.map((n) => (
                   <NumberRow key={n.key} number={n} />
@@ -47,7 +52,7 @@ export function CategoryCheck() {
               </View>
             </View>
           }
-          ListEmptyComponent={<EmptyState title="No UPI payments found" line="Your bank sent no payment SMS in the last 30 days." neutralIcon testID="category-check-empty" />}
+          ListEmptyComponent={<EmptyState title="No UPI payments found" line="Your bank messages show no payments in the last 30 days." neutralIcon testID="category-check-empty" />}
           renderItem={({ item, index }) => (
             <ShopRow
               row={item}
